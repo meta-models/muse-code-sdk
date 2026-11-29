@@ -249,17 +249,16 @@ flag <code dir="auto">install</code> accepts and the exact lines it prints.</p>
 <p><code dir="auto">update</code> re-reads the source (for git, a fresh clone), builds a new snapshot
 and swaps it in; a failed refresh keeps the previous snapshot. Installed
 plugins are not touched by a marketplace refresh. For a marketplace added from
-git, <code dir="auto">muse plugins update</code> does not follow the new snapshot; to move an
-installed plugin to what the refreshed catalog offers, remove it and install it
-again from the marketplace (your approvals are forgotten and must be given
-again). For a marketplace added from a local directory or file, the plugin’s
+git, the next <code dir="auto">muse plugins update &lt;plugin-id&gt;</code> reads the new snapshot, so a
+refresh and then an update move an installed plugin to what the catalog offers
+now. For a marketplace added from a local directory or file, the plugin’s
 recorded source is your directory itself, so <code dir="auto">muse plugins update &lt;plugin-id&gt;</code>
 picks up changes without a refresh.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="updating-an-installed-plugin">Updating an installed plugin</h2><a class="sl-anchor-link" href="#updating-an-installed-plugin"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Updating an installed plugin”</span></a></div>
 <div class="expressive-code"><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="sh"><code><div class="ec-line"><div class="code"><span style="--0:#82AAFF;--1:#3B61B0">muse</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">plugins</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">update</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">weather</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="muse plugins update weather"><div></div></button></div></figure></div>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">updated  weather  sha256:b0cf4aec…  trust=user-local  previous=sha256:b0cf4aec…</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">warning  third-party plugin: hooks require review before activation; skills and commands are active without review while the plugin is enabled</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="updated  weather  sha256:b0cf4aec…  trust=user-local  previous=sha256:b0cf4aec…warning  third-party plugin: hooks require review before activation; skills and commands are active without review while the plugin is enabled"><div></div></button></div></figure></div>
-<p><code dir="auto">update &lt;plugin-id&gt;</code> re-reads the plugin from the source recorded at install
-and replaces the cached copy. It keeps the plugin’s enabled state and
+<p><code dir="auto">update &lt;plugin-id&gt;</code> re-reads the plugin from its source (the table below says
+which) and replaces the cached copy. It keeps the plugin’s enabled state and
 provenance, prints the manifest digest before and after, and leaves the
 previous record in place if anything fails.</p>
 <table>
@@ -280,22 +279,27 @@ previous record in place if anything fails.</p>
 </tr>
 <tr>
 <td>A marketplace added from git</td>
-<td>The checkout that was current when you installed. <code dir="auto">update</code> never follows a refreshed snapshot; after a <code dir="auto">muse plugins marketplace update</code> that checkout is superseded and deleted at the next marketplace change, and <code dir="auto">update</code> then fails with <code dir="auto">plugin-source-unavailable</code>. To move to what the refreshed catalog offers, run <code dir="auto">muse plugins remove &lt;plugin-id&gt;</code>, then <code dir="auto">muse plugins install &lt;plugin&gt;@&lt;name&gt;</code>, then approve its runtime capabilities again.</td>
+<td>The plugin’s folder in the marketplace’s current snapshot. After a <code dir="auto">muse plugins marketplace update</code>, <code dir="auto">update</code> installs the version the refreshed catalog offers. When the catalog no longer lists the plugin, <code dir="auto">update</code> re-reads the copy it was installed from, until a later marketplace refresh deletes that copy.</td>
 </tr>
 </tbody>
 </table>
-<p>If the recorded source is gone, <code dir="auto">update</code> fails closed and tells you the way
-out. This is a local install whose directory was deleted:</p>
+<p>If the source <code dir="auto">update</code> needs is gone, <code dir="auto">update</code> fails closed, keeps the
+installed copy, and tells you the way out. This is a local install whose
+directory was deleted:</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">plugin `weather` source `&lt;path&gt;` is no longer available; run `muse plugins remove weather`, then reinstall the plugin from an available source</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="plugin &#x60;weather&#x60; source &#x60;<path>&#x60; is no longer available; run &#x60;muse plugins remove weather&#x60;, then reinstall the plugin from an available source"><div></div></button></div></figure></div>
-<p>With <code dir="auto">--json</code> the error code is <code dir="auto">plugin-source-unavailable</code>. After a
-<code dir="auto">marketplace update</code>, <code dir="auto">plugins update</code> for a plugin installed from a git
-marketplace reports its source unavailable in the same way once the old
-checkout is gone; remove the plugin and reinstall it with
-<code dir="auto">muse plugins install &lt;plugin&gt;@&lt;name&gt;</code>. For a marketplace added from git, the
-copy a plugin was installed from lives with the snapshot, so
-<code dir="auto">marketplace remove</code> ends that plugin’s <code dir="auto">update</code> path too; for a marketplace
-added from a local directory or file, the recorded source is your directory
-itself.</p>
+<p>With <code dir="auto">--json</code> the error code is <code dir="auto">plugin-source-unavailable</code>. For a plugin
+installed from a marketplace added from git, the way out fits what the
+marketplace’s snapshot says. When the snapshot still lists the plugin but its
+folder is gone (for example after an interrupted refresh), a refresh heals it,
+and the message says to run <code dir="auto">muse plugins marketplace update team</code>, then
+<code dir="auto">muse plugins update weather</code>. When the catalog no longer lists the plugin and
+the copy it was installed from is gone, <code dir="auto">update</code> says that the plugin has no
+update and that the installed copy keeps working; run
+<code dir="auto">muse plugins remove &lt;plugin-id&gt;</code> only if you no longer want it. For a
+marketplace added from git, the copy a plugin was installed from lives with
+the snapshot, so <code dir="auto">marketplace remove</code> ends that plugin’s <code dir="auto">update</code> path too;
+for a marketplace added from a local directory or file, the recorded source is
+your directory itself.</p>
 <aside aria-label="Note" class="starlight-aside starlight-aside--note"><p class="starlight-aside__title" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" class="starlight-aside__icon"><path d="M12 11a1 1 0 0 0-1 1v4a1 1 0 0 0 2 0v-4a1 1 0 0 0-1-1Zm.38-3.92a1 1 0 0 0-.76 0 1 1 0 0 0-.33.21 1.15 1.15 0 0 0-.21.33 1 1 0 0 0 .21 1.09c.097.088.209.16.33.21A1 1 0 0 0 13 8a1.05 1.05 0 0 0-.29-.71 1 1 0 0 0-.33-.21ZM12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16.001A8 8 0 0 1 12 20Z"/></svg>Note</p><div class="starlight-aside__content"><p>Any <code dir="auto">update</code> that changes the package returns the plugin’s approved hooks,
 MCP servers, reminders and agent definitions to <code dir="auto">modified</code>, and a
 remove-then-reinstall forgets your approvals entirely. Plan to run
