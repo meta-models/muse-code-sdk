@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "snapshot": {
     "schemaVersion": 1,
-    "sourceCommit": "e9b83ed3d7043d42ce1a063432300a751fb12fbc",
+    "sourceCommit": "96d520b59e83283a05cc1726f703f3f5a9c0fe74",
     "sourceDirty": false,
-    "renderedCommit": "e9b83ed3d7043d42ce1a063432300a751fb12fbc",
-    "sourceDateEpoch": 1795992398,
-    "schemaFingerprint": "sha256:565608d5ec28daaa98a0708eebd218f733830c3ffb9fe43ee07ebc60b3346a91",
+    "renderedCommit": "96d520b59e83283a05cc1726f703f3f5a9c0fe74",
+    "sourceDateEpoch": 1796033642,
+    "schemaFingerprint": "sha256:aeab525a3ce5dc2c0e19fe5f7f5854cdcb5731e5163b06fbbb2ec1ddf52711b2",
     "status": "developer-preview",
     "docsVersion": "next",
     "counts": {
@@ -80,11 +80,11 @@
     },
     {
       "path": "build-meta.json",
-      "sha256": "b88c1b49c4c7f17b031cfe71a6fa27f5f451c6abc80d651ac95ee1ca0193d0c4"
+      "sha256": "bfd0922df5e612cfb7933f5d44cc5308547dfd975b9decf1358c3e15db7aabfc"
     },
     {
       "path": "compatibility/index.html",
-      "sha256": "fb5642af9ccc34bab7afd53cb482f66cd63e2a1269b92dac0036137f80f20371"
+      "sha256": "e1e4ee6183ca6594944aaef64291a7e1c6676babc7fc69f313de3ed07d9952a4"
     },
     {
       "path": "cookbook/answer-the-agents-question/index.html",
@@ -3188,7 +3188,7 @@
     },
     {
       "path": "generated/msp/types/sandboxunavailablereason/index.html",
-      "sha256": "e8af376e2f1563d4a4f4a021d2a52029c275a32e947b29fc4e7cf6b0259261ff"
+      "sha256": "a08f61a0bc7fa27ec69c369fb7b5809bbf6ff3a222fb272122e32ce702469af3"
     },
     {
       "path": "generated/msp/types/schedulelistparams/index.html",
@@ -5276,11 +5276,11 @@
     },
     {
       "path": "index.html",
-      "sha256": "350bd5a033b97f4f9d9021d126db269bb907f39b4243c06fdf7b3bb760ae32ae"
+      "sha256": "47be08dbb774806b3d6268f8d1f47b8748e5a3cd6dd1681136ecb2781f86f5c7"
     },
     {
       "path": "openapi/msp.openapi.yaml",
-      "sha256": "6f8986cafcf4a24b36d90e314cb8053f87ac628533f34d8d72b24ed1ad360e73"
+      "sha256": "88c704197ef53db903f05f51763171c51224fde5d4fbf7bd0b9e24b0b5ef59eb"
     },
     {
       "path": "pagefind/fragment/en_010937f.pf_fragment",
@@ -5405,6 +5405,10 @@
     {
       "path": "pagefind/fragment/en_127529c.pf_fragment",
       "sha256": "052f451ac88dc9c1d7a15817b844ee055afb7f8734d8afbc717f505fb7f023c3"
+    },
+    {
+      "path": "pagefind/fragment/en_1282186.pf_fragment",
+      "sha256": "c898cfdeadb9ef85e9d7683347fc1fd042a5a88689202a3a1a1a1ae35018b1b9"
     },
     {
       "path": "pagefind/fragment/en_1298224.pf_fragment",
@@ -6387,10 +6391,6 @@
       "sha256": "5fafbeada2dca943227f0d1f5368542bd68fb9f55dde60b04fe0f97bd7cd13d7"
     },
     {
-      "path": "pagefind/fragment/en_3cb8a6e.pf_fragment",
-      "sha256": "91726710dda1e58872b8a51ca477e86b81e428cbe93fa30ef154ac0a6f3dc245"
-    },
-    {
       "path": "pagefind/fragment/en_3cf0866.pf_fragment",
       "sha256": "0beb18327715d1f205b609d5335d646bccdc00e8d757a0795cc2ac0aaeed884a"
     },
@@ -6967,6 +6967,10 @@
       "sha256": "469162ff842d072ea9fe829fcfcb424a1caa8c3a3cf75d04aa04ef5b84c26513"
     },
     {
+      "path": "pagefind/fragment/en_5893396.pf_fragment",
+      "sha256": "587c07fe8e5971c449f201f1839e43c5037b72a5b1da32c3b37b6065ba05a39e"
+    },
+    {
       "path": "pagefind/fragment/en_591ef2e.pf_fragment",
       "sha256": "b1863622bd507a1a8557a46fa43a4267d81300ab061092531ecc3941c6970fff"
     },
@@ -7209,10 +7213,6 @@
     {
       "path": "pagefind/fragment/en_6518dc1.pf_fragment",
       "sha256": "9a519abaf9bfebe1359db8b6c1f2b3a9236412c0d2a7140a28f4228617752a34"
-    },
-    {
-      "path": "pagefind/fragment/en_65913fb.pf_fragment",
-      "sha256": "9d2172b3af80d338e9c6206337a3e15603d82a703fba9ee1fd60a226307c0741"
     },
     {
       "path": "pagefind/fragment/en_65af9ad.pf_fragment",
@@ -7907,6 +7907,10 @@
       "sha256": "8d8c9ebb8f441a7f7dd5c4f84eefe258470133d666365b1dcc433a7d84b8835a"
     },
     {
+      "path": "pagefind/fragment/en_86d76c8.pf_fragment",
+      "sha256": "9848b9375db2c22f1d01edb1c7cbb0b1350d463a5dcffbb263b9c8da8d28b30e"
+    },
+    {
       "path": "pagefind/fragment/en_86dc62e.pf_fragment",
       "sha256": "d9f95aa1e4e5126a7ca493cda6006a96e6329fdb995647a7112476cf8ff6e096"
     },
@@ -8137,10 +8141,6 @@
     {
       "path": "pagefind/fragment/en_912c488.pf_fragment",
       "sha256": "fa06cdb4baab6b0dfbbc6e2277a8c4424cd440d65be33cda1f5eb6143768ecde"
-    },
-    {
-      "path": "pagefind/fragment/en_9179a12.pf_fragment",
-      "sha256": "b9dfb1305f38af5557dfe23ee0f8b99ed9470f61ce3c2e46e464342ffa4778b4"
     },
     {
       "path": "pagefind/fragment/en_91874d8.pf_fragment",
@@ -10483,140 +10483,140 @@
       "sha256": "694199917689298c875674aabb6f8b5aff4a0554effbe1833977bb5e3a86b432"
     },
     {
-      "path": "pagefind/index/en_19da5da.pf_index",
-      "sha256": "20fd32bd80a2e6a53f1a74c14e931a08b79e5194b1bd31a2b6df99ca7eecaf78"
+      "path": "pagefind/index/en_109085d.pf_index",
+      "sha256": "2bb8420db1d1a7200a29cc8b0492830f98f4b3b6e3b1899dc8fb94ac532f2b93"
     },
     {
-      "path": "pagefind/index/en_226a52a.pf_index",
-      "sha256": "4f8c9d46a9c6905b8382d5e8e15aea985a86ad2564db17c7d93a57b1d57acb43"
+      "path": "pagefind/index/en_1398564.pf_index",
+      "sha256": "94e954389a29c5f51ae08c98d770e8d777e745f34c74036d807bbcccf6bbe402"
     },
     {
-      "path": "pagefind/index/en_26c565d.pf_index",
-      "sha256": "9d67eabf655552f5e2d4d8c4414b186bcf61cfff6ecb6bcf4a75afb76bdc415e"
+      "path": "pagefind/index/en_1e56bd4.pf_index",
+      "sha256": "ebca593fdcfa39d540224026418138a5b2509c9108a8c38546eaee984c942c05"
+    },
+    {
+      "path": "pagefind/index/en_217ce27.pf_index",
+      "sha256": "5f2c166cfc0755b8a355f4779a726cab20feec9cd1a0e312ee3eeef93d6d6557"
     },
     {
       "path": "pagefind/index/en_2bc6b67.pf_index",
       "sha256": "ec1ee30b13298933f7dd9ec997252063a3a835067f5fe4a66733e2bf3c80d134"
     },
     {
-      "path": "pagefind/index/en_34dcaf9.pf_index",
-      "sha256": "a03181221cfccd8f9038a23ba350b7f2690cd85443fe3bc93839120c632e7ca4"
+      "path": "pagefind/index/en_322aeab.pf_index",
+      "sha256": "819649251e4ac9232f6b8c9ecc84b800d97a5d42c446c91ba39e9fc39ba45e15"
     },
     {
-      "path": "pagefind/index/en_3e6d767.pf_index",
-      "sha256": "6c316a4e35c7a0fa06ce7194173a79497d35b6d6498abd427521b0dcf9f52fd8"
+      "path": "pagefind/index/en_35149f9.pf_index",
+      "sha256": "13d4a4c2ad666e3d8a68a54d864c420be6d10b7b64ba36726eb4f4320fe99538"
     },
     {
-      "path": "pagefind/index/en_493486a.pf_index",
-      "sha256": "8a37aa6d3367865b38b8e698e7c4238ec6967290ea91a767056925aa9fc33958"
+      "path": "pagefind/index/en_3843482.pf_index",
+      "sha256": "2398bc29a74b5c1288185d923282a8e1877e223959a908c5870121ee2375e43b"
+    },
+    {
+      "path": "pagefind/index/en_3a49689.pf_index",
+      "sha256": "0ae55c9ab77b2ccaaf5a3de3d01f666be2417f595ec1bd2ab0037f9ea18a60e0"
+    },
+    {
+      "path": "pagefind/index/en_3ebebe9.pf_index",
+      "sha256": "05a044c3cc46181bab8161c8cabf569c88b8a9f1fbfdde587416cb9dd861dbd2"
+    },
+    {
+      "path": "pagefind/index/en_3fee2ca.pf_index",
+      "sha256": "4e3f79a5bdd7ebae543bc7b0749183c4827a665bb455f43b843029527bffc8fc"
+    },
+    {
+      "path": "pagefind/index/en_447514b.pf_index",
+      "sha256": "aa2adcca0435cde24b7da6e4226c17934979bf767375c185483129a54e2f0ab9"
     },
     {
       "path": "pagefind/index/en_4945283.pf_index",
       "sha256": "560e823c459e4ab4ec9c01d74e0e7da12b776cc2099193180e9e3939471c2867"
     },
     {
-      "path": "pagefind/index/en_4f51aab.pf_index",
-      "sha256": "6c1427d4b4e124944c26c2380e22a7ee2265374802f5edaad08fa68a310835ec"
+      "path": "pagefind/index/en_58955bb.pf_index",
+      "sha256": "b1294c49407d5d47457f4fb0765a0672672c07e1844a7d2e18038521fca1b376"
     },
     {
-      "path": "pagefind/index/en_51e7c52.pf_index",
-      "sha256": "8f01f76c36cfe54234ae5b9ead58406da346c9fc7066ac144cfec74e177712bf"
+      "path": "pagefind/index/en_58f6524.pf_index",
+      "sha256": "c5c50b60265b519e4662b443ebfb9cde83ac21296e791e6f13588af55ad0b1ff"
     },
     {
-      "path": "pagefind/index/en_5a63767.pf_index",
-      "sha256": "d9c663c957aad611a10416f294dd27b060f9003459935260f4da05be665e0c54"
+      "path": "pagefind/index/en_5dfb5de.pf_index",
+      "sha256": "b170e8113b868445c6a6db5edcc1a21434a77c64309a3a5fb0fab1933b41ba1f"
     },
     {
-      "path": "pagefind/index/en_61394d2.pf_index",
-      "sha256": "e6e358020ad82c14ac9178b9e802c9c6996975c9af31e860bff5f25c6ad20340"
+      "path": "pagefind/index/en_5e7eade.pf_index",
+      "sha256": "b53cea4cfc938003462e8c15682d3e95e02e87406f4ae7f05b935502d95195a5"
     },
     {
-      "path": "pagefind/index/en_69cbfbe.pf_index",
-      "sha256": "6749c89ca48e85940f5d7121358c816cf4b9d7e8e9029309f0a8fbdee6d5f5b1"
+      "path": "pagefind/index/en_5e96d60.pf_index",
+      "sha256": "92fa22b1deb0ae6bedab8c4171aa0bb61a7b1b21f6031074f215c8476194c349"
     },
     {
-      "path": "pagefind/index/en_773591f.pf_index",
-      "sha256": "5f7bfe3ca5d6879b3c8ad71bb2268dd50795a8a76245d1b9a8f8170eb0263ced"
+      "path": "pagefind/index/en_6e7c8f4.pf_index",
+      "sha256": "94c563a103087e9c1008b65648fb2e0d8c95606a711482dc745147abc475d0d6"
     },
     {
-      "path": "pagefind/index/en_7905b0d.pf_index",
-      "sha256": "23252a26f1f57c1c01f10310a6d0cc3012fc926fc2fdf31d5ef9b98b133f45d2"
+      "path": "pagefind/index/en_7de82be.pf_index",
+      "sha256": "99a7afcb628b1896653c1f87e11d454e38c7f9da8a0d5886fb20236ca1409fd3"
     },
     {
-      "path": "pagefind/index/en_91d86be.pf_index",
-      "sha256": "523db91994542075f313596e1fd9509f33f08b69f5603309d7c00a15d0704eb1"
+      "path": "pagefind/index/en_806d669.pf_index",
+      "sha256": "cd4a79e7e098b0c72052ae1bed34a88f3e08e42846f17629e34e17a17c882ea3"
     },
     {
-      "path": "pagefind/index/en_9ec48ad.pf_index",
-      "sha256": "798fd92afee77f16bc978bc64f9a24a509dd5561f3a791eb590b11e56b6b1d2f"
+      "path": "pagefind/index/en_9048579.pf_index",
+      "sha256": "7126326eca3545f3ec66201dadd9804e3b9d6328494c1a5732d887659378cc40"
     },
     {
-      "path": "pagefind/index/en_a8c4f7a.pf_index",
-      "sha256": "c8e1f959a122590f31e3af3a5c47e7e758cfc5f6759084e57b1284f1aacb7ab4"
+      "path": "pagefind/index/en_929ebff.pf_index",
+      "sha256": "1191ad240f9569af4e04d804a4723f2cb0d1f4da3ae1eb697f044f26e10fa900"
     },
     {
-      "path": "pagefind/index/en_a9dc128.pf_index",
-      "sha256": "9ee42c58587d9bee07886e5a235aca75d9495163d9020f38187913d112ef54dc"
+      "path": "pagefind/index/en_98a57af.pf_index",
+      "sha256": "6e139399b727e65281e29c5334a4189c4f7a8389e7b995554b32c180463e79a8"
     },
     {
-      "path": "pagefind/index/en_aff8a07.pf_index",
-      "sha256": "0e51ad246e71a8f8991d9471a87a4bf92b2f336b9a323ecee07eafb5b4657ee6"
+      "path": "pagefind/index/en_9ca38d9.pf_index",
+      "sha256": "da0ed0211855782f3eda9f3b6153c018671cd382e0829faa21c708713961f80b"
     },
     {
-      "path": "pagefind/index/en_bb242ae.pf_index",
-      "sha256": "5dab6668ab47cea41874644bf7e47f9c3e4ed8a27344ca9edc3034b7b643b2bb"
+      "path": "pagefind/index/en_a6195cb.pf_index",
+      "sha256": "06e066f9036d3250688042798f2f76f8bdbe1620b588aecaa42c1903df713e3d"
+    },
+    {
+      "path": "pagefind/index/en_a8c7cab.pf_index",
+      "sha256": "3d308d0289f6fcb8e36d63d60c411fcb5ea8702dee8348008233e9a510bb49f4"
+    },
+    {
+      "path": "pagefind/index/en_ae2d232.pf_index",
+      "sha256": "5ae48348d9bf1a22ed7f949f202499ad8f2455176de7ff48a584d09f6d803d4c"
     },
     {
       "path": "pagefind/index/en_c13bfe9.pf_index",
       "sha256": "0db318ade93c2fee1695d467e477b4de833b0165dc26eb496dbbf520be53d699"
     },
     {
-      "path": "pagefind/index/en_c254719.pf_index",
-      "sha256": "01ef90c23c49fa5579da3f44134c1c0f6787f06edba76d88b2600c3f436c3f9c"
-    },
-    {
-      "path": "pagefind/index/en_c93c2b4.pf_index",
-      "sha256": "b0fe20618581e7efbcee44c35d1733546a79538f56ee464190215d0a29289771"
+      "path": "pagefind/index/en_c8522b3.pf_index",
+      "sha256": "7e8b025a9f845638df2098b02852a794dc7f4a3091ef1726d21c4792d5cb1c80"
     },
     {
       "path": "pagefind/index/en_cfd0821.pf_index",
       "sha256": "c741b699e6ede67320846d391d8caab324743cb61e473ec2ee3369535fc18dce"
     },
     {
-      "path": "pagefind/index/en_d789263.pf_index",
-      "sha256": "71a50a698803f994152a15d4e6eb71292bfaad90b3cb31297d0ce6a39228fafa"
+      "path": "pagefind/index/en_e67510b.pf_index",
+      "sha256": "ab612ddd40c6b7efdad0881028f68968547c0b97cad590bc5647fda2cba0f556"
     },
     {
-      "path": "pagefind/index/en_e29efe1.pf_index",
-      "sha256": "5ad87916242949e2b2884963d9d1931ba4f1b74eb1f0bd957621df42aaef6bb6"
-    },
-    {
-      "path": "pagefind/index/en_f5fa7b6.pf_index",
-      "sha256": "ea91531c12f6917321e7598a2f4932db79a93ab97823bf66031c7c41818c8a8e"
-    },
-    {
-      "path": "pagefind/index/en_f750987.pf_index",
-      "sha256": "e19a8fe23ccd067d7849f247b645beb91ad1b977002291c33976d82c8edf03fa"
-    },
-    {
-      "path": "pagefind/index/en_f777a7d.pf_index",
-      "sha256": "4c42b707ea8466bf4659b4e561b0bd113567578e71b4effc38ac7d226b69cc22"
-    },
-    {
-      "path": "pagefind/index/en_f92c287.pf_index",
-      "sha256": "163a6cbd5907c78d449b0baa9a1fd5ecc94c2a29c587796d36d3102cf0383942"
+      "path": "pagefind/index/en_ede4314.pf_index",
+      "sha256": "80d9f1557757e8ca21f00e122382071d8d9ff23dc89a9aefa762260f3d6fde44"
     },
     {
       "path": "pagefind/index/en_face6ce.pf_index",
       "sha256": "321dfdf280fcffbcdc72fc4986276060edf0f666dbc1f54ad0aec5bd6ea85edc"
-    },
-    {
-      "path": "pagefind/index/en_fb17cd9.pf_index",
-      "sha256": "f06fcc7408d07afe595d779b5ec862f413db80da2eb9156af9db14f4261184d8"
-    },
-    {
-      "path": "pagefind/index/en_fd19b98.pf_index",
-      "sha256": "c0c17f60cde2961155f6f9e9e3cc75e9a22c17d44e226b5a16bc1bc9d8a7d2db"
     },
     {
       "path": "pagefind/pagefind-component-ui.css",
@@ -10628,7 +10628,7 @@
     },
     {
       "path": "pagefind/pagefind-entry.json",
-      "sha256": "6da4b50105622972e583476bef14bbff9edffd3be78f3e408faf35cef954488f"
+      "sha256": "0efa5287036ef0461d7fc93bb783101af19545e636778de4215d6e87e159750a"
     },
     {
       "path": "pagefind/pagefind-highlight.js",
@@ -10655,8 +10655,8 @@
       "sha256": "78115e3651f11d29f03a1f3eb2776a7901c22532bdfa23b7ae73c693c0867bda"
     },
     {
-      "path": "pagefind/pagefind.en_166f4b3634.pf_meta",
-      "sha256": "35d5ec4e4debd30a51dfd94c7fa4cd2d0b7963b960d55824aa080801153ddea7"
+      "path": "pagefind/pagefind.en_5495338393.pf_meta",
+      "sha256": "dc2861b6869689a4d16d4082c6ee80db838cbdf20c2f4fa8871485de7b5f55b9"
     },
     {
       "path": "pagefind/pagefind.js",
