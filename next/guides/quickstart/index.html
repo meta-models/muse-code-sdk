@@ -124,8 +124,9 @@ step and on what open issue.</p>
 <li>
 <p>The <code dir="auto">@muse-code/sdk</code> package, published on npm:</p>
 <div class="expressive-code"><link rel="stylesheet" href="../../_astro/ec.w36nc.css"><script type="module" src="../../_astro/ec.0vx5m.js"></script><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="sh"><code><div class="ec-line"><div class="code"><span style="--0:#82AAFF;--1:#3B61B0">npm</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">install</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">@muse-code/sdk</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="npm install @muse-code/sdk"><div></div></button></div></figure></div>
-<p>It has <strong>zero runtime dependencies</strong> — the only thing it needs at run time is
-a <code dir="auto">muse</code> binary to talk to. TypeScript users also want <code dir="auto">@types/node</code>, because
+<p>The client library imports no package — the only thing it needs at run time
+is a <code dir="auto">muse</code> binary to talk to. The package installs one dependency,
+<code dir="auto">esbuild</code>, which the client library does not load. TypeScript users also want <code dir="auto">@types/node</code>, because
 the SDK’s types name Node’s own (<code dir="auto">ChildProcess</code>, <code dir="auto">Readable</code>) on its spawn and
 stream surfaces.</p>
 </li>
