@@ -4352,6 +4352,9 @@ components:
         recordedAt:
           description: "RFC3339 timestamp of the item's driving durable record. Absent on\nephemeral-opened items until first durable re-emission."
           type: string
+        releaseCause:
+          "$ref": "#/components/schemas/ReleaseCause"
+          description: "`toolCall`: why the call's foreground wait ended while the call kept\nrunning. `automaticYield` when the runtime released a held\nMCP call on its own, folded from the durable pending foreground\nresult with no `TaskBackgrounded` behind it. Set on the release\n`item/updated` and every later emission of the item, its\n`item/completed` and history snapshots included. Absent on every\nother call; a user's release keeps `background`/`backgroundInitiator`\nonly. Old clients ignore it."
         reminderAgentId:
           description: "`reminderChild`: the reminder agent's id."
           type: string
@@ -6075,6 +6078,12 @@ components:
         - unavailable
         - notRequired
         - unknown
+      type: string
+      x-msp-openness: open
+    ReleaseCause:
+      description: "Why a `toolCall` item's foreground wait ended while its call kept\nrunning. Open — runtime\nvocabulary; new causes are additive. A user's release stays\n`background`/`backgroundInitiator`, which this never replaces."
+      enum:
+        - automaticYield
       type: string
       x-msp-openness: open
     ReplayHint:
