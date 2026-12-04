@@ -4478,7 +4478,7 @@ components:
             - "null"
         usage:
           "$ref": "#/components/schemas/TokenUsage"
-          description: "`subagent`: **transitive** observed usage — the child and its own\ndescendants; updated in place, absent until first observation; never\nfolded into `session/tokenUsage.cumulative`."
+          description: "`subagent`: **transitive** observed usage — the child and its own\ndescendants; updated in place, absent until first observation.\n`reminderChild`: the parent run's usage record for that observer run,\nfirst served on `item/completed` when the record precedes the item's\nterminal. Never folded into\n`session/tokenUsage.cumulative`."
         visibleOutput:
           description: "`toolCall`/`userShell`: bounded transcript-visible result text; streams via `item/delta` field `\"output\"`."
           type: string
