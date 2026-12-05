@@ -127,7 +127,7 @@
 <td><code dir="auto">string</code></td>
 <td>Experimental</td>
 <td>optional</td>
-<td>The name of the default node, one of <code dir="auto">nodes</code>. <strong>Experimental</strong> (<code dir="auto">session/start.defaultNode</code>; unopted callers are refused <code dir="auto">-32602</code>). Omitted means the first node. Without <code dir="auto">nodes</code>, a host that would refuse <code dir="auto">nodes</code> refuses it the same way (<code dir="auto">nodes_feature_off</code>, <code dir="auto">nodes_not_offered</code>) and a host that attaches nodes answers invalid params. Explicit <code dir="auto">null</code> is invalid params.</td>
+<td>Retired (ADR 127854 D1): a host refuses any value, <code dir="auto">null</code> included, as invalid params (<code dir="auto">-32602</code>) and leaves no session. <strong>Experimental</strong> (<code dir="auto">session/start.defaultNode</code>).</td>
 </tr>
 <tr>
 <td><code dir="auto">limits</code></td>
@@ -148,7 +148,7 @@
 <td><a href="../../types/sessionstartnode/">SessionStartNode</a>[]</td>
 <td>Experimental</td>
 <td>optional</td>
-<td>The nodes this session’s tool calls run on, in the order that sets the default. <strong>Experimental</strong> (<code dir="auto">session/start.nodes</code>; unopted callers are refused <code dir="auto">-32602</code>). Each is attached before the start answers; a start in which one fails to attach is refused <code dir="auto">commandRejected</code> (<code dir="auto">node_attach_refused</code>) and leaves no session. A host with the nodes feature off refuses the member (<code dir="auto">nodes_feature_off</code>), and so does a host that does not offer nodes (<code dir="auto">nodes_not_offered</code>). Omitted means the session runs on the host’s own machine, exactly as today. Explicit <code dir="auto">null</code> is invalid params.</td>
+<td>Retired (ADR 127854 D1): a host refuses any value, <code dir="auto">null</code> included, as invalid params (<code dir="auto">-32602</code>) and leaves no session. <strong>Experimental</strong> (<code dir="auto">session/start.nodes</code>). Omitted means the session runs on the host’s own machine.</td>
 </tr>
 <tr>
 <td><code dir="auto">permissionProfile</code></td>
