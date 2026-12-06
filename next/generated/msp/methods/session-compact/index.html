@@ -97,6 +97,13 @@ asynchronously; the ack is admission only.</p>
 <td>The idempotency handle (UUIDv7).</td>
 </tr>
 <tr>
+<td><code dir="auto">ifBusy</code></td>
+<td><a href="../../types/ifbusy/">IfBusy</a></td>
+<td>Experimental</td>
+<td>optional</td>
+<td>What to do when the session’s run is active: <code dir="auto">queue</code> waits for the run to end and compacts before any queued turn; <code dir="auto">steer</code> and <code dir="auto">replace</code> are named for later slices and answer the typed refusal <code dir="auto">if_busy_unsupported</code> until this host serves them. Omitted, a busy session keeps the <code dir="auto">run_active</code> refusal: only an explicit mode opts in, and no capability gates it (owner D263). A connection without <code dir="auto">experimentalApi</code> gets <code dir="auto">experimentalRequired</code> if it spells the member. <strong>Experimental</strong> (<code dir="auto">session/compact.ifBusy</code>, owner D251/D256).</td>
+</tr>
+<tr>
 <td><code dir="auto">instructions</code></td>
 <td><code dir="auto">string</code></td>
 <td>Experimental</td>
