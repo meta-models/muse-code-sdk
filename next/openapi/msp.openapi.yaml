@@ -5110,6 +5110,9 @@ components:
         mediaType:
           description: "The content media type."
           type: string
+        outputRef:
+          "$ref": "#/components/schemas/OutputRef"
+          description: "Image entries only: the `tool_image` ref whose bytes\n`item/readOutput` serves."
         path:
           description: "The recorded content path."
           type: string
