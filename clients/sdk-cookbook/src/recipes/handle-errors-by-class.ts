@@ -52,9 +52,7 @@ const CLOSE_BUDGET_MS = 30_000;
  */
 export type ClientMove = "retry" | "tellTheUser" | "reconnect" | "resync" | "stop";
 
-const CLIENT_MOVES: ReadonlyArray<ClientMove> = ["retry", "tellTheUser", "reconnect", "resync", "stop"];
-
-/** One row per kind. The compiler refuses this table when a kind is missing. */
+/** One row per kind. The compiler checks this table both ways: it refuses a missing kind and a move outside the five. */
 export const CLIENT_MOVE: Record<ErrorKind, ClientMove> = {
   // Retryable: nothing was admitted; the same commandId may go again.
   overloaded: "retry",
@@ -148,16 +146,16 @@ const USERSHELL_COMMAND_ID = "018f6a24-9999-7bbb-8ccc-00000000feed";
 const USERSHELL_COMMAND_TEXT = "git status";
 /** `cursor-never-existed`: a cursor this host never issued. */
 const UNISSUED_RESUME_COMMAND_ID = "0198f0ab-8888-7000-8000-0000000000c4";
-const UNISSUED_CURSOR = "v10:0198f0aa-2222-7000-8000-0000000000bb:9";
+const UNISSUED_CURSOR = "v13:0198f0aa-2222-7000-8000-0000000000bb:9";
 /** `cursor-truncated`: a cursor older than the retained view. */
 const STALE_RESUME_COMMAND_ID = "0198f0ab-8888-7000-8000-0000000000c3";
-const STALE_CURSOR = "v10:0198f0aa-1111-7000-8000-0000000000aa:3";
+const STALE_CURSOR = "v13:0198f0aa-1111-7000-8000-0000000000aa:3";
 /** `goal-missing-goal-rejection`: a session with no goal, then goal/pause. */
 const SESSION_START_COMMAND_ID = "0198f0ab-9999-7000-8000-0000000000c1";
 const GOAL_PAUSE_COMMAND_ID = "018f6a22-400f-7000-8000-00000000d00f";
 /** `provider-failure-turn`: a subscribed view, a failing turn, a new turn. */
 const VIEW_SESSION_ID = "018f7294-0000-7000-8000-5f0e73500000";
-const VIEW_SUBSCRIBE_AFTER = "v10:018f7294-0000-7000-8000-5f0e73500000:4";
+const VIEW_SUBSCRIBE_AFTER = "v13:018f7294-0000-7000-8000-5f0e73500000:4";
 const FAILING_TURN_COMMAND_ID = "018f7294-0000-7000-8000-5f0e73500105";
 const FAILING_TURN_PROMPT = "summarize the failing tests";
 const NEW_TURN_COMMAND_ID = "018f7294-0000-7000-8000-5f0e73500114";
@@ -228,13 +226,10 @@ const SEGMENTS: ReadonlyArray<Segment<Context>> = [
     id: "table-covers-the-catalogue",
     title: "The table maps every known error kind to one of the five moves",
     async run() {
-      // The compiler checks the keys (`Record<ErrorKind, ClientMove>` refuses a
-      // missing kind); the values are checked here, so a typo cannot hide.
-      for (const [kind, move] of Object.entries(CLIENT_MOVE)) {
-        if (!CLIENT_MOVES.includes(move)) {
-          throw new Error(`${kind} maps to ${String(move)}, which is not one of the five moves`);
-        }
-      }
+      // No runtime loop remains: `Record<ErrorKind, ClientMove>` makes the
+      // compiler refuse a missing kind and a move outside the five, so both
+      // directions are checked at build time. These rows pin the moves the
+      // arms below depend on.
       equals(CLIENT_MOVE.overloaded, "retry", "the move for overloaded");
       equals(CLIENT_MOVE.commandRejected, "tellTheUser", "the move for commandRejected");
       equals(CLIENT_MOVE.notFound, "stop", "the move for a notFound that names no view anchor");
@@ -338,7 +333,7 @@ const SEGMENTS: ReadonlyArray<Segment<Context>> = [
       equals(refusal.code, -32040, "the refusal's JSON-RPC code");
       // The error says where to resync from: the oldest position still served.
       const earliest = stringAt(refusal.data, "earliestCursor", "the viewTruncated data");
-      equals(earliest, "v10:0198f0aa-1111-7000-8000-0000000000aa:200", "the earliest servable cursor");
+      equals(earliest, "v13:0198f0aa-1111-7000-8000-0000000000aa:200", "the earliest servable cursor");
       equals(classify(refusal), "resync", "the move for a truncated view");
     },
   },

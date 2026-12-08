@@ -70,9 +70,12 @@ function message(sessionId: string, itemId: string, viewCursor: string): string 
   });
 }
 
-async function opened(onApproval?: () => void): Promise<{ client: MuseClient; session: Session; transport: FakeDuplex }> {
+async function opened(
+  onApproval?: () => void,
+  options: MuseClientOptions = DURABLE,
+): Promise<{ client: MuseClient; session: Session; transport: FakeDuplex }> {
   const transport = new FakeDuplex();
-  const client = new MuseClient(new Connection(transport), DURABLE);
+  const client = new MuseClient(new Connection(transport), options);
   const opening = client.startSession();
   await waitForWrites(transport, 1);
   answer(transport, 0, {
@@ -697,4 +700,55 @@ test("a session no MuseClient opened refuses the sub-agent opt-in", () => {
     (error: unknown) => error instanceof Error && error.constructor === Error && /MuseClient/.test(error.message),
   );
   session.events().return?.();
+});
+
+test("a follow that opens while the caller's resume of the child is in flight rides that resume: no second subscribe", async () => {
+  const { client, session, transport } = await opened();
+  const resuming = client.resumeSession({ sessionId: CHILD });
+  await waitForWrites(transport, 2);
+  // The resume is on the wire and unanswered: the host replays the child's
+  // frames on the subscription that resume takes. A subscribe from the follow
+  // now would replace it with an empty one at head and lose those frames.
+  const stream = session.events({ subagents: true });
+  transport.chunks.push(subagent("item/started", 1, "v:1", { childSessionId: CHILD }));
+  await settleMicrotasks();
+  assert.deepEqual(methods(transport), ["session/start", "session/resume"], "no view/subscribe while the resume is in flight");
+  assert.equal(session[followedSubagentCount](), 1, "the follow rides the resume");
+  answer(transport, 1, {
+    commandId: (sentFrame(transport, 1)["params"] as Record<string, unknown>)["commandId"],
+    session: { sessionId: CHILD, status: "running" },
+    history: { mode: "none", items: null, snapshot: null, noneReason: "cursorSuffix" },
+    pendingRequests: [],
+    viewCursor: "c:0",
+  });
+  const own = await resuming;
+  transport.chunks.push(message(CHILD, "c-1", "c:1"));
+  await settleMicrotasks();
+  assert.deepEqual(shape(await buffered(stream)), [
+    [PARENT, "item/started", undefined],
+    [CHILD, "item/started", TAG],
+  ]);
+  assert.ok(own.fold.items.get("c-1") !== undefined, "the resumed session folds the same frame");
+  assert.deepEqual(methods(transport), ["session/start", "session/resume"], "no subscribe once the resume settled either");
+});
+
+test("an ephemeral host death while following ends the stream after its buffer and drops every follow", async () => {
+  const { session, transport } = await opened(undefined, { durability: { kind: "ephemeral" } });
+  const stream = session.events({ subagents: true });
+  transport.chunks.push(subagent("item/started", 1, "v:1", { childSessionId: CHILD }));
+  await waitForWrites(transport, 2);
+  answer(transport, 1, { viewCursor: "c:0" });
+  transport.chunks.push(message(CHILD, "c-1", "c:1"));
+  await settleMicrotasks();
+  transport.chunks.end();
+  await settleMicrotasks();
+  assert.deepEqual(shape(await buffered(stream)), [
+    [PARENT, "item/started", undefined],
+    [CHILD, "item/started", TAG],
+  ]);
+  let end: IteratorResult<SessionEvent> | undefined;
+  void stream.next().then((result) => (end = result));
+  await settleMicrotasks();
+  assert.equal(end?.done, true, "an ephemeral death ends the stream, as events() does");
+  assert.equal(session[followedSubagentCount](), 0, "a death drops every follow");
 });

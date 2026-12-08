@@ -19,6 +19,7 @@ import codecs
 import os
 import signal as signal_module
 import sys
+import warnings
 from dataclasses import dataclass
 from typing import (
     TYPE_CHECKING,
@@ -32,9 +33,14 @@ from typing import (
     TypedDict,
 )
 
-from ..errors import MuseHostMismatchError
+from ..errors import MuseHostMismatchError, MuseSchemaCompatibilityError
+from ..schema_tier import SchemaFingerprintWarning, classify_served_schema
 from .connection import Connection, ProtocolError
-from .validation import parse_initialize_result, parse_spawn_options
+from .validation import (
+    parse_initialize_result,
+    parse_served_compatibility_epoch,
+    parse_spawn_options,
+)
 
 if TYPE_CHECKING:
     from muse_code_msp import InitializeParams, InitializeResult, RequestId
@@ -903,9 +909,14 @@ class MspHandshake:
         self,
         child: MuseServeChild,
         connection: "Connection",
+        *,
+        tolerate_additive_schema: bool = False,
     ) -> None:
         """Internal: use :func:`spawn_msp_connection`."""
         self.child = child
+        # Only True turns it on: a stray string such as "false" from a config
+        # file keeps the strict gate.
+        self._tolerate_additive_schema = tolerate_additive_schema is True
         self._transport = child._transport
         self._connection = connection
         self._started = False
@@ -938,9 +949,17 @@ class MspHandshake:
         Raises:
             ProtocolError: A second ``initialize``.
             MuseValidationError: The result frame is malformed; pydantic's
-                ``ValidationError`` rides as the cause.
+                ``ValidationError`` rides as the cause. With
+                ``tolerate_additive_schema`` on, this includes a served
+                ``compatibilityEpoch`` that is not an integer from 0 to
+                4294967295.
             MuseHostMismatchError: The served fingerprint differs from this
-                SDK's pin.
+                SDK's pin (by default, any difference).
+            MuseSchemaCompatibilityError: With ``tolerate_additive_schema``
+                on, the served schema is a declared breaking change: a
+                different fingerprint at a different compatibility epoch. An
+                additive difference instead issues a
+                :class:`~muse_code.SchemaFingerprintWarning` and connects.
 
         Every failure PAST the send-once check ends the ``muse serve`` child
         this handshake spawned — it never orphans the host. (The send-once ``ProtocolError`` raises before that and
@@ -960,8 +979,9 @@ class MspHandshake:
         # conformance suites drive recorded bundles by setting
         # muse_code.EXPECTED_SCHEMA_FINGERPRINT for the test's scope — there
         # is deliberately NO parameter: a public expected-fingerprint knob
-        # would let a caller pass the served value and switch the strict gate
-        # strict gate off.
+        # would let a caller pass the served value and switch the gate off.
+        # The one opt-in, tolerate_additive_schema, takes no value: it reads
+        # the tier the host declares against the SDK's own pins.
         expected = EXPECTED_SCHEMA_FINGERPRINT
         if self._started:
             raise ProtocolError("initialize may be sent only once per connection")
@@ -983,7 +1003,28 @@ class MspHandshake:
             # ProtocolError.
             frame = parse_initialize_result(raw)
             fingerprint = frame.schema_info.fingerprint
-            if fingerprint != expected:
+            if self._tolerate_additive_schema:
+                # The tier needs a readable epoch: an unusable one rejects as a
+                # malformed frame, whatever the fingerprints.
+                parse_served_compatibility_epoch(raw["schema"])
+                mismatch = classify_served_schema(raw["schema"])
+                # The declared-breaking tier always carries the served epoch.
+                if mismatch is not None and mismatch.served_epoch is not None and (
+                    mismatch.tier == "declared_breaking"
+                ):
+                    from muse_code_msp import REQUIRED_HOST_VERSION
+
+                    raise MuseSchemaCompatibilityError(
+                        served=mismatch.served,
+                        pinned=mismatch.pinned,
+                        host_version=frame.server_info.version,
+                        required_host_version=REQUIRED_HOST_VERSION,
+                        served_epoch=mismatch.served_epoch,
+                        pinned_epoch=mismatch.pinned_epoch,
+                    )
+                if mismatch is not None:
+                    warnings.warn(SchemaFingerprintWarning(mismatch), stacklevel=2)
+            elif fingerprint != expected:
                 # Hard import: the generated package is this SDK's runtime
                 # dependency-by-construction (connection.py imports it at
                 # module load), so a guarded import here was a dead arm that
@@ -1038,6 +1079,7 @@ async def spawn_msp_connection(
     on_stderr: OnStderr | None = None,
     shutdown_timeout_ms: int = DEFAULT_SHUTDOWN_TIMEOUT_MS,
     connection_options: ConnectionOptions | None = None,
+    tolerate_additive_schema: bool = False,
 ) -> MspHandshake:
     """Spawns one owned host and begins its MSP handshake state machine.
 
@@ -1050,6 +1092,11 @@ async def spawn_msp_connection(
         on_stderr: Raw stderr chunks, drained from birth, never parsed.
         shutdown_timeout_ms: See :meth:`MuseServeChild.spawn`.
         connection_options: Tuning for the connection machine.
+        tolerate_additive_schema: Off (the default), ``initialize`` fails on
+            any fingerprint mismatch. On, it reads the compatibility tier the
+            host declares: an additive difference warns and connects, a
+            declared breaking one raises
+            :class:`~muse_code.errors.MuseSchemaCompatibilityError`.
 
     Returns:
         The pre-``initialized`` handshake state.
@@ -1071,4 +1118,4 @@ async def spawn_msp_connection(
         # follows.
         await child.close()
         raise
-    return MspHandshake(child, connection)
+    return MspHandshake(child, connection, tolerate_additive_schema=tolerate_additive_schema)

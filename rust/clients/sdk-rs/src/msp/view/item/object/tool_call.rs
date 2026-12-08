@@ -2,6 +2,7 @@
 
 use crate::msp::view::item_background::BackgroundInitiator;
 use crate::msp::view::item_background::BackgroundStatus;
+use crate::msp::view::item_background::ReleaseCause;
 use crate::msp::view::item_content::ModelVisibleContent;
 use crate::msp::view::item_content::OutputRef;
 use crate::msp::view::item_content::PatchSummary;
@@ -97,6 +98,15 @@ pub struct ToolCallMembers {
     /// included. Presentation only — never a durability claim.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background_status: Option<BackgroundStatus>,
+    /// `toolCall`: why the call's foreground wait ended while the call kept
+    /// running. `automaticYield` when the runtime released a held MCP call on
+    /// its own, folded from the durable pending foreground result with no
+    /// `TaskBackgrounded` behind it. Set on the release `item/updated` and
+    /// every later emission of the item, its `item/completed` and history
+    /// snapshots included. Absent on every other call; a user's release keeps
+    /// `background`/`backgroundInitiator` only. Old clients ignore it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_cause: Option<ReleaseCause>,
     /// `toolCall`: the task's visible latest-status line — the latest `Status`
     /// message through the shared detail normalization; absent when no status
     /// folded or nothing displayable remains.

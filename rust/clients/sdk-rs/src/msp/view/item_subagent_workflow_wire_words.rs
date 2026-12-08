@@ -1,6 +1,6 @@
 // @generated from the MSP stable schema and protocol sources; do not edit by hand.
 
-use super::item_subagent_workflow::WorkflowPhasePlanUnreadable;
+use super::item_subagent_workflow::WorkflowScriptFactKind;
 use super::item_subagent_workflow::WorkspacePlacement;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -42,19 +42,19 @@ impl<'de> Deserialize<'de> for WorkspacePlacement {
     }
 }
 
-impl WorkflowPhasePlanUnreadable {
+impl WorkflowScriptFactKind {
     /// The exact wire spelling, including a value from a newer host.
     #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
-            Self::UpgradeRequired => "upgradeRequired",
-            Self::Corrupt => "corrupt",
+            Self::Phase => "phase",
+            Self::Log => "log",
             Self::Unknown(value) => value,
         }
     }
 }
 
-impl Serialize for WorkflowPhasePlanUnreadable {
+impl Serialize for WorkflowScriptFactKind {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
@@ -63,15 +63,15 @@ impl Serialize for WorkflowPhasePlanUnreadable {
     }
 }
 
-impl<'de> Deserialize<'de> for WorkflowPhasePlanUnreadable {
+impl<'de> Deserialize<'de> for WorkflowScriptFactKind {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
         let value = String::deserialize(deserializer)?;
         Ok(match value.as_str() {
-            "upgradeRequired" => Self::UpgradeRequired,
-            "corrupt" => Self::Corrupt,
+            "phase" => Self::Phase,
+            "log" => Self::Log,
             _ => Self::Unknown(value),
         })
     }

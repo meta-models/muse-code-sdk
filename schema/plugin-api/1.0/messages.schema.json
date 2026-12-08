@@ -1,0 +1,1682 @@
+{
+  "$id": "https://meta-models.github.io/muse-code-sdk/schema/plugin-api/1.0/messages.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Muse Code plugin API 1.0. A released schema never changes.",
+  "type": "object",
+  "properties": {
+    "notifications": {
+      "$ref": "#/$defs/PluginNotifications"
+    },
+    "pushes": {
+      "$ref": "#/$defs/PluginPushes"
+    },
+    "meta": {
+      "$ref": "#/$defs/PluginMeta"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The plugin API's messages that the Muse terminal app (TUI) reads and sends beyond MCP: each notification's and push's `params`, by its method, and each `_meta` value, by its key. This object only names them: no message is the object itself. Muse Code Desktop reads only `muse/status`.",
+  "title": "Muse Code plugin messages",
+  "$defs": {
+    "PluginNotifications": {
+      "type": "object",
+      "properties": {
+        "muse/tree": {
+          "$ref": "#/$defs/TreeUpdate"
+        },
+        "muse/view-close": {
+          "$ref": "#/$defs/ViewClose"
+        },
+        "muse/status": {
+          "$ref": "#/$defs/StatusUpdate"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The server's notifications, by method: what each one's `params` hold. The TUI never answers them."
+    },
+    "TreeUpdate": {
+      "type": "object",
+      "properties": {
+        "instance": {
+          "$ref": "#/$defs/ViewInstance"
+        },
+        "version": {
+          "$ref": "#/$defs/TreeVersion"
+        },
+        "tree": {
+          "$ref": "#/$defs/Tree"
+        },
+        "final": {
+          "type": "boolean",
+          "const": true,
+          "description": "For the row of a `reply` view, with the proposal `views.reply@1`: set on the tree that answers `ui/notifications/tool-result`, the row's last. A tree that answers `ui/notifications/tool-input` can still arrive after the TUI sent the result, so only this mark ends the row: the TUI then closes the instance with the reason `done` and drops a later tree."
+        }
+      },
+      "required": [
+        "instance",
+        "version",
+        "tree"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/tree`, from the server: the next tree of one of its open views. The TUI paints it on its next frame. It drops a tree whose version isn't higher than the view's last one, and one for a view that isn't open."
+    },
+    "ViewInstance": {
+      "type": "string",
+      "description": "An open view's ID, which the TUI makes each time it opens a view. The plugin's server echoes it, and the TUI drops a message for a view that isn't open.",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "TreeVersion": {
+      "type": "integer",
+      "description": "A tree's version: a whole number from 1, which rises with each tree of a view.",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "Tree": {
+      "type": "object",
+      "properties": {
+        "root": {
+          "$ref": "#/$defs/TreeElement"
+        },
+        "fallback": {
+          "type": "string",
+          "description": "Plain text that the TUI shows where it can't draw `root`, such as a view narrower than 20 columns."
+        },
+        "follow": {
+          "type": "boolean",
+          "description": "Keeps the view's newest line in view: while the last line shows, each new tree keeps it in view, and once the person scrolls up, the view stops following until the last line shows again. Version 1 of `follow`: an app that does this lists `follow@1` in `supported.elements`."
+        }
+      },
+      "required": [
+        "root",
+        "fallback"
+      ],
+      "additionalProperties": false,
+      "description": "A widget tree: what a view of the TUI shows. The TUI checks it and its limits, and refuses a tree that breaks them: at most 2,000 elements (each span, list row, table column, row and cell, tree node, select option and tab counts), 64 KiB of text, a depth of 16, in which each level of a `Tree`'s nodes counts, and 400 lines in each `Markdown` and `Code` element."
+    },
+    "TreeElement": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BoxElement"
+        },
+        {
+          "$ref": "#/$defs/TextElement"
+        },
+        {
+          "$ref": "#/$defs/ListElement"
+        },
+        {
+          "$ref": "#/$defs/ButtonElement"
+        },
+        {
+          "$ref": "#/$defs/DividerElement"
+        },
+        {
+          "$ref": "#/$defs/TableElement"
+        },
+        {
+          "$ref": "#/$defs/InputElement"
+        },
+        {
+          "$ref": "#/$defs/SelectElement"
+        },
+        {
+          "$ref": "#/$defs/TabsElement"
+        },
+        {
+          "$ref": "#/$defs/LinkElement"
+        },
+        {
+          "$ref": "#/$defs/MarkdownElement"
+        },
+        {
+          "$ref": "#/$defs/CodeElement"
+        },
+        {
+          "$ref": "#/$defs/ProgressElement"
+        },
+        {
+          "$ref": "#/$defs/MeterElement"
+        },
+        {
+          "$ref": "#/$defs/TreeViewElement"
+        },
+        {
+          "$ref": "#/$defs/SparklineElement"
+        },
+        {
+          "$ref": "#/$defs/UnknownElement"
+        }
+      ],
+      "description": "One element of a widget tree: one of the 16 element types, or an element of a type that a later plugin API version adds, which the TUI draws as its `fallback`. A malformed element of a known type makes the TUI refuse the whole tree. Each element type or prop that a later version adds carries a version, which `supported.elements` lists when the app draws it. An app ignores a prop that it doesn't know, and it may skip one that it knows but can't draw."
+    },
+    "BoxElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Box"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "column",
+            "row"
+          ],
+          "default": "column"
+        },
+        "gap": {
+          "$ref": "#/$defs/Cells",
+          "description": "The empty cells between its children.",
+          "default": 0
+        },
+        "padding": {
+          "$ref": "#/$defs/Cells",
+          "description": "The empty cells around its children, inside its border.",
+          "default": 0
+        },
+        "border": {
+          "type": "string",
+          "enum": [
+            "none",
+            "single",
+            "round"
+          ],
+          "default": "none"
+        },
+        "title": {
+          "type": "string",
+          "description": "The box's title."
+        },
+        "escape": {
+          "type": "string",
+          "enum": [
+            "back",
+            "cancel",
+            "pause"
+          ],
+          "description": "At the tree's root, in a box with a `key`: this screen claims Esc to mean back, cancel or pause. Esc then sends an `escape` event with the word in place of closing the view, and the TUI's hint row shows the word; Ctrl-C still closes the view in the TUI. A box below the root claims nothing. Version 1 of `Box.escape`: an app that honors it lists `Box.escape@1` in `supported.elements`."
+        },
+        "grow": {
+          "type": "boolean",
+          "description": "The box takes the free space in its parent.",
+          "default": false
+        },
+        "collapsible": {
+          "type": "boolean",
+          "description": "The box is a section that the person opens and closes: its title is a button with the app's open or closed mark. `host.supports(\"Box.collapsible@1\")` says whether the app draws it.",
+          "default": false
+        },
+        "open": {
+          "type": "boolean",
+          "description": "Whether a collapsible box is open when it first appears. After that, the person opens and closes it. `host.supports(\"Box.open@1\")` says whether the app draws it.",
+          "default": true
+        },
+        "sticky": {
+          "type": "string",
+          "enum": [
+            "top",
+            "bottom"
+          ],
+          "description": "A top-level box, a child of the tree's root box, stays in view at the top or the bottom of the view while the view scrolls. In tree order, each such box sticks when it fits in what is left of a share of the view's height, and the others stay in place, as a box deeper in the tree does. Muse Code's share is 40%, as VS Code's is for its sticky lines. `host.supports(\"Box.sticky@1\")` says whether the app keeps it in view."
+        },
+        "log": {
+          "type": "integer",
+          "description": "In a box with a `key`: the box is a log region, at most this many lines tall, that scrolls its children on its own. It starts at its last line and keeps that line in view: while the last line shows, each new tree keeps it in view, and once the person scrolls up in the box, the box stops following until its last line shows again, as a tree's `follow` does for the view. The app keeps the box's scroll from one tree to the next by its `key`; a box without a `key` ignores `log`. `host.supports(\"Box.log@1\")` says whether the app draws it.",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "accessKey": {
+          "$ref": "#/$defs/AccessKey",
+          "description": "A collapsible box's view key, which opens or closes it as Enter on its title does. Only a collapsible box takes one. Version 1 of `Box.accessKey`: an app that binds it lists `Box.accessKey@1` in `supported.elements`."
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TreeElement"
+          }
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "A box that holds other elements in a column or a row. Only a box has children. A collapsible box is a section that the person opens and closes with its title, so it needs a `title` and a `key`. The app keeps whether it is open, and a new tree doesn't change that.",
+      "if": {
+        "properties": {
+          "collapsible": {
+            "const": true
+          }
+        },
+        "required": [
+          "collapsible"
+        ]
+      },
+      "then": {
+        "required": [
+          "key",
+          "title"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "accessKey"
+          ]
+        }
+      }
+    },
+    "ElementKey": {
+      "type": "string",
+      "description": "An element's key, unique in its tree. The TUI keeps focus and what the person types on the element with the same key and type from one tree to the next, and an element event names the element by it. `Button`, `Input`, `Select`, `Tabs` and a selectable `List` need one."
+    },
+    "Cells": {
+      "type": "integer",
+      "description": "A whole number of terminal cells.",
+      "minimum": 0,
+      "maximum": 200
+    },
+    "AccessKey": {
+      "type": "string",
+      "description": "A view key: one digit or lowercase letter, unique in its tree. While the view has the keys and the person's switch for the plugin is on, the key folds a collapsible box, presses a button, or moves the focus to a list, a table or a tree. A key never presses a button that is disabled, `primary`, has a `command` or a `copy`, or has a label with an approval-like or a destructive word: it only moves the focus to it.",
+      "pattern": "^[0-9a-z]$"
+    },
+    "TextElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Text"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "spans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Span"
+          }
+        },
+        "wrap": {
+          "type": "boolean",
+          "description": "Wraps long lines. With `false`, the TUI cuts each line at the view's edge, and Muse Code draws the text in the mono font, so text art lines up.",
+          "default": true
+        },
+        "truncate": {
+          "type": "string",
+          "const": "end",
+          "description": "`end`: each line of the text is one row, and a line that doesn't fit ends with `…`. Without it, `wrap` decides. Version 1 of `Text.truncate`: an app that draws it lists `Text.truncate@1` in `supported.elements`."
+        }
+      },
+      "required": [
+        "type",
+        "spans"
+      ],
+      "additionalProperties": false,
+      "description": "Styled text: one or more spans."
+    },
+    "Span": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TextSpan"
+        },
+        {
+          "$ref": "#/$defs/BarSpan"
+        }
+      ],
+      "description": "A run of a row, a cell or a `Text`: text with one style, or an inline bar. A span has `text` or `bar`, never both."
+    },
+    "TextSpan": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/ThemeRole"
+        },
+        "bold": {
+          "type": "boolean"
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "dim": {
+          "type": "boolean"
+        },
+        "underline": {
+          "type": "boolean"
+        },
+        "href": {
+          "type": "string",
+          "description": "The span is a link to this page: an `https:` or `http:` URL. The TUI draws it as a compact link where the target passes its checks, and as `text (url)` elsewhere. Muse Code opens it as it opens a `Link`. Version 1 of `Text.spans.href`, for a span anywhere: an app that draws it lists `Text.spans.href@1` in `supported.elements`.",
+          "pattern": "^https?://"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "Text with one style."
+    },
+    "ThemeRole": {
+      "type": "string",
+      "enum": [
+        "text",
+        "subtle",
+        "muted",
+        "accent",
+        "success",
+        "warning",
+        "error",
+        "blue",
+        "purple",
+        "teal",
+        "pink"
+      ],
+      "description": "A role from the app's theme, for a color: `text` for body text, `subtle` and `muted` for less important text, `accent` for emphasis, `success`, `warning` and `error` for a state, and the hues `blue`, `purple`, `teal` and `pink`, which carry no state. Without color, the TUI marks the states with `✓`, `!` and `✗`, and a hue with no mark. Version 1 of `ThemeRole.hues` adds the four hues: an app that draws them lists `ThemeRole.hues@1` in `supported.elements`."
+    },
+    "BarSpan": {
+      "type": "object",
+      "properties": {
+        "bar": {
+          "type": "number",
+          "description": "How full the bar is, from 0 to 1. Version 1 of `Text.spans.bar`: an app that draws the bar span lists `Text.spans.bar@1` in `supported.elements`.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "width": {
+          "type": "integer",
+          "description": "The bar's width in cells, from 1 to 200. Version 1 of `Text.spans.width`, listed as `Text.spans.width@1` with `Text.spans.bar`.",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "role": {
+          "$ref": "#/$defs/ThemeRole",
+          "description": "The fill's color. `accent` when absent."
+        },
+        "label": {
+          "type": "string",
+          "description": "Words after the bar, such as the level as a number, which also name the bar for screen readers. Version 1 of `Text.spans.label`, listed as `Text.spans.label@1` with `Text.spans.bar`."
+        }
+      },
+      "required": [
+        "bar",
+        "width"
+      ],
+      "additionalProperties": false,
+      "description": "An inline bar, such as a CPU level in a row. Version 1 of `Text.spans.bar`, for a span anywhere."
+    },
+    "ListElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "List"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ListItem"
+          }
+        },
+        "selectable": {
+          "type": "boolean",
+          "default": false
+        },
+        "selected": {
+          "$ref": "#/$defs/ElementKey",
+          "description": "The `key` of the row selected at first, and again each time `revision` rises."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Raise it to select `selected` in place of the person's pick. 0 when it is absent.",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "cursorEvents": {
+          "type": "boolean",
+          "description": "In a selectable list, the app sends a `cursor` event with the row's `key` each time the cursor rests on a row for 150 ms after the person moves it. Version 1 of `List.cursorEvents`: an app that sends them lists `List.cursorEvents@1` in `supported.elements`.",
+          "default": false
+        },
+        "accessKey": {
+          "$ref": "#/$defs/AccessKey",
+          "description": "The list's view key, which moves the focus to it and sends nothing. Version 1 of `List.accessKey`: an app that binds it lists `List.accessKey@1` in `supported.elements`."
+        }
+      },
+      "required": [
+        "type",
+        "items"
+      ],
+      "additionalProperties": false,
+      "description": "A list of rows. In a selectable list, the person moves among the rows and picks one, so a selectable list needs a `key`. The app keeps the person's pick, and a new tree doesn't change it unless `revision` rises.",
+      "if": {
+        "properties": {
+          "selectable": {
+            "const": true
+          }
+        },
+        "required": [
+          "selectable"
+        ]
+      },
+      "then": {
+        "required": [
+          "key"
+        ]
+      }
+    },
+    "ListItem": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "label": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string",
+          "description": "Words after the label, less prominent."
+        },
+        "role": {
+          "$ref": "#/$defs/ThemeRole"
+        },
+        "checked": {
+          "type": "boolean",
+          "description": "In a selectable `List`, gives the row a check box, checked or not checked, which screen readers announce in place of selected. A pick still sends `select`, and the plugin's next tree sets the new state. There is no partly checked state. Version 1 of `List.items.checked`: an app that draws it lists `List.items.checked@1` in `supported.elements`."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "row",
+            "heading",
+            "note"
+          ],
+          "description": "`row`: a row, which the person can pick in a selectable list. `heading`: a heading over the rows after it, which the cursor skips and which shows only its label. `note`: a dim row, which the person can't pick. Neither a heading nor a note sends an event or has a check box. In Muse Code, the arrow keys stop on a note, so that screen readers reach it. `host.supports(\"List.items.kind@1\")` says whether the app draws them.",
+          "default": "row"
+        },
+        "busy": {
+          "type": "boolean",
+          "description": "Shows a busy mark after the label, which the app animates also while the view doesn't have the focus, and holds still when the person asks for reduced motion. Version 1 of `List.items.busy`: an app that draws it lists `List.items.busy@1` in `supported.elements`."
+        },
+        "hint": {
+          "type": "string",
+          "description": "A one-line hint about the row, which the app shows while the row has the focus. Muse Code shows it in a line under the tree and gives it to screen readers as the row's description. Version 1 of `List.items.hint`: an app that draws it lists `List.items.hint@1` in `supported.elements`."
+        },
+        "spans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Span"
+          },
+          "description": "The row's content as spans, which the app draws in place of `label`, and whose text screen readers read. A text span without a `role` takes the row's `role`. `detail` follows the spans. Version 1 of `List.items.spans`: an app that draws it lists `List.items.spans@1` in `supported.elements`."
+        }
+      },
+      "required": [
+        "key",
+        "label"
+      ],
+      "additionalProperties": false,
+      "description": "A row of a list."
+    },
+    "ButtonElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Button"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "label": {
+          "type": "string"
+        },
+        "variant": {
+          "type": "string",
+          "enum": [
+            "primary",
+            "secondary"
+          ],
+          "default": "secondary"
+        },
+        "disabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "command": {
+          "$ref": "#/$defs/ToolName",
+          "description": "The `id` of one of the manifest's `contributes.commands`."
+        },
+        "pressed": {
+          "type": "boolean",
+          "description": "Makes the button a toggle, such as a tab or an on/off switch, and says whether it is pressed. A press still sends `press`, and the plugin's next tree sets the new state. A choice of one among several uses a selectable `List`. Version 1 of `Button.pressed`: an app that draws it lists `Button.pressed@1` in `supported.elements`."
+        },
+        "hint": {
+          "type": "string",
+          "description": "A one-line hint about the button, which the app shows while the button has the focus. Muse Code shows it in a line under the tree and gives it to screen readers as the button's description. Version 1 of `Button.hint`: an app that draws it lists `Button.hint@1` in `supported.elements`."
+        },
+        "copy": {
+          "type": "string",
+          "description": "Text that a press copies, with no round trip to the plugin: the press sends no `press` and runs no `command`, so copy wins when both are set (the SDK refuses a Button with both). Muse Code copies it under `env.clipboard`, so the plugin needs that capability, and shows a notice that names the plugin. Version 1 of `Button.copy`: an app that draws it lists `Button.copy@1` in `supported.elements`.",
+          "maxLength": 65536
+        },
+        "accessKey": {
+          "$ref": "#/$defs/AccessKey",
+          "description": "The button's view key, which presses it as Enter does and moves the focus to it. On a button that is disabled, `primary`, has a `command` or a `copy`, or has a label with an approval-like or a destructive word, the key only moves the focus to it. Version 1 of `Button.accessKey`: an app that binds it lists `Button.accessKey@1` in `supported.elements`."
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "label"
+      ],
+      "additionalProperties": false,
+      "description": "A button. With `command`, a press runs that command of the plugin as a call that the person started. Without it, a press sends the plugin a `press` event. Muse Code runs the command only in a view that a `views.show` action opened. In a view that the person opened, it refuses the call, and the press does nothing, so a button there leaves out `command` and runs the work on its `press`."
+    },
+    "ToolName": {
+      "type": "string",
+      "description": "An MCP tool's name: 1 to 128 letters, digits, `_`, `-` or `.`. Muse Code refuses a name that reads as one of its own, such as `browser`.",
+      "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+    },
+    "DividerElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Divider"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "A line between elements."
+    },
+    "TableElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Table"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableColumn"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableRow"
+          }
+        },
+        "header": {
+          "type": "boolean",
+          "description": "Shows the columns' titles in a header row. Without the row, the titles still name the columns for screen readers. `host.supports(\"Table.header@1\")` says whether the app draws it.",
+          "default": true
+        },
+        "selectable": {
+          "type": "boolean",
+          "description": "The person can pick a row, and Enter on a row sends a `select` event with the row's `key`. `host.supports(\"Table.selectable@1\")` says whether the app draws it.",
+          "default": false
+        },
+        "selected": {
+          "$ref": "#/$defs/ElementKey",
+          "description": "The `key` of the row selected at first, and again each time `revision` rises. `host.supports(\"Table.selected@1\")` says whether the app selects it."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Raise it to select `selected` in place of the person's pick. 0 when it is absent. `host.supports(\"Table.revision@1\")` says whether the app reads it.",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "accessKey": {
+          "$ref": "#/$defs/AccessKey",
+          "description": "The table's view key, which moves the focus to it and sends nothing. Version 1 of `Table.accessKey`: an app that binds it lists `Table.accessKey@1` in `supported.elements`."
+        }
+      },
+      "required": [
+        "type",
+        "columns",
+        "rows"
+      ],
+      "additionalProperties": false,
+      "description": "A table: its columns, and rows that hold one cell for each column. In a selectable table, the person moves among the rows and picks one, as in a selectable list, so a selectable table needs a `key`. The app keeps the person's pick, and a new tree doesn't change it unless `revision` rises. Each cell counts as an element toward the tree's limit.",
+      "if": {
+        "properties": {
+          "selectable": {
+            "const": true
+          }
+        },
+        "required": [
+          "selectable"
+        ]
+      },
+      "then": {
+        "required": [
+          "key"
+        ]
+      }
+    },
+    "TableColumn": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "title": {
+          "type": "string",
+          "description": "The column's title, in the header row, which also names the column for screen readers."
+        },
+        "width": {
+          "$ref": "#/$defs/Cells",
+          "description": "The column's width. Without it, the column fits its content."
+        },
+        "align": {
+          "type": "string",
+          "enum": [
+            "start",
+            "end"
+          ],
+          "description": "`end` sets the column's cells at its right edge, and its title with them. Version 1 of `Table.columns.align` in a `Table`: an app that draws it lists `Table.columns.align@1` in `supported.elements`. In a `Tree`, it comes with `Tree.columns`.",
+          "default": "start"
+        }
+      },
+      "required": [
+        "key",
+        "title"
+      ],
+      "additionalProperties": false,
+      "description": "A column of a table."
+    },
+    "TableRow": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableCell"
+          },
+          "description": "The row's cells, in the order of the columns: text, a span, or a list of spans. `host.supports(\"Table.rows.cells@1\")` says whether the app draws a span's style, and `Table.rows.cells@2` whether it draws a list of spans in one cell."
+        }
+      },
+      "required": [
+        "key",
+        "cells"
+      ],
+      "additionalProperties": false,
+      "description": "A row of a table."
+    },
+    "TableCell": {
+      "$ref": "#/$defs/Cell",
+      "description": "A cell of a table."
+    },
+    "Cell": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/Span"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Span"
+          }
+        }
+      ],
+      "description": "A cell: its text, one span (text with one style, or an inline bar), or a list of spans, which draw in one row."
+    },
+    "InputElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Input"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string",
+          "description": "The text the field starts with, and its text again each time `revision` rises.",
+          "default": ""
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Raise it to put `value` in the field in place of the draft. 0 when it is absent.",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "placeholder": {
+          "type": "string",
+          "description": "Words in the empty field."
+        },
+        "secret": {
+          "type": "boolean",
+          "description": "The field hides its text, which goes to the plugin only when the person presses Enter.",
+          "default": false
+        },
+        "change": {
+          "type": "string",
+          "enum": [
+            "submit",
+            "debounced"
+          ],
+          "description": "`submit`: the plugin hears the text when the person presses Enter. `debounced`: also 150 ms after the last change.",
+          "default": "submit"
+        },
+        "disabled": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "label"
+      ],
+      "additionalProperties": false,
+      "description": "A text field. The TUI keeps what the person types (the draft), and a new tree doesn't change it unless `revision` rises. The TUI holds at most 4,096 bytes of UTF-8 in the field, and Muse Code holds any length, so the plugin checks the length of each `input` and `submit` value."
+    },
+    "SelectElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Select"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "label": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SelectOption"
+          }
+        },
+        "value": {
+          "type": "string",
+          "description": "The `value` of the option chosen at first, and again each time `revision` rises."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Raise it to choose `value` in place of the person's choice. 0 when it is absent.",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "disabled": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "label",
+        "options"
+      ],
+      "additionalProperties": false,
+      "description": "A choice among options. The TUI keeps the person's choice, and a new tree doesn't change it unless `revision` rises."
+    },
+    "SelectOption": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "label"
+      ],
+      "additionalProperties": false,
+      "description": "An option of a select."
+    },
+    "TabsElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Tabs"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "tabs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TabsTab"
+          },
+          "description": "The tabs, in order, each with a `key` of its own. Each tab counts as an element toward the tree's limit."
+        },
+        "selected": {
+          "$ref": "#/$defs/ElementKey",
+          "description": "The `key` of the chosen tab."
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "tabs",
+        "selected"
+      ],
+      "additionalProperties": false,
+      "description": "A strip of tabs: a choice of one among several that takes one focus stop, for a view whose content the plugin switches. The app marks the tab that `selected` names. The person moves among the tabs with the arrow keys and picks one with Enter, or with a click in Muse Code: a pick sends a `select` event with the tab's `key`, and the plugin's next tree names the tab it chose and shows its content. `host.supports(\"Tabs@1\")` says whether the app draws it."
+    },
+    "TabsTab": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "label"
+      ],
+      "additionalProperties": false,
+      "description": "A tab of a strip."
+    },
+    "LinkElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Link"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "text": {
+          "type": "string"
+        },
+        "href": {
+          "type": "string",
+          "description": "The page: an `https:` or `http:` URL.",
+          "pattern": "^https?://"
+        }
+      },
+      "required": [
+        "type",
+        "text",
+        "href"
+      ],
+      "additionalProperties": false,
+      "description": "A link to a web page."
+    },
+    "MarkdownElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Markdown"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "Text in Markdown, which the TUI draws with its own styles."
+    },
+    "CodeElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Code"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "source": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string",
+          "description": "The code's language, for its colors."
+        }
+      },
+      "required": [
+        "type",
+        "source"
+      ],
+      "additionalProperties": false,
+      "description": "Code, shown as it is."
+    },
+    "ProgressElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Progress"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "value": {
+          "type": "number",
+          "description": "From 0, nothing done, to 1, all done.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "indeterminate": {
+          "type": "boolean",
+          "description": "A bar with no known end, which ignores `value`. When it is absent, it is true without `value` and false with it, as HTML's progress bar does; `false` with no `value` draws an empty bar."
+        },
+        "label": {
+          "type": "string",
+          "description": "Words beside the bar."
+        },
+        "width": {
+          "$ref": "#/$defs/Cells",
+          "description": "The bar's width. Without it, the bar takes the free width of its line. `host.supports(\"Progress.width@1\")` says whether the app draws it."
+        },
+        "role": {
+          "$ref": "#/$defs/ThemeRole",
+          "description": "The bar's color, from the theme. Without color, the TUI marks `success`, `warning` and `error` as it marks text, and Muse Code shows the mark beside the color. `host.supports(\"Progress.role@1\")` says whether the app draws it."
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "A progress bar: how far the work is, as `value`, or `indeterminate` when that isn't known."
+    },
+    "MeterElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Meter"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "value": {
+          "type": "number",
+          "description": "From 0, empty, to 1, full.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "label": {
+          "type": "string",
+          "description": "Words beside the bar, such as the level as a number."
+        },
+        "width": {
+          "$ref": "#/$defs/Cells",
+          "description": "The bar's width. Without it, the bar takes the free width of its line."
+        },
+        "role": {
+          "$ref": "#/$defs/ThemeRole",
+          "description": "The bar's color, from the theme. Without color, the TUI marks `success`, `warning` and `error` as it marks text, and Muse Code shows the mark beside the color."
+        }
+      },
+      "required": [
+        "type",
+        "value"
+      ],
+      "additionalProperties": false,
+      "description": "A level, such as CPU use, memory or a quota: a bar that `value` fills, with no indeterminate state. Muse Code announces it as a meter. `host.supports(\"Meter@1\")` says whether the app draws it."
+    },
+    "TreeViewElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Tree"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TreeNode"
+          },
+          "description": "The top nodes. Node keys are unique in the tree."
+        },
+        "selectable": {
+          "type": "boolean",
+          "description": "The person can pick a node, and Enter on a node sends a `select` event with the node's `key`.",
+          "default": false
+        },
+        "selected": {
+          "$ref": "#/$defs/ElementKey",
+          "description": "The `key` of the node selected at first, and again each time `revision` rises."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Raise it to select `selected` in place of the person's pick, and to open and close the nodes as their `open` says. 0 when it is absent.",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "cursorEvents": {
+          "type": "boolean",
+          "description": "In a selectable tree, the app sends a `cursor` event with the node's `key` each time the cursor rests on a node for 150 ms after the person moves it. Version 1 of `Tree.cursorEvents`: an app that sends them lists `Tree.cursorEvents@1` in `supported.elements`.",
+          "default": false
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableColumn"
+          },
+          "description": "Columns after the node column, which holds the guides, the open mark and each node's spans or label. The node column takes the width that the columns leave. When it would get fewer than 10 cells, the app drops columns from the right until it has 10. Column keys are unique in the tree, and each column counts as an element toward the tree's limit. Version 1 of `Tree.columns`: an app that draws it lists `Tree.columns@1` in `supported.elements`."
+        },
+        "accessKey": {
+          "$ref": "#/$defs/AccessKey",
+          "description": "The tree's view key, which moves the focus to it and sends nothing. Version 1 of `Tree.accessKey`: an app that binds it lists `Tree.accessKey@1` in `supported.elements`."
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "nodes"
+      ],
+      "additionalProperties": false,
+      "description": "A tree of nodes, the `Tree` element: each parent node opens and closes, under guides that the app draws, and each node can have cells in the tree's `columns`. The app keeps which nodes are open and, in a selectable tree, the person's pick, and a new tree changes neither unless `revision` rises. Enter picks a node in a selectable tree, and opens or closes a parent node in any other tree. Each node counts as an element toward the tree's limits, and each level of nodes as a level of its depth. `host.supports(\"Tree@1\")` says whether the app draws it."
+    },
+    "TreeNode": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "label": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string",
+          "description": "Words after the label, less prominent."
+        },
+        "role": {
+          "$ref": "#/$defs/ThemeRole"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TreeNode"
+          },
+          "description": "The node's children. A node with `children`, even an empty list, is a parent, which the person opens and closes."
+        },
+        "open": {
+          "type": "boolean",
+          "description": "A parent is open when it first appears, and again each time the tree's `revision` rises.",
+          "default": false
+        },
+        "hint": {
+          "type": "string",
+          "description": "A one-line hint about the node, which the app shows while the node has the focus. Muse Code shows it in a line under the tree and gives it to screen readers as the node's description. Version 1 of `Tree.nodes.hint`: an app that draws it lists `Tree.nodes.hint@1` in `supported.elements`."
+        },
+        "checked": {
+          "type": "boolean",
+          "description": "In a selectable `Tree`, gives the node a check box, checked or not checked, which screen readers announce in place of selected. A pick still sends `select`, and the plugin's next tree sets the new state. There is no partly checked state. Version 1 of `Tree.nodes.checked`: an app that draws it lists `Tree.nodes.checked@1` in `supported.elements`."
+        },
+        "busy": {
+          "type": "boolean",
+          "description": "Shows a busy mark after the label, which the app animates also while the view doesn't have the focus, and holds still when the person asks for reduced motion. Version 1 of `Tree.nodes.busy`: an app that draws it lists `Tree.nodes.busy@1` in `supported.elements`."
+        },
+        "spans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Span"
+          },
+          "description": "The node's content as spans, as a `List` row's `spans`. Version 1 of `Tree.nodes.spans`: an app that draws it lists `Tree.nodes.spans@1` in `supported.elements`."
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Cell"
+          },
+          "description": "The node's cells, one for each of the tree's `columns`, in their order. Extra cells don't draw, and missing cells draw empty. Each cell, and each span of a cell that is a list of spans, counts as an element toward the tree's limit. Version 1 of `Tree.nodes.cells`, with `Tree.columns`: an app that draws them lists `Tree.nodes.cells@1` in `supported.elements`."
+        }
+      },
+      "required": [
+        "key",
+        "label"
+      ],
+      "additionalProperties": false,
+      "description": "A node of a `Tree`."
+    },
+    "SparklineElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Sparkline"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NonNegativeNumber"
+          },
+          "description": "The values, oldest first.",
+          "minItems": 1,
+          "maxItems": 200
+        },
+        "max": {
+          "type": "number",
+          "description": "The value of a full cell. The largest value when absent.",
+          "exclusiveMinimum": 0
+        },
+        "label": {
+          "type": "string",
+          "description": "Words after the chart, which also name it for screen readers."
+        },
+        "role": {
+          "$ref": "#/$defs/ThemeRole",
+          "description": "The chart's color, from the theme. `accent` when absent."
+        },
+        "width": {
+          "type": "integer",
+          "description": "The chart's width in cells, from 1 to 200. Without it, one cell for each value, up to the free width.",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": [
+        "type",
+        "values"
+      ],
+      "additionalProperties": false,
+      "description": "A small chart of recent values, such as merges an hour. The TUI draws one cell for each value, the newest at the right. Muse Code draws a chart and gives screen readers the label, the last value and the largest. It counts as one element toward the tree's limit. `host.supports(\"Sparkline@1\")` says whether the app draws it."
+    },
+    "NonNegativeNumber": {
+      "type": "number",
+      "description": "A number that isn't below 0.",
+      "minimum": 0
+    },
+    "UnknownElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "The element's type, which isn't one of the 16 types above.",
+          "pattern": "^(?!(?:Box|Text|List|Button|Divider|Table|Input|Select|Tabs|Link|Markdown|Code|Progress|Meter|Tree|Sparkline)$)"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "fallback": {
+          "type": "string",
+          "description": "Plain text that the TUI shows in the element's place."
+        }
+      },
+      "required": [
+        "type",
+        "fallback"
+      ],
+      "additionalProperties": {},
+      "description": "An element of a type that a later plugin API version adds. A TUI that doesn't know the type draws the element's `fallback` in its place, and draws the rest of the tree."
+    },
+    "ViewClose": {
+      "type": "object",
+      "properties": {
+        "instance": {
+          "$ref": "#/$defs/ViewInstance"
+        }
+      },
+      "required": [
+        "instance"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/view-close`, from the server: closes one of its open views. The close of a view that is closed does nothing."
+    },
+    "StatusUpdate": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ContributionId",
+          "description": "The `id` of one of the manifest's `contributes.statusItems`."
+        },
+        "text": {
+          "type": "string",
+          "description": "What the item says after its title. An empty text clears the item. Each app shows its first 48 characters."
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "error"
+          ],
+          "description": "`warning` and `error` add a mark, `!` and `✗`, and a color."
+        },
+        "ttlMs": {
+          "type": "integer",
+          "description": "How long the text stays current, in milliseconds. After it, the item shows as stale until the plugin sets or clears it again, or stops. With no `ttlMs`, the text stays current.",
+          "minimum": 1000,
+          "maximum": 86400000
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "severity"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/status`, from the server, with the `status` capability: sets or clears one of its status items, which the TUI shows in its status bar and Muse Code Desktop in a row under the composer."
+    },
+    "ContributionId": {
+      "type": "string",
+      "description": "An ID that is unique in its list: 1 to 128 letters, digits, `_`, `-` or `.`.",
+      "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+    },
+    "PluginPushes": {
+      "type": "object",
+      "properties": {
+        "muse/notifications/views/element-used": {
+          "$ref": "#/$defs/ElementUsed"
+        },
+        "muse/notifications/views/closed": {
+          "$ref": "#/$defs/ViewClosed"
+        },
+        "muse/notifications/views/resized": {
+          "$ref": "#/$defs/ViewResized"
+        },
+        "muse/notifications/views/tree-refused": {
+          "$ref": "#/$defs/TreeRefused"
+        },
+        "muse/notifications/host/context-changed": {
+          "$ref": "#/$defs/TuiHostContext"
+        },
+        "ui/notifications/tool-input": {
+          "$ref": "#/$defs/ReplyToolInput"
+        },
+        "ui/notifications/tool-result": {
+          "$ref": "#/$defs/ReplyToolResult"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The TUI's pushes, by method: what each one's `params` hold. The server never answers them. The view pushes concern only the plugin's own open views. The host-context push needs no open view."
+    },
+    "ElementUsed": {
+      "type": "object",
+      "properties": {
+        "instance": {
+          "$ref": "#/$defs/ViewInstance"
+        },
+        "version": {
+          "$ref": "#/$defs/TreeVersion",
+          "description": "The version of the tree that holds the element."
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey",
+          "description": "The element's `key`."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "press",
+            "input",
+            "submit",
+            "select",
+            "cursor",
+            "expand",
+            "collapse",
+            "escape"
+          ],
+          "description": "What the person did: `press` a `Button`, `input` text in an `Input` that sends changes (`change: \"debounced\"`), `submit` an `Input` with Enter, or `select` a row of a selectable `List` or `Table`, a node of a selectable `Tree`, an option of a `Select` or a tab of `Tabs`. `cursor`: the cursor rested for 150 ms on a row of a selectable `List`, or a node of a selectable `Tree`, with `cursorEvents`. `expand` or `collapse`: the person opened or closed a node of a `Tree`, or a collapsible `Box`. `escape`: the person pressed Esc on a screen whose root `Box` claims it, and `key` is the box's."
+        },
+        "value": {
+          "type": "string",
+          "description": "The text of the `Input`, the `key` of the `List` or `Table` row, of the `Tree` node or of the tab, the `value` of the `Select` option, or the word that the screen claims Esc as: `back`, `cancel` or `pause`. None for `press`, nor for a collapsible `Box`, whose `key` is the event's."
+        }
+      },
+      "required": [
+        "instance",
+        "version",
+        "key",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/notifications/views/element-used`, from the TUI: the person used an element of one of the plugin's views."
+    },
+    "ViewClosed": {
+      "type": "object",
+      "properties": {
+        "instance": {
+          "$ref": "#/$defs/ViewInstance"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "person",
+            "replaced",
+            "stopped",
+            "session-changed",
+            "done"
+          ],
+          "description": "Why: `person`, the person closed it. `replaced`, another view took its place. `stopped`, the plugin is stopping. `session-changed`, the person went to another session. `done`, the call of a `reply` view's row ended, and the row keeps the tree that it shows."
+        }
+      },
+      "required": [
+        "instance",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/notifications/views/closed`, from the TUI: one of the plugin's views closed."
+    },
+    "ViewResized": {
+      "type": "object",
+      "properties": {
+        "instance": {
+          "$ref": "#/$defs/ViewInstance"
+        },
+        "columns": {
+          "$ref": "#/$defs/ViewCells",
+          "description": "The width inside the view."
+        },
+        "rows": {
+          "$ref": "#/$defs/ViewCells",
+          "description": "The height inside the view."
+        },
+        "geometry": {
+          "$ref": "#/$defs/Geometry"
+        }
+      },
+      "required": [
+        "instance",
+        "columns",
+        "rows",
+        "geometry"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/notifications/views/resized`, from the TUI: one of the plugin's views has a new size, 250 ms after the size stops changing."
+    },
+    "ViewCells": {
+      "type": "integer",
+      "description": "A number of terminal cells inside a view.",
+      "minimum": 0
+    },
+    "Geometry": {
+      "type": "integer",
+      "description": "The version of a view's size: a whole number from 1, which rises each time the TUI gives the view a new size. A tree that the plugin made for an older size still shows until the next one comes.",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "TreeRefused": {
+      "type": "object",
+      "properties": {
+        "instance": {
+          "$ref": "#/$defs/ViewInstance"
+        },
+        "version": {
+          "$ref": "#/$defs/TreeVersion",
+          "description": "The version of the refused tree."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why, in words for the plugin's author."
+        }
+      },
+      "required": [
+        "instance",
+        "version",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/notifications/views/tree-refused`, from the TUI: it refused a tree of one of the plugin's views, and the view keeps its last good tree."
+    },
+    "TuiHostContext": {
+      "type": "object",
+      "properties": {
+        "theme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ],
+          "description": "The resolved theme."
+        },
+        "colorLevel": {
+          "type": "string",
+          "enum": [
+            "none",
+            "ansi16",
+            "ansi256",
+            "truecolor"
+          ],
+          "description": "The terminal's resolved color support."
+        },
+        "reducedMotion": {
+          "type": "boolean",
+          "description": "Whether the host requests reduced motion."
+        }
+      },
+      "required": [
+        "theme",
+        "colorLevel",
+        "reducedMotion"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/notifications/host/context-changed`, from the TUI: the whole current context, after `notifications/initialized` and whenever a field changes. This push is not tied to a view."
+    },
+    "ReplyToolInput": {
+      "type": "object",
+      "properties": {
+        "arguments": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "_meta": {
+          "$ref": "#/$defs/ReplyRowMeta"
+        }
+      },
+      "required": [
+        "arguments",
+        "_meta"
+      ],
+      "additionalProperties": false,
+      "description": "`ui/notifications/tool-input`, from the TUI, with the proposal `views.reply@1`: the model called the tool of one of the plugin's `reply` views, and the TUI opened an instance of the view in the row of the call. `arguments` are the call's, as MCP Apps gives them to a page. The server answers with `muse/tree` for the instance, and the TUI shows the newest tree under its own header of the row. The row is static: it takes no focus or keys, and the TUI sends no `muse/notifications/views/element-used` for it."
+    },
+    "ReplyRowMeta": {
+      "type": "object",
+      "properties": {
+        "muse/view": {
+          "$ref": "#/$defs/ReplyView"
+        }
+      },
+      "required": [
+        "muse/view"
+      ],
+      "additionalProperties": false,
+      "description": "The row of a `reply` view that a push concerns."
+    },
+    "ReplyView": {
+      "type": "object",
+      "properties": {
+        "view": {
+          "$ref": "#/$defs/ContributionId",
+          "description": "The `reply` view that the row shows: its `id` in the manifest."
+        },
+        "instance": {
+          "$ref": "#/$defs/ViewInstance"
+        },
+        "placement": {
+          "type": "string",
+          "const": "reply",
+          "description": "Always `reply`: the view shows in the row of the call."
+        },
+        "columns": {
+          "$ref": "#/$defs/ViewCells",
+          "description": "The width inside the row."
+        },
+        "rows": {
+          "$ref": "#/$defs/ViewCells",
+          "description": "The height inside the row."
+        },
+        "geometry": {
+          "$ref": "#/$defs/Geometry"
+        }
+      },
+      "required": [
+        "view",
+        "instance",
+        "placement",
+        "columns",
+        "rows",
+        "geometry"
+      ],
+      "additionalProperties": false,
+      "description": "The row of the call of a `reply` view's tool, in the `_meta` of `ui/notifications/tool-input` and `ui/notifications/tool-result`. A `tools/call`'s `ViewOpen` never names a row."
+    },
+    "ReplyToolResult": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": {}
+          },
+          "description": "The result's content blocks, as MCP's `CallToolResult` holds them."
+        },
+        "structuredContent": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "isError": {
+          "type": "boolean"
+        },
+        "_meta": {
+          "$ref": "#/$defs/ReplyRowMeta"
+        }
+      },
+      "required": [
+        "content",
+        "_meta"
+      ],
+      "additionalProperties": false,
+      "description": "`ui/notifications/tool-result`, from the TUI, with the proposal `views.reply@1`: the call of a `reply` view's row ended with this result, as MCP Apps gives it to a page. The server answers with a `muse/tree` that carries `final`, the row's last tree: the TUI then closes the instance with the reason `done`. For a call that ends with no result, the TUI sends none and closes the instance with `done`, and the row keeps the TUI's own view of the call."
+    },
+    "PluginMeta": {
+      "type": "object",
+      "properties": {
+        "muse/view": {
+          "$ref": "#/$defs/ViewOpen"
+        },
+        "muse/tree": {
+          "$ref": "#/$defs/FirstTree"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The values that the plugin API adds to a `tools/call`'s `_meta`, or to its result's `_meta`, by key."
+    },
+    "ViewOpen": {
+      "type": "object",
+      "properties": {
+        "instance": {
+          "$ref": "#/$defs/ViewInstance"
+        },
+        "placement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TuiPlacement"
+            },
+            {
+              "type": "string",
+              "const": "sidePanel"
+            }
+          ],
+          "description": "Where the view opens: a TUI placement, or `sidePanel` for the TUI's side pane."
+        },
+        "columns": {
+          "$ref": "#/$defs/ViewCells",
+          "description": "The width inside the view."
+        },
+        "rows": {
+          "$ref": "#/$defs/ViewCells",
+          "description": "The height inside the view."
+        },
+        "geometry": {
+          "$ref": "#/$defs/Geometry"
+        }
+      },
+      "required": [
+        "instance",
+        "placement",
+        "columns",
+        "rows",
+        "geometry"
+      ],
+      "additionalProperties": false,
+      "description": "In the `_meta` of the `tools/call` with which the TUI opens one of the plugin's views, on the view's tool. A `reply` view's row gets a `ReplyView` in its pushes instead, since its tool is the model's, which the TUI never calls."
+    },
+    "TuiPlacement": {
+      "type": "string",
+      "enum": [
+        "tui.drawer",
+        "tui.overlay",
+        "tui.band"
+      ],
+      "description": "Where a view shows in the Muse terminal app (TUI): `tui.drawer` in a drawer at the bottom of the screen, `tui.overlay` over the whole screen, and `tui.band` in up to 3 rows above the composer. The view's tool gives it widget trees, not a page. Muse Code Desktop shows a `tui.band` view too, in a strip of up to 3 rows above its composer, drawn from the view's tree with its own page. Only the person opens a band, from the Plugins menu or through `views.show` in the result of their call. Proposed: `tui.drawer` and `tui.overlay` need `views.tui@1` in `proposals`, and `tui.band` needs `views.band@1`."
+    },
+    "FirstTree": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "tree": {
+          "$ref": "#/$defs/Tree"
+        }
+      },
+      "required": [
+        "version",
+        "tree"
+      ],
+      "additionalProperties": false,
+      "description": "In the `_meta` of the result of a view's tool: the view's first tree. A result without it shows a placeholder in the view."
+    }
+  }
+}

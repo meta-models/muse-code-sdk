@@ -1896,10 +1896,38 @@
           "x-msp-stability": "experimental"
         },
         {
+          "const": "runningHooks",
+          "description": "The hook runs in flight on a session (ADR 106458 D1): a connection\nthat holds it and is attached to the session's view is sent\n`session/runningHooksChanged`. Experimental-tier only; granted only\nby the hosts its contract names (spec 13929 amendment #106458,\nFR-106458-2), never by one composed for an embedded TUI; gates no\nmethod.",
+          "type": "string",
+          "x-msp-descriptor": "CapabilityName.runningHooks",
+          "x-msp-stability": "experimental"
+        },
+        {
+          "const": "pluginReplyCalls",
+          "description": "The calls of a TUI plugin's `reply` view tools (ADR 126176 D1): a\nconnection that holds it and is attached to the view of the call's\nsession or of its root session is sent `plugin/replyCallStarted` and\n`plugin/replyCallEnded`. Experimental-tier only; granted only by a host\nof a Meta-internal build with the `tui_plugins` gate on (spec 13929\namendment #126176, FR-126176-2), never by one composed for an embedded\nTUI; gates no method.",
+          "type": "string",
+          "x-msp-descriptor": "CapabilityName.pluginReplyCalls",
+          "x-msp-stability": "experimental"
+        },
+        {
+          "const": "computerUseLiveView",
+          "description": "The Computer Use live view: the\ngate for `computerUse/preview/subscribe` and `/unsubscribe`, and the\none grant that receives `computerUse/activity` and\n`computerUse/preview/frame`. Experimental-tier only; granted only to\nthe stdio connection of a `muse serve` process (the client that\nspawned it) on a host that offers computer use, never on a socket, to\na bridged peer or to the terminal app's own connection.",
+          "type": "string",
+          "x-msp-descriptor": "CapabilityName.computerUseLiveView",
+          "x-msp-stability": "experimental"
+        },
+        {
           "const": "skillProvider",
           "description": "The Skill Provider (ADR 85664 D1): named only as `-32010`'s\n`data.capability` when a connection without the effective\n`initialize` member `skillProvider` sends `skillProvider/updated`.\nNever granted through `requestedCapabilities`: the client declares it\nin `capabilities.skillProvider` instead, so it is in no grantable list.",
           "type": "string",
           "x-msp-descriptor": "CapabilityName.skillProvider",
+          "x-msp-stability": "experimental"
+        },
+        {
+          "const": "sessionMcpCallPolicy",
+          "description": "The session MCP call policy (ADR 122761 D1): a host that grants it\napplies the `config.mcpServers.<name>` members `toolTimeoutSec`,\n`automaticYield`, `automaticYieldAfterSec` and `tools`, and a client\nsends them only when it holds the grant. Experimental-tier only:\ngranted to an `experimentalApi` connection by a host that composes\nsession MCP servers.",
+          "type": "string",
+          "x-msp-descriptor": "CapabilityName.sessionMcpCallPolicy",
           "x-msp-stability": "experimental"
         }
       ],
@@ -2370,11 +2398,23 @@
     },
     "CompactStatus": {
       "description": "`session/compact`'s ack status (tdd SS3.7): the one method that may answer\n`noop` in addition to the SS3.1.2 `accepted`. A noop is a success, not an\nerror, and it is durably settled like any other outcome.",
-      "enum": [
-        "accepted",
-        "noop"
+      "oneOf": [
+        {
+          "enum": [
+            "accepted",
+            "noop"
+          ],
+          "type": "string",
+          "x-msp-openness": "open"
+        },
+        {
+          "const": "queued",
+          "description": "The session's run is active: the compaction waits and runs when the\nrun ends (`ifBusy: queue`). **Experimental**\n(`CompactStatus.queued`, owner D251/D256).",
+          "type": "string",
+          "x-msp-descriptor": "CompactStatus.queued",
+          "x-msp-stability": "experimental"
+        }
       ],
-      "type": "string",
       "x-msp-openness": "open"
     },
     "CompactionOutcome": {
@@ -2396,6 +2436,175 @@
       ],
       "type": "string",
       "x-msp-openness": "open"
+    },
+    "ComputerUseActivityEvent": {
+      "description": "What happened in a session's Computer Use, tagged by `kind`; a client ignores a `kind` it does not know.",
+      "oneOf": [
+        {
+          "properties": {
+            "app": {
+              "$ref": "#/$defs/ComputerUseLiveViewApp"
+            },
+            "kind": {
+              "const": "stepStarted",
+              "type": "string"
+            },
+            "tool": {
+              "type": "string"
+            },
+            "window": {
+              "$ref": "#/$defs/ComputerUseLiveViewWindow"
+            }
+          },
+          "required": [
+            "app",
+            "kind",
+            "tool"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "stepEnded",
+              "type": "string"
+            },
+            "tool": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "tool"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "app": {
+              "$ref": "#/$defs/ComputerUseLiveViewApp"
+            },
+            "kind": {
+              "const": "streamOpened",
+              "type": "string"
+            },
+            "window": {
+              "$ref": "#/$defs/ComputerUseLiveViewWindow"
+            }
+          },
+          "required": [
+            "app",
+            "kind",
+            "window"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "app": {
+              "$ref": "#/$defs/ComputerUseLiveViewApp"
+            },
+            "kind": {
+              "const": "streamClosed",
+              "type": "string"
+            },
+            "reason": {
+              "$ref": "#/$defs/ComputerUseStreamCloseReason"
+            },
+            "window": {
+              "$ref": "#/$defs/ComputerUseLiveViewWindow"
+            }
+          },
+          "required": [
+            "app",
+            "kind",
+            "reason",
+            "window"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "turnEnded",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "stopped",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "not": {
+                "enum": [
+                  "stepStarted",
+                  "stepEnded",
+                  "streamOpened",
+                  "streamClosed",
+                  "turnEnded",
+                  "stopped"
+                ]
+              },
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ],
+      "x-msp-descriptor": "CapabilityName.computerUseLiveView",
+      "x-msp-openness": "open",
+      "x-msp-stability": "experimental"
+    },
+    "ComputerUseActivityParams": {
+      "description": "`computerUse/activity` params: one step,\nstream change, turn end or stop of a session the grant holder loaded.",
+      "properties": {
+        "at": {
+          "description": "When it happened, in milliseconds since the Unix epoch.",
+          "type": "integer"
+        },
+        "event": {
+          "$ref": "#/$defs/ComputerUseActivityEvent",
+          "description": "What happened."
+        },
+        "seq": {
+          "description": "Counts from 1 for each session and connection, apart from the frames'\ncount.",
+          "type": "integer"
+        },
+        "sessionId": {
+          "description": "The session's UUID.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "event",
+        "seq",
+        "sessionId"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "CapabilityName.computerUseLiveView",
+      "x-msp-stability": "experimental"
     },
     "ComputerUseApp": {
       "description": "One row of the Settings apps list.",
@@ -2517,6 +2726,38 @@
       ],
       "type": "object"
     },
+    "ComputerUseLiveViewApp": {
+      "description": "The app a step or a stream works in: each\nmember only when the host knows it.",
+      "properties": {
+        "bundleId": {
+          "description": "The app's bundle id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The app's name.",
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "x-msp-descriptor": "CapabilityName.computerUseLiveView",
+      "x-msp-stability": "experimental"
+    },
+    "ComputerUseLiveViewWindow": {
+      "description": "The window a step or a stream works in: each member only when the host\nknows it.",
+      "properties": {
+        "id": {
+          "description": "The macOS window number.",
+          "type": "integer"
+        },
+        "title": {
+          "description": "The window's title.",
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "x-msp-descriptor": "CapabilityName.computerUseLiveView",
+      "x-msp-stability": "experimental"
+    },
     "ComputerUseLockHolder": {
       "description": "The Computer Use lock's holder as a `computerUseTakeover` approval shows\nit: never its app, window, target or current action (ADR 73131 D2).",
       "properties": {
@@ -2549,6 +2790,126 @@
       ],
       "type": "string",
       "x-msp-openness": "open"
+    },
+    "ComputerUsePreviewFrameParams": {
+      "description": "`computerUse/preview/frame` params: one\npicture of an open stream, scaled to fit the subscription's limits.",
+      "properties": {
+        "app": {
+          "$ref": "#/$defs/ComputerUseLiveViewApp",
+          "description": "The window's app."
+        },
+        "capturedAtMs": {
+          "description": "When macOS made the picture, in milliseconds since the Unix epoch.",
+          "type": "integer"
+        },
+        "data": {
+          "description": "The picture, base64-encoded.",
+          "type": "string"
+        },
+        "height": {
+          "description": "The picture's height in pixels, after scaling.",
+          "type": "integer"
+        },
+        "mimeType": {
+          "description": "`image/jpeg`.",
+          "type": "string"
+        },
+        "seq": {
+          "description": "Counts from 1 for each session and connection, apart from the\nactivity count; the host numbers a picture when it accepts it from\nthe worker, so a gap is a picture the host dropped.",
+          "type": "integer"
+        },
+        "sessionId": {
+          "description": "The session's UUID.",
+          "type": "string"
+        },
+        "width": {
+          "description": "The picture's width in pixels, after scaling.",
+          "type": "integer"
+        },
+        "window": {
+          "$ref": "#/$defs/ComputerUseLiveViewWindow",
+          "description": "The captured window."
+        }
+      },
+      "required": [
+        "app",
+        "capturedAtMs",
+        "data",
+        "height",
+        "mimeType",
+        "seq",
+        "sessionId",
+        "width",
+        "window"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "CapabilityName.computerUseLiveView",
+      "x-msp-stability": "experimental"
+    },
+    "ComputerUsePreviewSubscribeParams": {
+      "description": "`computerUse/preview/subscribe` params: record or replace\nthis connection's subscription for the session. The host refuses a limit\nout of its range with `-32602 invalidParams`; the ranges below are the\nacked wire format, checked by the host, not by this type.",
+      "properties": {
+        "maxFps": {
+          "description": "The most pictures a second for each window: 1 to 10.",
+          "maximum": 10,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "maxHeight": {
+          "description": "The largest height of a picture, in pixels: 16 to 1920.",
+          "maximum": 1920,
+          "minimum": 16,
+          "type": "integer"
+        },
+        "maxWidth": {
+          "description": "The largest width of a picture, in pixels: 16 to 1920.",
+          "maximum": 1920,
+          "minimum": 16,
+          "type": "integer"
+        },
+        "sessionId": {
+          "description": "The session's UUID.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "maxFps",
+        "maxHeight",
+        "maxWidth",
+        "sessionId"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "CapabilityName.computerUseLiveView",
+      "x-msp-stability": "experimental"
+    },
+    "ComputerUsePreviewSubscribeResult": {
+      "description": "`computerUse/preview/subscribe` answers `{}`.",
+      "properties": {},
+      "type": "object",
+      "x-msp-descriptor": "CapabilityName.computerUseLiveView",
+      "x-msp-stability": "experimental"
+    },
+    "ComputerUsePreviewUnsubscribeParams": {
+      "description": "`computerUse/preview/unsubscribe` params: end this\nconnection's subscription for the session.",
+      "properties": {
+        "sessionId": {
+          "description": "The session's UUID.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "CapabilityName.computerUseLiveView",
+      "x-msp-stability": "experimental"
+    },
+    "ComputerUsePreviewUnsubscribeResult": {
+      "description": "`computerUse/preview/unsubscribe` answers `{}`, also for a session with\nno subscription.",
+      "properties": {},
+      "type": "object",
+      "x-msp-descriptor": "CapabilityName.computerUseLiveView",
+      "x-msp-stability": "experimental"
     },
     "ComputerUseSettings": {
       "description": "`computerUseSettings/read` result, also answered by\n`computerUseSettings/update`.",
@@ -2730,6 +3091,22 @@
         "setup"
       ],
       "type": "object"
+    },
+    "ComputerUseStreamCloseReason": {
+      "description": "Why an open stream closed. Open: a client ignores a word it\ndoes not know.",
+      "enum": [
+        "unused",
+        "stopped",
+        "windowGone",
+        "switchedOff",
+        "pageCheck",
+        "settingsChanged",
+        "other"
+      ],
+      "type": "string",
+      "x-msp-descriptor": "CapabilityName.computerUseLiveView",
+      "x-msp-openness": "open",
+      "x-msp-stability": "experimental"
     },
     "ContextPressureLevel": {
       "description": "Context pressure level (tdd SS4.6.6): hard threshold first, both\ninclusive `>=`. Open.",
@@ -4536,6 +4913,12 @@
           "$ref": "#/$defs/SubagentControlStatus",
           "description": "`subagent`: camelCased `SubagentControlStatus` (open enum); `status`\nstays the generic item vocabulary."
         },
+        "currentPhase": {
+          "description": "`workflow`: the text of the run's latest script phase fact in\nsession-stream order, at most 128 characters; served only while the\nitem is open, absent on `item/completed` and before any phase fact\n(#114690, ADR 114690 D1). `declaredPhase` stays terminal-only.",
+          "type": "string",
+          "x-msp-descriptor": "Item.currentPhase",
+          "x-msp-stability": "experimental"
+        },
         "cutOff": {
           "description": "`agentMessage`: `true` when the provider stream died mid-reply and\nthe run failed with this partial text committed (ADR 50063 D2) —\nthe wire mark for the gate-off \"incomplete response\" rule\n(#13328). Absent otherwise; never cleared once set.",
           "type": "boolean"
@@ -4629,6 +5012,12 @@
         "hookKey": {
           "description": "`hookRun`: the durable `hook_key` (tdd SS4.5.11).",
           "type": "string"
+        },
+        "hostApiVersion": {
+          "description": "`workflow`: the run's Workflow API version, a JSON integer copied\nfrom the launch record's `host_api_version` (FR-123004-7). Served\non every emission once the host has the launch record, `item/completed`\nincluded; absent when the host does not know it (a continuation\nsaved before the member existed restores the item without it).",
+          "type": "integer",
+          "x-msp-descriptor": "Item.hostApiVersion",
+          "x-msp-stability": "experimental"
         },
         "inputPhase": {
           "$ref": "#/$defs/SubagentInputPhase",
@@ -4737,21 +5126,6 @@
           "$ref": "#/$defs/PeerMessage",
           "description": "`peerMessage`: the four facts the consumed card renders (ADR\n72708 D2, tdd SS4.5.24)."
         },
-        "phasePlan": {
-          "description": "`workflow`: the run's declared phase plan, whole and in declared\norder, re-sent on every emission. `[]` is a declared plan with no\nphases; absent means the run declared no plan, or the host has not\nread it yet. Never present together with `phasePlanUnreadable`.",
-          "items": {
-            "$ref": "#/$defs/WorkflowPhasePlanEntry"
-          },
-          "type": "array",
-          "x-msp-descriptor": "Item.phasePlan",
-          "x-msp-stability": "experimental"
-        },
-        "phasePlanUnreadable": {
-          "$ref": "#/$defs/WorkflowPhasePlanUnreadable",
-          "description": "`workflow`: served instead of `phasePlan` when the host cannot read\nthe run's declared phase plan; once set, it stays for the run.",
-          "x-msp-descriptor": "Item.phasePlanUnreadable",
-          "x-msp-stability": "experimental"
-        },
         "providerItemId": {
           "description": "`reasoning`: provider reasoning item id (e.g. `rs_...`), for\nprovider-side correlation.",
           "type": "string"
@@ -4781,6 +5155,10 @@
         "recordedAt": {
           "description": "RFC3339 timestamp of the item's driving durable record. Absent on\nephemeral-opened items until first durable re-emission (tdd SS4.4.1).",
           "type": "string"
+        },
+        "releaseCause": {
+          "$ref": "#/$defs/ReleaseCause",
+          "description": "`toolCall`: why the call's foreground wait ended while the call kept\nrunning (#70013). `automaticYield` when the runtime released a held\nMCP call on its own, folded from the durable pending foreground\nresult with no `TaskBackgrounded` behind it. Set on the release\n`item/updated` and every later emission of the item, its\n`item/completed` and history snapshots included. Absent on every\nother call; a user's release keeps `background`/`backgroundInitiator`\nonly. Old clients ignore it."
         },
         "reminderAgentId": {
           "description": "`reminderChild`: the reminder agent's id.",
@@ -4830,6 +5208,12 @@
         "scheduledFireAtMs": {
           "description": "`scheduledFire`: the fire's scheduled epoch in milliseconds\n(tdd SS4.5.17; ADR 45446 D2).",
           "type": "integer"
+        },
+        "scriptFacts": {
+          "$ref": "#/$defs/WorkflowScriptFacts",
+          "description": "`workflow`: a V1 run's script phases and logs, whole, re-sent on\nevery emission (ADR 111177 D1, D2). Absent means no script fact has\nfolded yet, or the run is not a V1 script run.",
+          "x-msp-descriptor": "Item.scriptFacts",
+          "x-msp-stability": "experimental"
         },
         "scriptId": {
           "description": "`workflow`: launched script identity.",
@@ -4973,7 +5357,7 @@
         },
         "usage": {
           "$ref": "#/$defs/TokenUsage",
-          "description": "`subagent`: **transitive** observed usage — the child and its own\ndescendants; updated in place, absent until first observation; never\nfolded into `session/tokenUsage.cumulative` (tdd SS4.6.5)."
+          "description": "`subagent`: **transitive** observed usage — the child and its own\ndescendants; updated in place, absent until first observation.\n`reminderChild`: the parent run's usage record for that observer run,\nfirst served on `item/completed` when the record precedes the item's\nterminal (ADR 98348 D1, tdd SS4.5.9). Never folded into\n`session/tokenUsage.cumulative` (tdd SS4.6.5)."
         },
         "visibleOutput": {
           "description": "`toolCall`/`userShell`: bounded transcript-visible result text\n(budget per tdd SS4.5.4); streams via `item/delta` field `\"output\"`.",
@@ -5333,10 +5717,11 @@
       "x-msp-stability": "experimental"
     },
     "JournalAdmissionIntent": {
-      "description": "What an admission means to open (owner D172 addendum, D176; ADR 61595\nD5). `resume` of a session the store does not hold is refused `notFound`\nand creates nothing; `new` of a held session is answered as that session\nwhen its descriptor is the same, and refused `conflict` when it differs.",
+      "description": "What an admission means to open (owner D172 addendum, D176; ADR 61595\nD5). `resume` of a session the store does not hold is refused `notFound`\nand creates nothing; `new` of a held session is answered as that session\nwhen its descriptor is the same, and refused `conflict` when it differs.\n`readOnly` (owner D243) reads a held session without becoming its\nwriter: it is answered as `resume` is, but the store issues no new owner\nand does not fence the current writer, its `conditions` are a\nplaceholder, and every commit made under it is refused `conditions`.",
       "enum": [
         "new",
-        "resume"
+        "resume",
+        "readOnly"
       ],
       "type": "string",
       "x-msp-descriptor": "journal/admissionContext",
@@ -5805,7 +6190,7 @@
       "x-msp-stability": "experimental"
     },
     "JournalRecord": {
-      "description": "One record inside a batch/page (owner D115): the session record's v1\nenvelope fields, flat and camelCase (no envelope `schema_version`), with\nthe domain payload embedded as a JSON value under its own payload type.",
+      "description": "One record inside a batch/page (owner D115): the session record's\nenvelope fields, flat and camelCase, with the domain payload embedded as a\nJSON value under its own payload type. The envelope version crosses as\n`schemaVersion` only when it is not 1 (ADR 75171 D5).",
       "properties": {
         "batch": {
           "$ref": "#/$defs/JournalBatchStamp",
@@ -5822,7 +6207,7 @@
           "description": "Owner D217: the checkpoint marker, a hint for the store. Absent,\nnever null, except on a checkpoint transaction's first record\n(`start`) and last (`end`). The host writes it and never reads it\n(D218 item 3): a malformed marker reads as absent."
         },
         "durability": {
-          "description": "`durable` or `ephemeral`, as the record's v1 envelope carries it.",
+          "description": "`durable` or `ephemeral`, as the record's envelope carries it.",
           "type": "string"
         },
         "id": {
@@ -5839,10 +6224,14 @@
           "type": "string"
         },
         "recordType": {
-          "description": "The record's type (`event`, `status`, ...), as its v1 envelope\ncarries it.",
+          "description": "The record's type (`event`, `status`, ...), as its envelope\ncarries it.",
           "type": "string"
         },
         "recordedAt": {
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "description": "ADR 75171 D5: the record's envelope version. Absent, never null, when\nit is 1, so those bytes are unchanged; `2` on a marked Session's\nboundary record and every later one. A reader refuses any other value.",
           "type": "integer"
         },
         "sequence": {
@@ -5874,7 +6263,7 @@
       "x-msp-stability": "experimental"
     },
     "JournalSessionDescriptor": {
-      "description": "A session's storage descriptor (ADR 61595 D5, owner D176): the admission\nintent and, for a child, how its journal was created and which journal it\nlinks to. Storage-level only: the store creates and links the child's\njournal from it and never parses records. `kind`, `parentSessionId` and\n`createdAt` come together or not at all, and only without `resume`: a\nroot, and any resume, sends no child field; a child's `new` sends them\nall. Child fields with no intent are today's child create.",
+      "description": "A session's storage descriptor (ADR 61595 D5, owner D176): the admission\nintent and, for a child, how its journal was created and which journal it\nlinks to. Storage-level only: the store creates and links the child's\njournal from it and never parses records. `kind`, `parentSessionId` and\n`createdAt` come together or not at all, and only without `resume` or\n`readOnly`: a root, any resume and any read-only admission send no child\nfield; a child's `new` sends them all. Child fields with no intent are\ntoday's child create.",
       "properties": {
         "createdAt": {
           "description": "The time recorded in the parent's record that started the child (never\na live clock read, so a repeat after restore is identical), in the unit\nof `JournalRecord.recordedAt`.",
@@ -5882,7 +6271,7 @@
         },
         "intent": {
           "$ref": "#/$defs/JournalAdmissionIntent",
-          "description": "Whether this admission opens a new journal or resumes a held one.\nAbsent: answered as before."
+          "description": "Whether this admission opens a new journal, resumes a held one, or\nreads a held one without becoming its writer (`readOnly`, owner D243).\nAbsent: answered as before."
         },
         "kind": {
           "$ref": "#/$defs/JournalChildKind"
@@ -7575,6 +7964,10 @@
           "description": "The content media type.",
           "type": "string"
         },
+        "outputRef": {
+          "$ref": "#/$defs/OutputRef",
+          "description": "Image entries only: the `tool_image` ref whose bytes\n`item/readOutput` serves."
+        },
         "path": {
           "description": "The recorded content path.",
           "type": "string"
@@ -8147,7 +8540,8 @@
       "description": "How the sender generation's code identity was established. **Open**\n(#22785 E2): a newer host's identity decodes to `Unknown`.",
       "enum": [
         "verifiedMacosCli",
-        "unverifiedKernelPeer"
+        "unverifiedKernelPeer",
+        "verifiedRelaySealed"
       ],
       "type": "string",
       "x-msp-descriptor": "peer/settlements",
@@ -8385,6 +8779,10 @@
         "displayContext": {
           "$ref": "#/$defs/PeerMessageDisplayContext",
           "description": "The connector's presentation facts on a forwarded message; only on\n`normal`."
+        },
+        "drainedAtUs": {
+          "description": "The latest drain of this outcome's inbox item (`itemId`) the host held\nwhen the page was read, in Unix microseconds: a delivery or a\nclaim-only drain (#71573 FR-71573-1). Absent when the item was never\ndrained; a later drain changes no served page.",
+          "type": "integer"
         },
         "itemId": {
           "type": "string"
@@ -8931,6 +9329,63 @@
       "type": "string",
       "x-msp-openness": "closed"
     },
+    "PluginApproveParams": {
+      "description": "`plugin/approve` params (tdd SS3.43, ADR 94273 D3): experimental, served\nonly while the host's plugin gate is on (ADR 94273 D5).",
+      "properties": {
+        "capabilities": {
+          "description": "The plugin API capabilities the person was shown, from the package's\n`extensions[\"ai.meta.dev\"].capabilities`, each once. The host\napproves only when they equal the installed package's set.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "commandId": {
+          "description": "The client-generated idempotency key (UUIDv7).",
+          "type": "string"
+        },
+        "id": {
+          "description": "The installed plugin to approve, as a `plugin/list` row names it.",
+          "type": "string"
+        },
+        "sessionId": {
+          "description": "The target session. Left out, the host acts on the person's\nuser-scope plugins (tdd SS3.43).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "capabilities",
+        "commandId",
+        "id"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "plugin/approve",
+      "x-msp-stability": "experimental"
+    },
+    "PluginApproveResult": {
+      "description": "`plugin/approve` result (tdd SS3.43): the SS3.1.2 ack envelope plus the\napproved plugin's id.",
+      "properties": {
+        "commandId": {
+          "description": "The echoed idempotency key.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The approved plugin's id.",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/CommandStatus",
+          "description": "The ack status."
+        }
+      },
+      "required": [
+        "commandId",
+        "id",
+        "status"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "plugin/approve",
+      "x-msp-stability": "experimental"
+    },
     "PluginCatalogEntry": {
       "description": "One installed plugin record (tdd SS3.26.2).",
       "properties": {
@@ -9430,6 +9885,31 @@
       ],
       "type": "object"
     },
+    "PluginInstallPackageTarget": {
+      "description": "The `plugin/install` package arm (tdd SS3.43, ADR 94273 D8): a zip archive\nof one plugin folder, which the host downloads with one HTTP GET and\nchecks for `size` and `sha256` before it unpacks anything. A member\noutside the forms below is `-32602 invalidParams` before any request.",
+      "properties": {
+        "sha256": {
+          "description": "The package's SHA-256 in 64 hexadecimal characters, compared without\nregard to case.",
+          "type": "string"
+        },
+        "size": {
+          "description": "The package's exact size in bytes, 1 to 67,108,864.",
+          "type": "integer"
+        },
+        "url": {
+          "description": "The package address: an absolute `https:` address, or an `http:`\naddress whose host is the loopback. The client resolves it just\nbefore the call; host messages name only its host.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "size",
+        "url"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "PluginInstallTarget.package",
+      "x-msp-stability": "experimental"
+    },
     "PluginInstallParams": {
       "description": "`plugin/install` params (tdd SS3.29.1). Per-session params plus a\nclient-generated `commandId` (UUIDv7) with the uniform SS3.1.1\nidempotency contract.",
       "properties": {
@@ -9506,7 +9986,7 @@
       "x-msp-openness": "closed"
     },
     "PluginInstallTarget": {
-      "description": "The one structured install target (tdd SS3.29.1): a flat object with\ntwo optional arms, exactly one present — the `TurnInputPart`\nconvention, since the v1 schema model names no object-variant union.\nBoth arms or neither is `-32602 invalidParams`.",
+      "description": "The one structured install target (tdd SS3.29.1): a flat object with\noptional arms, exactly one present — the `TurnInputPart` convention,\nsince the v1 schema model names no object-variant union. Two or more\narms, or none, is `-32602 invalidParams`.",
       "properties": {
         "localPath": {
           "$ref": "#/$defs/PluginInstallLocalPathTarget",
@@ -9515,6 +9995,12 @@
         "marketplace": {
           "$ref": "#/$defs/PluginInstallMarketplaceTarget",
           "description": "The marketplace arm: install a named plugin from a store."
+        },
+        "package": {
+          "$ref": "#/$defs/PluginInstallPackageTarget",
+          "description": "The package arm (tdd SS3.43, ADR 94273 D8): download a plugin package\nand install it at user scope. **Experimental**\n(`PluginInstallTarget.package`).",
+          "x-msp-descriptor": "PluginInstallTarget.package",
+          "x-msp-stability": "experimental"
         }
       },
       "type": "object"
@@ -9855,13 +10341,148 @@
       "x-msp-descriptor": "plugin/removed",
       "x-msp-stability": "experimental"
     },
+    "PluginReplyCallEndedParams": {
+      "description": "`plugin/replyCallEnded` params (ADR 126176 D1, experimental): the end of a\ncall that `plugin/replyCallStarted` carried.",
+      "properties": {
+        "callId": {
+          "description": "The call's ID, as on the start.",
+          "type": "string"
+        },
+        "result": {
+          "description": "The raw `CallToolResult` that the client got from the plugin's server,\nas received, before Muse Code turns it into text (required, nullable): null\nwhen the call went out and ended with no result (an error, a timeout,\na cancel or a closed connection), and when the frame would not fit in\nthe connection's frame limit.",
+          "properties": {},
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "sessionId": {
+          "description": "The session that owns the call's `toolCall` item, as on the start.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "callId",
+        "result",
+        "sessionId"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "plugin/replyCallEnded",
+      "x-msp-stability": "experimental"
+    },
+    "PluginReplyCallStartedParams": {
+      "description": "`plugin/replyCallStarted` params (ADR 126176 D1, experimental): the call of\na tool that a `reply` view of the same plugin names, sent when the agent's\nclient sends it to the plugin's server, after any approval.",
+      "properties": {
+        "arguments": {
+          "description": "The arguments that the client sent to the server, as sent.",
+          "properties": {},
+          "type": "object"
+        },
+        "callId": {
+          "description": "The call's ID, byte-identical to the `id` of its `toolCall` item.",
+          "type": "string"
+        },
+        "plugin": {
+          "description": "The plugin's ID.",
+          "type": "string"
+        },
+        "sessionId": {
+          "description": "The session that owns the call's `toolCall` item; for a subagent's\ncall, the subagent's session.",
+          "type": "string"
+        },
+        "tool": {
+          "description": "The tool's name as the plugin's server lists it, not the model's name\nfor it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "arguments",
+        "callId",
+        "plugin",
+        "sessionId",
+        "tool"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "plugin/replyCallStarted",
+      "x-msp-stability": "experimental"
+    },
+    "PluginSetEnabledParams": {
+      "description": "`plugin/setEnabled` params (tdd SS3.43, ADR 94273): experimental, served\nonly while the host's plugin gate is on (ADR 94273 D5).",
+      "properties": {
+        "commandId": {
+          "description": "The client-generated idempotency key (UUIDv7).",
+          "type": "string"
+        },
+        "enabled": {
+          "description": "The record's new switch.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "The installed plugin to switch, as a `plugin/list` row names it.",
+          "type": "string"
+        },
+        "sessionId": {
+          "description": "The target session; enabling checks a project-trusted plugin's source\nagainst its workspace. Left out, the host acts on the person's\nuser-scope plugins with no workspace (tdd SS3.43).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "enabled",
+        "id"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "plugin/setEnabled",
+      "x-msp-stability": "experimental"
+    },
+    "PluginSetEnabledResult": {
+      "description": "`plugin/setEnabled` result (tdd SS3.43): the SS3.1.2 ack envelope plus\nthe plugin's row.",
+      "properties": {
+        "commandId": {
+          "description": "The echoed idempotency key.",
+          "type": "string"
+        },
+        "enabled": {
+          "description": "The record's switch after the call.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "The plugin's identifier.",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/PluginSource",
+          "description": "The installed-list provenance vocabulary (tdd SS3.26.2)."
+        },
+        "status": {
+          "$ref": "#/$defs/CommandStatus",
+          "description": "The ack status."
+        },
+        "version": {
+          "description": "The installed record's version.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "enabled",
+        "id",
+        "source",
+        "status",
+        "version"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "plugin/setEnabled",
+      "x-msp-stability": "experimental"
+    },
     "PluginSource": {
       "description": "A plugin row's source provenance (tdd SS3.26.2, ADR 33398 D7 item 3):\ncamelCase of `PluginSourceProvenance`. Open (server-produced result\nvocabulary, the #22785 enum-openness rule): a future provenance is\nadditive.",
       "enum": [
         "curated",
         "marketplaceUserAdded",
         "foreignImport",
-        "nativeLocal"
+        "nativeLocal",
+        "package"
       ],
       "type": "string",
       "x-msp-openness": "open"
@@ -10456,6 +11077,14 @@
       "type": "string",
       "x-msp-openness": "open"
     },
+    "ReleaseCause": {
+      "description": "Why a `toolCall` item's foreground wait ended while its call kept\nrunning (#70013, the kernel's `ReleaseCause`). Open — runtime\nvocabulary; new causes are additive. A user's release stays\n`background`/`backgroundInitiator`, which this never replaces.",
+      "enum": [
+        "automaticYield"
+      ],
+      "type": "string",
+      "x-msp-openness": "open"
+    },
     "ReplayHint": {
       "description": "The D26 first-tree-transition hint verdict plus anchor (tdd\nSS4.5.21, ADR 56496 D3): `rowKinds` is the open lowercase row-kind\nvocabulary the client formats through its shared kind-noun\nconstructor; `afterItemId` is the item id after whose rows the\nhint renders. Both members always ride when the object does.",
       "properties": {
@@ -10561,6 +11190,39 @@
       "x-msp-descriptor": "session/resume.restartReceipts",
       "x-msp-stability": "experimental"
     },
+    "ResumedPrunedSubagent": {
+      "description": "One `session/resume` roster entry: the `session/read` entry plus the ended\nWorkflow run (#108718). The owner's format ack (card 0a755a9b) covers\n`session/resume` only, so `session/read` entries never carry it.",
+      "properties": {
+        "endedWorkflowRunId": {
+          "description": "The Workflow run the child belonged to, set only when that run ended\nbefore the checkpoint and the checkpoint's ended-children summary\nnames the child: the child can no longer be followed up, by the user\nor its parent. Absent on every other row, ordinary children included.",
+          "type": "string"
+        },
+        "label": {
+          "description": "The served display label (the spawn's role, agent path as\nfallback); absent when the spawn records carry neither.",
+          "type": "string"
+        },
+        "parentSubagentId": {
+          "description": "For a nested run, the subagent id of the child that spawned it,\nwhose thread the row seats in; absent for the session's own\nchildren, on an entry stored before it, for a grandchild whose spawn\nthe session's own log does not hold, and for a grandchild whose\nparent survives only as an entry stored before it.",
+          "type": "string"
+        },
+        "sessionId": {
+          "description": "The child session id — the trace key for `session/read` on the\nchild, exactly as for a live child row.",
+          "type": "string"
+        },
+        "status": {
+          "description": "`running`, `completed`, or `failed`; absent reads as `running`.",
+          "type": "string"
+        },
+        "subagentId": {
+          "description": "The child's own subagent id, the row's key as for a live child;\nabsent on an entry stored before it, which a newer boundary\ncheckpoint carries unchanged.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "type": "object"
+    },
     "RetractOutcome": {
       "description": "A `turn/retracted` settlement outcome (tdd SS4.5.1, ADR 50074 D1).\nOpen enum (D-033): decode is tolerant — a value outside the list reads\nas `Accepted` (the event's historical meaning — pre-feature hosts emit\nit only for accepted retracts), never fails. The bundle keeps\nenumerating the known values for codegen and docs.",
       "enum": [
@@ -10603,9 +11265,21 @@
           "description": "This attach command's id (atomic replay).",
           "type": "string"
         },
+        "config": {
+          "$ref": "#/$defs/SessionConfig",
+          "description": "`session/resume`'s `config`, with its meaning and refusals, on every\nresume call the host makes for the child (ADR 50280\nD-114122-attach-resume-config). Omit-only."
+        },
         "excludeItems": {
           "description": "Keeps ordinary resume meaning. Omit-only.",
           "type": "boolean"
+        },
+        "modelId": {
+          "description": "`session/resume`'s `modelId`, with its meaning and refusals, on every\nresume call the host makes for the child. Omit-only.",
+          "type": "string"
+        },
+        "permissionProfile": {
+          "description": "`session/resume`'s `permissionProfile`, with its meaning and\nrefusals, on every resume call the host makes for the child.\nOmit-only.",
+          "type": "string"
         },
         "sessionId": {
           "description": "The source session under existing identity resolution.",
@@ -11002,7 +11676,7 @@
           "type": "integer"
         },
         "refillText": {
-          "description": "This chunk's exact text (concatenated stored text blocks, no added\nseparators or trimming; empty whenever the selected input contains\nan asset).",
+          "description": "This chunk's exact text (concatenated stored text blocks, no added\nseparators or trimming; images are skipped and each skipped image's\nown label, `[Image #N]` or the legacy `[Image N]`, is dropped with the\none space after it; labels pair with images left to right, so a label\npast the last image stays text).",
           "type": "string"
         }
       },
@@ -11161,6 +11835,26 @@
       "x-msp-openness": "open",
       "x-msp-stability": "experimental"
     },
+    "RunningHook": {
+      "description": "One hook run in flight (ADR 106458 D1), an entry of\n`session/runningHooksChanged`.",
+      "properties": {
+        "event": {
+          "$ref": "#/$defs/HookEventName",
+          "description": "The hook event, as on the `hookRun` item."
+        },
+        "label": {
+          "description": "What the run's `hookRun` item would carry as `label`: the handler's\ntrimmed `statusMessage` when it is not blank, else the event's wire\nspelling. Cut to 4 KiB of UTF-8 on this frame, ending in U+2026 when\ncut.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event",
+        "label"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "session/runningHooksChanged",
+      "x-msp-stability": "experimental"
+    },
     "RuntimeWorktree": {
       "description": "The runtime-owned git worktree a child session runs in, mirrored from the\n`subagent.worktree.*` records on its parent's log (tdd SS2.5.5, ADR\n50042-child-worktree-on-read D2). The four enums are open: clients\ntreat an unknown value as unknown.",
       "properties": {
@@ -11264,7 +11958,8 @@
       "description": "Why sandbox enforcement is impossible on this host. Sent only when\n[`SandboxAvailability`] is `unavailable`; a client MUST NOT infer a\nreason when none is sent. Open: a future reason arrives as a new\nvalue, read by older clients as unknown.",
       "enum": [
         "userNamespacesDenied",
-        "bubblewrapUnavailable"
+        "bubblewrapUnavailable",
+        "setupRequired"
       ],
       "type": "string",
       "x-msp-openness": "open"
@@ -11969,6 +12664,18 @@
           "description": "The SS3.1.1 idempotency handle (UUIDv7).",
           "type": "string"
         },
+        "ifBusy": {
+          "$ref": "#/$defs/IfBusy",
+          "description": "What to do when the session's run is active: `queue` waits for the\nrun to end and compacts before any queued turn; `steer` and `replace`\nare named for later slices and answer the typed refusal\n`if_busy_unsupported` until this host serves them. Omitted, a busy\nsession keeps the `run_active` refusal: only an explicit mode opts in,\nand no capability gates it (owner D263). A connection without\n`experimentalApi` gets `experimentalRequired` if it spells the member.\n**Experimental**\n(`session/compact.ifBusy`, owner D251/D256).",
+          "x-msp-descriptor": "session/compact.ifBusy",
+          "x-msp-stability": "experimental"
+        },
+        "instructions": {
+          "description": "Freeform guidance for this compaction's summary (`/compact <text>`),\nadded to the summarizer's instruction as \"Additional Instructions\".\nOmit, or send an empty or whitespace-only string, for today's summary.\nIt applies to this compaction only; later compactions never see it.\nA connection without `experimentalApi` that spells it gets\n`experimentalRequired`. **Experimental** (`session/compact.instructions`,\nowner D256).",
+          "type": "string",
+          "x-msp-descriptor": "session/compact.instructions",
+          "x-msp-stability": "experimental"
+        },
         "sessionId": {
           "description": "The target session.",
           "type": "string"
@@ -12060,7 +12767,7 @@
       "type": "object"
     },
     "SessionContextUsageParams": {
-      "description": "`session/contextUsage` params (tdd SS4.6.6, #14405): context-window\npressure — the counted-once occupancy at the latest provider-reported\ndurable fact, joined with the host's pressure basis. Replace wholesale;\nemitted only when the `(windowTokens, usedTokens, pressure)` triple\nchanges value (identical adoptions emit nothing).",
+      "description": "`session/contextUsage` params (tdd SS4.6.6, #14405): context-window\npressure — the counted-once occupancy at the latest provider-reported\ndurable fact, joined with the session's pressure basis. Replace wholesale;\nemitted only when the `(windowTokens, usedTokens, pressure)` triple\nchanges value (identical adoptions emit nothing).",
       "properties": {
         "pressure": {
           "$ref": "#/$defs/ContextPressureLevel",
@@ -12083,7 +12790,7 @@
           "type": "string"
         },
         "windowTokens": {
-          "description": "The effective context-window size from the host's pressure basis;\nabsent when the basis has no limit — the limit part is omitted,\nnever invented (tdd SS4.6.6).",
+          "description": "The effective context-window size from the session's pressure basis;\nabsent when the basis has no limit — the limit part is omitted,\nnever invented (tdd SS4.6.6).",
           "type": "integer"
         }
       },
@@ -12776,7 +13483,7 @@
       "description": "One `session/start` or `session/resume` result warning (ADR 94800 D5,\nspec 94800 FR-94800-6). **Experimental.** The command succeeded; the\nwarning names what the host did not apply.",
       "properties": {
         "code": {
-          "description": "Machine code. `setting_ignored`: this host composes no\n`config.settingsOverrides`, so the named keys were ignored.\n`selection_unavailable`: the session's selection names items it\ncannot have; the session started without them (`items`).",
+          "description": "Machine code. `setting_ignored`: this host composes no\n`config.settingsOverrides`, so the named keys were ignored.\n`selection_unavailable`: the session's selection names items it\ncannot have; the session started without them (`items`).\n`mcp_automatic_yield_config_ignored` (experimental, ADR 122761 D1,\nowner D290): a session MCP server spells `automaticYieldAfterSec`\nwhere automatic yield is off, so the time is ignored; value-free, at\nmost one per load, only with `sessionMcpCallPolicy` granted.",
           "type": "string"
         },
         "items": {
@@ -12810,7 +13517,7 @@
       "description": "One `selection_unavailable` item (ADR 94800 D5). **Experimental.**",
       "properties": {
         "id": {
-          "description": "The selected item: `plugin:<plugin id>`.",
+          "description": "The selected item: `plugin:<plugin id>`, or `tool:<tool name>` for a\ntool dropped from a named toolset (ADR 94800 amendment, #112706).",
           "type": "string"
         },
         "reason": {
@@ -12857,6 +13564,26 @@
       "x-msp-descriptor": "session/logFlushDegraded",
       "x-msp-stability": "experimental"
     },
+    "SessionMcpCallPolicy": {
+      "description": "One layer of the call policy: the members a server spells for itself,\nand the members of one `tools.<name>` entry.\nExperimental (ADR 122761 D1).",
+      "properties": {
+        "automaticYield": {
+          "description": "`false` never yields the call automatically; `true` yields it at\n`automaticYieldAfterSec`. Unset keeps ADR 46982 D19's default. It\nhas effect only inside the hosted serve scope.",
+          "type": "boolean"
+        },
+        "automaticYieldAfterSec": {
+          "description": "Seconds after which a call with automatic yield on yields (> 0, at\nmost 86400, below the effective `toolTimeoutSec`). Unset resolves to\n240; with automatic yield off it is ignored with a warning.",
+          "type": "number"
+        },
+        "toolTimeoutSec": {
+          "description": "The call's per-op budget in seconds (> 0, at most 86400; fractions\nallowed), in the unit and meaning of the settings `tool_timeout_sec`.\nUnset resolves to 300.",
+          "type": "number"
+        }
+      },
+      "type": "object",
+      "x-msp-descriptor": "SessionMcpServerConfig.tools",
+      "x-msp-stability": "experimental"
+    },
     "SessionMcpServerConfig": {
       "description": "One native MCP server supplied at session construction (ADR 32760 D1).\n\n**Closed union** (#33295 owner ruling A1, extending D-033/D-050 to\n`oneOf`): a validator MUST reject an undeclared `transport` arm — the\nserver fails `session/start` decode on an unknown transport, and a future\ntransport arrives as an explicit schema addition.",
       "oneOf": [
@@ -12868,6 +13595,18 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            "automaticYield": {
+              "description": "Experimental (ADR 122761 D1): as on `streamableHttp`.",
+              "type": "boolean",
+              "x-msp-descriptor": "SessionMcpServerConfig.automaticYield",
+              "x-msp-stability": "experimental"
+            },
+            "automaticYieldAfterSec": {
+              "description": "Experimental (ADR 122761 D1): as on `streamableHttp`.",
+              "type": "number",
+              "x-msp-descriptor": "SessionMcpServerConfig.automaticYieldAfterSec",
+              "x-msp-stability": "experimental"
             },
             "command": {
               "description": "Executable name or path. Configuration diagnostics never echo it.",
@@ -12888,6 +13627,21 @@
               "$ref": "#/$defs/SessionMcpServerMode",
               "description": "Required/optional startup posture; defaults to required."
             },
+            "toolTimeoutSec": {
+              "description": "Experimental (ADR 122761 D1): as on `streamableHttp`. A released\nstdio call still holds its pipe and keeps this budget.",
+              "type": "number",
+              "x-msp-descriptor": "SessionMcpServerConfig.toolTimeoutSec",
+              "x-msp-stability": "experimental"
+            },
+            "tools": {
+              "additionalProperties": {
+                "$ref": "#/$defs/SessionMcpCallPolicy"
+              },
+              "description": "Experimental (ADR 122761 D1): as on `streamableHttp`.",
+              "type": "object",
+              "x-msp-descriptor": "SessionMcpServerConfig.tools",
+              "x-msp-stability": "experimental"
+            },
             "transport": {
               "const": "stdio",
               "type": "string"
@@ -12901,6 +13655,18 @@
         },
         {
           "properties": {
+            "automaticYield": {
+              "description": "Experimental (ADR 122761 D1): `false` never yields this server's\ncalls automatically, `true` yields them at\n`automaticYieldAfterSec`. Unset keeps ADR 46982 D19's default.\nEffective only inside the hosted serve scope.",
+              "type": "boolean",
+              "x-msp-descriptor": "SessionMcpServerConfig.automaticYield",
+              "x-msp-stability": "experimental"
+            },
+            "automaticYieldAfterSec": {
+              "description": "Experimental (ADR 122761 D1): seconds after which a call with\nautomatic yield on yields; below the effective `toolTimeoutSec`.\nUnset resolves to 240; ignored, with a warning, while automatic\nyield is off.",
+              "type": "number",
+              "x-msp-descriptor": "SessionMcpServerConfig.automaticYieldAfterSec",
+              "x-msp-stability": "experimental"
+            },
             "headers": {
               "additionalProperties": {
                 "type": "string"
@@ -12911,6 +13677,21 @@
             "mode": {
               "$ref": "#/$defs/SessionMcpServerMode",
               "description": "Required/optional startup posture; defaults to required."
+            },
+            "toolTimeoutSec": {
+              "description": "Experimental (ADR 122761 D1), on both arms: this server's per-op\nbudget for a call, in seconds (> 0, at most 86400; fractions\nallowed). A `tools.<name>` entry overrides it. Unset resolves to\n300.",
+              "type": "number",
+              "x-msp-descriptor": "SessionMcpServerConfig.toolTimeoutSec",
+              "x-msp-stability": "experimental"
+            },
+            "tools": {
+              "additionalProperties": {
+                "$ref": "#/$defs/SessionMcpCallPolicy"
+              },
+              "description": "Experimental (ADR 122761 D1): per-tool overrides keyed by the\nserver's tool name; each member a tool spells wins over the\nserver's.",
+              "type": "object",
+              "x-msp-descriptor": "SessionMcpServerConfig.tools",
+              "x-msp-stability": "experimental"
             },
             "transport": {
               "const": "streamableHttp",
@@ -13837,7 +14618,7 @@
         "prunedSubagents": {
           "description": "One short record per child session the checkpoint boundary pruned\n(tdd SS2.5.2, ADR 71910 D8). **Additive-optional**, like\n`queuedInputs` on the read: absent-when-empty, never stripped.",
           "items": {
-            "$ref": "#/$defs/PrunedSubagent"
+            "$ref": "#/$defs/ResumedPrunedSubagent"
           },
           "type": "array"
         },
@@ -13915,6 +14696,34 @@
       ],
       "type": "object",
       "x-msp-descriptor": "session/rulesChanged",
+      "x-msp-stability": "experimental"
+    },
+    "SessionRunningHooksChangedParams": {
+      "description": "`session/runningHooksChanged` params (ADR 106458 D1, experimental): the\nhook runs in flight on one turn's run of a session, whole on every frame.\nOutside the view stream, like `session/logFlushDegraded`: no `viewCursor`,\nno `sourceRange`, no item, and nothing is written for it.",
+      "properties": {
+        "hooks": {
+          "description": "The list of ADR 106458 D1's rule 1 for the turn's run, whole on every\nframe; an empty list when none is left.",
+          "items": {
+            "$ref": "#/$defs/RunningHook"
+          },
+          "type": "array"
+        },
+        "sessionId": {
+          "description": "The session whose view the run is a turn of.",
+          "type": "string"
+        },
+        "turnId": {
+          "description": "The run's `turnId`. For a prompt's `userPromptSubmit` hooks the frame\ncan arrive before that turn's `turn/started`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "hooks",
+        "sessionId",
+        "turnId"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "session/runningHooksChanged",
       "x-msp-stability": "experimental"
     },
     "SessionSetApprovalModeParams": {
@@ -14331,7 +15140,7 @@
           "description": "Reserved for future per-session overrides; only its `mcpServers` member\nis admitted."
         },
         "defaultNode": {
-          "description": "The name of the default node, one of `nodes` (spec 96166 FR-014,\nFR-044). **Experimental** (`session/start.defaultNode`; unopted\ncallers are refused `-32602`). Omitted means the first node. Without\n`nodes`, a host that would refuse `nodes` refuses it the same way\n(`nodes_feature_off`, `nodes_not_offered`) and a host that attaches\nnodes answers invalid params. Explicit `null` is invalid params.",
+          "description": "Retired (ADR 127854 D1): a host refuses any value, `null` included,\nas invalid params (`-32602`) and leaves no session.\n**Experimental** (`session/start.defaultNode`).",
           "type": "string",
           "x-msp-descriptor": "session/start.defaultNode",
           "x-msp-stability": "experimental"
@@ -14347,7 +15156,7 @@
           "type": "string"
         },
         "nodes": {
-          "description": "The nodes this session's tool calls run on (spec 96166 FR-044, ADR\n96166 D5 item 7), in the order that sets the default.\n**Experimental** (`session/start.nodes`; unopted callers are refused\n`-32602`). Each is attached before the start answers; a start in\nwhich one fails to attach is refused `commandRejected`\n(`node_attach_refused`) and leaves no session. A host with the nodes\nfeature off refuses the member (`nodes_feature_off`), and so does a\nhost that does not offer nodes (`nodes_not_offered`). Omitted means\nthe session runs on the host's own machine, exactly as today.\nExplicit `null` is invalid params.",
+          "description": "Retired (ADR 127854 D1): a host refuses any value, `null` included,\nas invalid params (`-32602`) and leaves no session.\n**Experimental** (`session/start.nodes`). Omitted means the session\nruns on the host's own machine.",
           "items": {
             "$ref": "#/$defs/SessionStartNode"
           },
@@ -14434,7 +15243,7 @@
         },
         "nodeRoster": {
           "$ref": "#/$defs/SessionStartNodeRoster",
-          "description": "The roster the session started with (spec 96166 FR-044).\n**Experimental** (`session/start.nodeRoster`; stripped per-connection\nfor unopted callers). Present when the start named nodes, the host\nattached them and the session is still loaded with that roster; a\nretry answered after that omits it. A client that named nodes and\nreads no echo sends no turn to the session.",
+          "description": "Retired (ADR 127854 D1): never present; a start that names nodes is\nrefused as invalid params and leaves no session.\n**Experimental** (`session/start.nodeRoster`).",
           "x-msp-descriptor": "session/start.nodeRoster",
           "x-msp-stability": "experimental"
         },
@@ -14641,6 +15450,10 @@
         "promptTokens": {
           "description": "Prompt tokens counted exactly once under the provider's cache\nconvention (#8803). Server-derived; deterministic — the provider is\nin the log.",
           "type": "integer"
+        },
+        "refusal": {
+          "$ref": "#/$defs/TokenUsageRefusal",
+          "description": "The provider safety filter's refusal details (tdd SS4.6.5): present\nexactly when `finishReason` is `content_filter` on a completion\nrecorded by a host build that records this member (since #117500). An\nolder completion serves none: absent means unknown, never \"no output\".\nAdditive-optional: absent on every other completion."
         },
         "sessionId": {
           "description": "The owning session.",
@@ -15025,6 +15838,13 @@
     "SkillCatalogEntry": {
       "description": "One typed-invocable shortcut spelling (tdd SS3.22.1). A plugin skill may\ncontribute two rows: its bare-name winner and its qualified\n`<pluginId>:<skillId>` form.",
       "properties": {
+        "aliases": {
+          "description": "Other names for this row's skill, without the leading slash, in\ndeclared order: the aliases the skill declares that no built-in\ncommand, skill or plugin command already uses (ADR 92341 D1). Only the\nrow that owns the skill's bare name carries them; a client reads a\ntyped alias as this row and sends its `selector`. Omitted when none.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "argumentHint": {
           "description": "Present when the skill declares an argument hint.",
           "type": "string"
@@ -16940,6 +17760,23 @@
       ],
       "type": "object"
     },
+    "TokenUsageRefusal": {
+      "description": "`session/tokenUsage.refusal`: what the provider's safety filter said when\nit stopped this completion, so a client can word the refusal the way the\nuser saw it.",
+      "properties": {
+        "category": {
+          "description": "The filter's policy category, verbatim (open vocabulary, for example\n`bio`); absent when the provider named none.",
+          "type": "string"
+        },
+        "replyHadOutput": {
+          "description": "Whether this same reply had already produced output before the filter\nstopped it: non-empty assistant text (answer or commentary) or a tool\ncall, so the refusal cut that output short.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "replyHadOutput"
+      ],
+      "type": "object"
+    },
     "ToolDisplayLabel": {
       "description": "`toolCall.displayLabel`: the call's words in three forms, each one line of\nplain text, always present together. The item's `status` picks the form.",
       "properties": {
@@ -17317,6 +18154,12 @@
         "source": {
           "$ref": "#/$defs/SkillInvocationSource",
           "description": "The picked copy's source, optional on a `skill` part: one of the catalog\nrows' `source` values. When present the host resolves the exact\n`(selector, source)` row; when absent it resolves the selector, bare or\nplugin-qualified, against the session's skill catalog, as the TUI\nshortcut does. Closed: an unknown value is `invalidParams`, never a\nfall-through."
+        },
+        "sourcePath": {
+          "description": "The path, on the host's machine, of the local file the client read\nthis image or video from, optional on an `image` or `video` part (ADR\n100251 D1): an absolute path of 1 to 4096 bytes of UTF-8; an empty,\nrelative, longer or explicit `null` value is invalid params. Label\nmetadata only: the model sees it in the part's wrapper, and the host\nnever opens it. Text and skill parts ignore it. A client sends it only\nfor a file it read at that path on the host's machine.\n**Experimental** (`TurnInputPart.sourcePath`).",
+          "type": "string",
+          "x-msp-descriptor": "TurnInputPart.sourcePath",
+          "x-msp-stability": "experimental"
         },
         "text": {
           "description": "User prompt text, on a `text` part. Multiple text parts are joined in\norder into the turn's prompt.",
@@ -18903,6 +19746,10 @@
           "description": "The child's display label, when recorded.",
           "type": "string"
         },
+        "modelId": {
+          "description": "The model this attempt ran with, copied verbatim from the attempt's\n`Started` lifecycle fact and kept by its later facts; absent before\n`Started` or when none was recorded (#115256).",
+          "type": "string"
+        },
         "phase": {
           "description": "The child's phase, when recorded.",
           "type": "string"
@@ -19020,41 +19867,6 @@
       ],
       "type": "object"
     },
-    "WorkflowPhasePlanEntry": {
-      "description": "One entry of a workflow run's declared phase plan, in declared order.\nExperimental.",
-      "properties": {
-        "key": {
-          "description": "The phase's declared key, unique within the plan.",
-          "type": "string"
-        },
-        "phaseId": {
-          "description": "The id of the phase the run registered for this entry, joined by a\nchild's `phase`; absent until the run registers it.",
-          "type": "string"
-        },
-        "title": {
-          "description": "The phase's declared display title.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "key",
-        "title"
-      ],
-      "type": "object",
-      "x-msp-descriptor": "Item.phasePlan",
-      "x-msp-stability": "experimental"
-    },
-    "WorkflowPhasePlanUnreadable": {
-      "description": "Why the host withholds a workflow run's declared phase plan: the plan\nwas written by a newer host (`upgradeRequired`) or is damaged\n(`corrupt`). Open; a client treats an unknown value like `corrupt`.\nExperimental.",
-      "enum": [
-        "upgradeRequired",
-        "corrupt"
-      ],
-      "type": "string",
-      "x-msp-descriptor": "Item.phasePlanUnreadable",
-      "x-msp-openness": "open",
-      "x-msp-stability": "experimental"
-    },
     "WorkflowResumeParams": {
       "description": "`workflow/resume` params (tdd SS3.34, ADR 45437 D3): resume a paused\nworkflow run, host-driven.",
       "properties": {
@@ -19100,6 +19912,69 @@
         "turnId"
       ],
       "type": "object"
+    },
+    "WorkflowScriptFactEntry": {
+      "description": "One `phase(title)` or `log(message)` call of a V1 workflow script.\nExperimental.",
+      "properties": {
+        "anchorChildId": {
+          "description": "The first live `childId` at or after position `childrenSeen` among the\nrun's distinct child ids in first-seen order (a child that a restart\nsuperseded is skipped), so the fact keeps its child after the settle\nre-sorts `children`; absent while no child sits there.",
+          "type": "string"
+        },
+        "childrenSeen": {
+          "description": "The number of distinct `childId`s the run's `children` listed when\nthe host folded the fact; places the fact when `anchorChildId` does not.",
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/WorkflowScriptFactKind",
+          "description": "Which script call made the entry; a client ignores an unknown kind."
+        },
+        "text": {
+          "description": "The `phase()` title (at most 128 scalar values) or `log()` message\n(at most 512).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "childrenSeen",
+        "kind",
+        "text"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "Item.scriptFacts",
+      "x-msp-stability": "experimental"
+    },
+    "WorkflowScriptFactKind": {
+      "description": "The script call behind a `scriptFacts` entry. Open; a client ignores an\nentry whose kind it does not know. Experimental.",
+      "enum": [
+        "phase",
+        "log"
+      ],
+      "type": "string",
+      "x-msp-descriptor": "Item.scriptFacts",
+      "x-msp-openness": "open",
+      "x-msp-stability": "experimental"
+    },
+    "WorkflowScriptFacts": {
+      "description": "A V1 workflow run's script phases and logs, newest 512 in record order,\nre-sent whole on every emission (ADR 111177 D1). Experimental.",
+      "properties": {
+        "entries": {
+          "description": "The run's script facts in record order; never empty when served.",
+          "items": {
+            "$ref": "#/$defs/WorkflowScriptFactEntry"
+          },
+          "type": "array"
+        },
+        "omitted": {
+          "description": "The number of older entries the 512-entry window dropped; absent at 0,\nso a served 0 fails to decode (ADR 111177 D1).",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "entries"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "Item.scriptFacts",
+      "x-msp-stability": "experimental"
     },
     "WorkflowTokenBudget": {
       "description": "`workflow`: the run's launch token budget (tdd SS4.5.8, #45449).",
@@ -19276,6 +20151,26 @@
       {
         "name": "launchContext",
         "x-msp-descriptor": "CapabilityName.launchContext",
+        "x-msp-stability": "experimental"
+      },
+      {
+        "name": "runningHooks",
+        "x-msp-descriptor": "CapabilityName.runningHooks",
+        "x-msp-stability": "experimental"
+      },
+      {
+        "name": "pluginReplyCalls",
+        "x-msp-descriptor": "CapabilityName.pluginReplyCalls",
+        "x-msp-stability": "experimental"
+      },
+      {
+        "name": "computerUseLiveView",
+        "x-msp-descriptor": "CapabilityName.computerUseLiveView",
+        "x-msp-stability": "experimental"
+      },
+      {
+        "name": "sessionMcpCallPolicy",
+        "x-msp-descriptor": "CapabilityName.sessionMcpCallPolicy",
         "x-msp-stability": "experimental"
       }
     ],
@@ -19685,6 +20580,28 @@
       "result": {
         "$ref": "#/$defs/ApprovalListPendingResult"
       }
+    },
+    "computerUse/preview/subscribe": {
+      "description": "Records or replaces this connection's live view of one session's Computer Use: while it lasts, each new picture of a window an open stream captures is sent as computerUse/preview/frame, scaled to the limits. Opens, keeps and closes no stream. Needs computerUseLiveView; computerUseUnavailable for a session that runs no Computer Use.",
+      "params": {
+        "$ref": "#/$defs/ComputerUsePreviewSubscribeParams"
+      },
+      "result": {
+        "$ref": "#/$defs/ComputerUsePreviewSubscribeResult"
+      },
+      "x-msp-descriptor": "CapabilityName.computerUseLiveView",
+      "x-msp-stability": "experimental"
+    },
+    "computerUse/preview/unsubscribe": {
+      "description": "Ends this connection's live view of one session; answers {} also when there was none. Needs computerUseLiveView.",
+      "params": {
+        "$ref": "#/$defs/ComputerUsePreviewUnsubscribeParams"
+      },
+      "result": {
+        "$ref": "#/$defs/ComputerUsePreviewUnsubscribeResult"
+      },
+      "x-msp-descriptor": "CapabilityName.computerUseLiveView",
+      "x-msp-stability": "experimental"
     },
     "computerUseSettings/read": {
       "description": "Reads the computer-use Settings: each capability's Always allow switch and the user's blocked apps from the approval policy store, plus the built-in blocks as locked rows when asked; computerUseUnavailable while the CUA gate is off (ADR 630 D18.17).",
@@ -20117,6 +21034,17 @@
       "x-msp-descriptor": "permissionProfile/list",
       "x-msp-stability": "experimental"
     },
+    "plugin/approve": {
+      "description": "Approve one installed plugin, as `muse plugins approve` does on the host, when the capability list equals the installed package's set (`commandId`-idempotent; without `sessionId` the call acts on the person's user-scope plugins; answers the approved id) (SS3.43).",
+      "params": {
+        "$ref": "#/$defs/PluginApproveParams"
+      },
+      "result": {
+        "$ref": "#/$defs/PluginApproveResult"
+      },
+      "x-msp-descriptor": "plugin/approve",
+      "x-msp-stability": "experimental"
+    },
     "plugin/install": {
       "description": "Install one plugin from a marketplace pair or a host local path with scope (per-session, `commandId`-idempotent, hold-open; answers the installed receipt) (SS3.29.1).",
       "params": {
@@ -20163,7 +21091,7 @@
       }
     },
     "plugin/remove": {
-      "description": "Remove one installed plugin, as `muse plugins remove` does on the session's host (per-session, `commandId`-idempotent; answers the removed id) (SS3.43).",
+      "description": "Remove one installed plugin, as `muse plugins remove` does on the host (`commandId`-idempotent; without `sessionId` the call acts on the person's user-scope plugins; answers the removed id) (SS3.43).",
       "params": {
         "$ref": "#/$defs/PluginRemoveParams"
       },
@@ -20171,6 +21099,17 @@
         "$ref": "#/$defs/PluginRemoveResult"
       },
       "x-msp-descriptor": "plugin/remove",
+      "x-msp-stability": "experimental"
+    },
+    "plugin/setEnabled": {
+      "description": "Switch one installed plugin on or off, as `muse plugins enable` and `muse plugins disable` do on the host (`commandId`-idempotent; without `sessionId` the call acts on the person's user-scope plugins; answers the plugin's row) (SS3.43).",
+      "params": {
+        "$ref": "#/$defs/PluginSetEnabledParams"
+      },
+      "result": {
+        "$ref": "#/$defs/PluginSetEnabledResult"
+      },
+      "x-msp-descriptor": "plugin/setEnabled",
       "x-msp-stability": "experimental"
     },
     "pluginData/read": {
@@ -20988,6 +21927,22 @@
       "x-msp-descriptor": "backgroundTerminal/inboxItemDrained",
       "x-msp-stability": "experimental"
     },
+    "computerUse/activity": {
+      "description": "A Computer Use step started or ended, an open stream opened or closed, a model turn ended, or Computer Use stopped, in a session the connection loaded: only to a connection holding computerUseLiveView; outside the view stream, no viewCursor, nothing written.",
+      "params": {
+        "$ref": "#/$defs/ComputerUseActivityParams"
+      },
+      "x-msp-descriptor": "CapabilityName.computerUseLiveView",
+      "x-msp-stability": "experimental"
+    },
+    "computerUse/preview/frame": {
+      "description": "A new picture of a window an open stream captures, scaled to the subscription's limits and sent as JPEG, while the connection subscribes to the session's live view: only to a connection holding computerUseLiveView; outside the view stream, nothing written.",
+      "params": {
+        "$ref": "#/$defs/ComputerUsePreviewFrameParams"
+      },
+      "x-msp-descriptor": "CapabilityName.computerUseLiveView",
+      "x-msp-stability": "experimental"
+    },
     "computerUseSetup/changed": {
       "description": "A computerUseSetup/read or /start observed a session's setup state differ from the last one sent for it, including inProgress when a start begins and the state it settles in (#52381). Without sessionId it carries the host's own setup state, delivered only with computerUseHostSetup.",
       "params": {
@@ -21145,6 +22100,22 @@
       "x-msp-descriptor": "plugin/removed",
       "x-msp-stability": "experimental"
     },
+    "plugin/replyCallEnded": {
+      "description": "The end of a call that `plugin/replyCallStarted` carried, with the raw `CallToolResult` or null: to the same connections; outside the view stream, no viewCursor, nothing written (ADR 126176 D1).",
+      "params": {
+        "$ref": "#/$defs/PluginReplyCallEndedParams"
+      },
+      "x-msp-descriptor": "plugin/replyCallEnded",
+      "x-msp-stability": "experimental"
+    },
+    "plugin/replyCallStarted": {
+      "description": "A call of a tool that a TUI plugin's `reply` view names, as the agent's client sends it to the plugin's server: to the connections attached to the view of the call's session or of its root session that hold the pluginReplyCalls capability; outside the view stream, no viewCursor, nothing written (ADR 126176 D1).",
+      "params": {
+        "$ref": "#/$defs/PluginReplyCallStartedParams"
+      },
+      "x-msp-descriptor": "plugin/replyCallStarted",
+      "x-msp-stability": "experimental"
+    },
     "pluginData/changed": {
       "description": "The changed records of one pluginData subscription, or a reset with no records when the reader must read again; to the subscribing connection only (spec 85050 FR-008, FR-015).",
       "params": {
@@ -21271,6 +22242,14 @@
         "$ref": "#/$defs/SessionRulesChangedParams"
       },
       "x-msp-descriptor": "session/rulesChanged",
+      "x-msp-stability": "experimental"
+    },
+    "session/runningHooksChanged": {
+      "description": "The hook runs in flight on one turn's run of a session, whole on every frame: pushed on each change of that list to the connections attached to the session's view that hold the runningHooks capability; outside the view stream, no viewCursor, nothing written (ADR 106458 D1).",
+      "params": {
+        "$ref": "#/$defs/SessionRunningHooksChangedParams"
+      },
+      "x-msp-descriptor": "session/runningHooksChanged",
       "x-msp-stability": "experimental"
     },
     "session/started": {

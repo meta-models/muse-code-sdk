@@ -24,6 +24,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readdirSync,
@@ -158,6 +159,10 @@ function run(args: string[], env: Record<string, string> = {}): RunResult {
  * are neutralised with it — npm runs them implicitly, and the fixture stages
  * no schema tree for the stamp step. `dist/` is copied precisely so the
  * pack and audit stages still have something real to work on.
+ *
+ * `prepack` is neutralised too, and it is the step that compiles the plugin
+ * part. So the fixture writes a stand-in for each plugin file
+ * that the export map or `bin` names and the copied `dist/` does not have.
  */
 /** Every fixture dir made here, so none is stranded in $TMPDIR after the run. */
 const fixtureDirs: string[] = [];
@@ -181,9 +186,28 @@ function fixtureWith(mutate: (m: Record<string, unknown>) => void): string {
   scripts.precheck = "true";
   scripts.prepack = "true";
   manifest.scripts = scripts;
+  for (const target of declaredTargets(manifest)) {
+    const file = join(pkg, target);
+    if (!target.startsWith("dist/plugin/") || existsSync(file)) continue;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "export {};\n");
+  }
   mutate(manifest);
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   return pkg;
+}
+
+/** Each file that the export map and `bin` of a manifest name, from the package root. */
+function declaredTargets(manifest: Record<string, unknown>): string[] {
+  const out = new Set<string>();
+  const walk = (value: unknown): void => {
+    if (typeof value === "string") out.add(value.replace(/^\.\//, ""));
+    else if (value && typeof value === "object") Object.values(value).forEach(walk);
+  };
+  walk(manifest.exports);
+  walk(manifest.bin);
+  out.delete("package.json");
+  return [...out].sort();
 }
 
 test("the script exists and is executable", () => {
@@ -590,6 +614,36 @@ test("the INV-009 gate rejects a runtime dependency", () => {
   assert.match(result.combined, /left-pad/, "the message must name the offender");
 });
 
+test("the INV-009 gate admits the granted dependency at one exact version only", () => {
+  // The owner granted `esbuild`. A range would let an install take a
+  // release that nobody reviewed, and a manifest without it ships a build
+  // command that cannot start.
+  for (const [dependencies, expected] of [
+    [{ esbuild: "^0.28.2" }, /exact version/],
+    [{}, /owner granted exactly \(esbuild\)/],
+    [{ esbuild: "0.28.2", "left-pad": "1.3.0" }, /owner granted exactly \(esbuild\)/],
+  ] as const) {
+    const pkg = fixtureWith((m) => {
+      m.dependencies = dependencies;
+    });
+    const result = run([], { SDK_PACKAGE_DIR: pkg });
+    assert.notEqual(result.status, 0, `${JSON.stringify(dependencies)} must fail the run`);
+    assert.match(result.combined, expected);
+  }
+});
+
+test("the tarball audit fails when a file that the export map or bin names is absent", () => {
+  // `prepack` compiles the plugin part. A pack step that did not run leaves a
+  // subpath that resolves to nothing, and npm reports no error for it.
+  for (const target of ["dist/plugin/stdio.js", "dist/plugin/cli.js"]) {
+    const pkg = fixtureWith(() => {});
+    rmSync(join(pkg, target));
+    const result = run([], { SDK_PACKAGE_DIR: pkg });
+    assert.notEqual(result.status, 0, `a tarball without ${target} must fail the run`);
+    assert.ok(result.combined.includes(`required file '${target}'`), result.combined);
+  }
+});
+
 test("a MIT-labelled tarball that ships no licence text fails the audit", () => {
   // The whitelist is allow-only: it proves nothing is EXTRA, never that
   // something required is present. A licence-less publish would otherwise pass
@@ -846,6 +900,18 @@ function packAndExtract(): string {
   });
   symlinkSync(join(projectRoot, "node_modules"), join(root, "node_modules"), "dir");
   cpSync(join(projectRoot, "schema", "msp"), join(root, "schema", "msp"), { recursive: true });
+  // The pack step compiles the plugin part from the sibling folder, so the
+  // copy has the files that the step reads: the sources, the
+  // compile settings, the build helper, and the manifest that finds the
+  // compiler. The folder's own `node_modules` stays out: CI installs the root
+  // workspace only, and the step must find each package there.
+  for (const entry of ["build-package.ts", "package.json", "src", "tsconfig.dist.json"]) {
+    cpSync(
+      join(projectRoot, "clients", "plugin-ts", entry),
+      join(root, "clients", "plugin-ts", entry),
+      { recursive: true },
+    );
+  }
 
   const packDir = join(dir, "pack");
   mkdirSync(packDir);
@@ -911,8 +977,14 @@ test("a consumer outside this workspace typechecks the tarball with skipLibCheck
     join(consumer, "index.ts"),
     [
       'import { MuseClient, Session, readSessionDurability } from "@muse-code/sdk";',
+      // The plugin part's entries, so a declaration under `dist/plugin` that
+      // imports a module the customer cannot resolve fails this arm too.
+      'import { definePlugin } from "@muse-code/sdk/plugin";',
+      'import { stdio } from "@muse-code/sdk/plugin/stdio";',
+      'import { Box } from "@muse-code/sdk/plugin/tree";',
       "",
       "export type Probe = [typeof MuseClient, typeof Session, typeof readSessionDurability];",
+      "export type PluginProbe = [typeof definePlugin, typeof stdio, typeof Box];",
       "",
     ].join("\n"),
   );
@@ -964,6 +1036,103 @@ test("no shipped declaration imports a package that is not on the registry", () 
     "`@muse-code/msp` is private and unpublished; its declarations must be bundled " +
       "into this tarball, not imported from it",
   );
+});
+
+test("the tarball carries the plugin part: the terminal half, which a consumer imports and runs", () => {
+  const packageDir = packAndExtract();
+  const manifest = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8")) as {
+    exports: Record<string, unknown>;
+    bin: Record<string, string>;
+  };
+  assert.deepEqual(
+    Object.keys(manifest.exports).sort(),
+    [".", "./package.json", "./plugin", "./plugin/stdio", "./plugin/tree"],
+    "the export map names the server, the stdio transport and the tree of the " +
+      "terminal app; a Desktop entry stays internal until Desktop plugins go public",
+  );
+  assert.deepEqual(manifest.bin, { "muse-code-plugin": "dist/plugin/cli.js" });
+
+  // The file list: compiled modules and their declarations only, and no
+  // module of the Desktop half (the page, the view bridge, the React adapter,
+  // the elements).
+  const pluginDir = join(packageDir, "dist", "plugin");
+  const files = readdirSync(pluginDir).sort();
+  for (const target of declaredTargets(manifest)) {
+    if (target.startsWith("dist/plugin/")) assert.ok(files.includes(basename(target)), target);
+  }
+  assert.deepEqual(
+    files.filter((f) => !/^[a-z-]+(\.generated)?\.(js|d\.ts)$/.test(f)),
+    [],
+    "a source file, a sourcemap or a subfolder is not a part of the plugin part",
+  );
+  assert.deepEqual(files.filter((f) => /element|page|bridge|react/i.test(f)), []);
+  for (const file of files) {
+    assert.ok(
+      !/from\s+["']react|require\(["']react/.test(readFileSync(join(pluginDir, file), "utf8")),
+      `${file} imports React, which only the Desktop half uses`,
+    );
+  }
+  assert.ok(statSync(join(pluginDir, "cli.js")).mode & 0o111, "the bin must have the execute bit");
+
+  // The library entries import no package: only the build command loads
+  // `esbuild`. The walk follows the relative imports of each entry.
+  const specifier =
+    /^(?:\s*(?:import|export)\b[^"'\n]*?|\s*\}\s*)from\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/gm;
+  const reached = new Set<string>();
+  const follow = (file: string): void => {
+    if (reached.has(file)) return;
+    reached.add(file);
+    for (const match of readFileSync(file, "utf8").matchAll(specifier)) {
+      const name = match[1] ?? match[2] ?? match[3] ?? "";
+      assert.ok(
+        /^(\.\.?\/|node:)/.test(name),
+        `${file.slice(packageDir.length + 1)} imports '${name}', and a library entry imports no package`,
+      );
+      if (name.startsWith(".")) follow(join(dirname(file), name));
+    }
+  };
+  for (const entry of Object.values(manifest.exports)) {
+    if (typeof entry === "object" && entry !== null) {
+      follow(join(packageDir, (entry as { default: string }).default));
+    }
+  }
+  assert.ok(reached.has(join(pluginDir, "tree.js")), "the walk must read the plugin entries");
+  assert.ok(!reached.has(join(pluginDir, "build.js")), "no library entry reaches the build module");
+
+  // A consumer outside this workspace: the three subpaths load, a module that
+  // the export map does not name is refused, and the command starts.
+  const consumer = dirname(packageDir);
+  const modules = join(consumer, "node_modules");
+  mkdirSync(join(modules, "@muse-code"), { recursive: true });
+  cpSync(packageDir, join(modules, "@muse-code", "sdk"), { recursive: true });
+  symlinkSync(join(projectRoot, "node_modules", "esbuild"), join(modules, "esbuild"), "dir");
+  writeFileSync(
+    join(consumer, "package.json"),
+    `${JSON.stringify({ name: "sdk-plugin-probe", private: true, type: "module" }, null, 2)}\n`,
+  );
+  const probe = [
+    'const plugin = await import("@muse-code/sdk/plugin");',
+    'const stdio = await import("@muse-code/sdk/plugin/stdio");',
+    'const tree = await import("@muse-code/sdk/plugin/tree");',
+    'let refused = "";',
+    'try { await import("@muse-code/sdk/plugin/build"); } catch (error) { refused = error.code; }',
+    "console.log(JSON.stringify([typeof plugin.definePlugin, typeof stdio.stdio, typeof tree.Box, refused]));",
+  ].join("\n");
+  // Failure-only cap: it fires only if a child wedges at start-up. A healthy
+  // run ends far sooner, and without the cap a wedged child hangs the suite.
+  const childCap = { timeout: 60_000, killSignal: "SIGKILL" } as const;
+  const loaded = execFileSync(process.execPath, ["--input-type=module", "-e", probe], {
+    cwd: consumer,
+    encoding: "utf8",
+    ...childCap,
+  });
+  assert.deepEqual(JSON.parse(loaded), ["function", "function", "function", "ERR_PACKAGE_PATH_NOT_EXPORTED"]);
+  const help = execFileSync(
+    process.execPath,
+    [join(modules, "@muse-code", "sdk", "dist", "plugin", "cli.js"), "--help"],
+    { cwd: consumer, encoding: "utf8", ...childCap },
+  );
+  assert.match(help, /^Usage: .*\bbuild\b/, "the command loads esbuild and prints its usage");
 });
 
 // The shared checkers sit beside the publish script in one layout and one

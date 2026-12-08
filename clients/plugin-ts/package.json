@@ -1,0 +1,16 @@
+{
+  "version": "1.1.0-pre.0",
+  "description": "The source of the plugin part of @muse-code/sdk. The SDK's pack step compiles src into its dist/plugin, and nothing publishes this folder. The version follows the plugin API version, and the scripts run checks whose tests and schema source stay in the source repository.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "api:changelog": "node scripts/api-changelog.ts",
+    "api:release": "node scripts/api-release.ts",
+    "build": "node build-package.ts",
+    "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p api/tsconfig.json && tsc --noEmit -p test/tsconfig.json",
+    "gen": "node scripts/api-schema.mjs && node scripts/view-key-words.mjs && node scripts/sdk-types.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": { "esbuild": "0.28.2" },
+  "devDependencies": { "@types/node": "26.6.4", "ajv": "8.20.0", "ts-json-schema-generator": "2.9.0", "typescript": "7.0.2", "vitest": "5.0.3" }
+}

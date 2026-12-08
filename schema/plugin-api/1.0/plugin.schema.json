@@ -1,0 +1,1404 @@
+{
+  "$id": "https://meta-models.github.io/muse-code-sdk/schema/plugin-api/1.0/plugin.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Muse Code plugin API 1.0. A released schema never changes.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "const": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+      "description": "The Agent Plugins 1.0.0 manifest schema. It marks the folder as an Agent Plugins package, which Muse Code and the Muse terminal app both install."
+    },
+    "name": {
+      "type": "string",
+      "description": "The plugin's ID: lowercase letters, digits, dots and hyphens, starting and ending with a letter or a digit, with no `--` or `..` in it. Muse Code refuses an ID that reads as one of its own names, such as `terminal`.",
+      "maxLength": 64,
+      "pattern": "^(?!.*(?:--|\\.\\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$"
+    },
+    "version": {
+      "type": "string",
+      "description": "The plugin's version.",
+      "maxLength": 64
+    },
+    "description": {
+      "type": "string",
+      "description": "What the plugin does. Its Settings card shows this when `extensions[\"ai.meta.dev\"].interface.shortDescription` is absent."
+    },
+    "interface": {
+      "not": {},
+      "description": "Muse Code reads how it shows the plugin from `extensions[\"ai.meta.dev\"].interface`. Agent Plugins 1.0.0 allows no `interface` at the top level, so Muse Code refuses one here."
+    },
+    "mcpServers": {
+      "not": {},
+      "description": "Muse Code reads the plugin's server from `mcp.json` in the plugin folder, never from `plugin.json`."
+    },
+    "extensions": {
+      "$ref": "#/$defs/PluginExtensions",
+      "description": "Vendor extensions."
+    }
+  },
+  "required": [
+    "$schema",
+    "name",
+    "extensions"
+  ],
+  "additionalProperties": {},
+  "description": "A Muse Code plugin's manifest: `plugin.json` at the root of the plugin folder, an Agent Plugins 1.0.0 manifest. Muse Code reads the fields below and ignores the format's other fields. The plugin's server is in `mcp.json` beside it. Muse Code refuses a key named `__proto__`, `constructor` or `prototype` in any object of the file.",
+  "title": "Muse Code plugin manifest",
+  "propertyNames": {
+    "not": {
+      "enum": [
+        "__proto__",
+        "constructor",
+        "prototype"
+      ]
+    }
+  },
+  "$defs": {
+    "PluginExtensions": {
+      "type": "object",
+      "properties": {
+        "ai.meta.dev": {
+          "$ref": "#/$defs/MuseManifest"
+        }
+      },
+      "required": [
+        "ai.meta.dev"
+      ],
+      "additionalProperties": {
+        "type": "object"
+      },
+      "description": "Vendor extensions, keyed by reverse-domain namespace, each an object as Agent Plugins requires. Muse Code reads `ai.meta.dev`, the reverse-DNS of its domain dev.meta.ai, and ignores every other namespace.",
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "__proto__",
+            "constructor",
+            "prototype"
+          ]
+        }
+      }
+    },
+    "MuseManifest": {
+      "type": "object",
+      "properties": {
+        "api": {
+          "type": "string",
+          "description": "The plugin API versions the plugin works with, as `^MAJOR.MINOR`: `\"^1.0\"` is 1.0 or any later 1.x. Muse Code refuses a plugin whose range it can't serve, before it asks the person to allow the plugin.",
+          "pattern": "^\\^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+          "examples": [
+            "^1.0"
+          ]
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Capability"
+          },
+          "description": "The app services the plugin uses beyond MCP and MCP Apps.",
+          "uniqueItems": true
+        },
+        "proposals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Proposal"
+          },
+          "description": "The Proposed members the plugin opts into, each at a revision, like `\"composer.attach@2\"`. A Stable member needs none, and a proposal that the app doesn't serve turns nothing on.",
+          "uniqueItems": true
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ServiceId"
+          },
+          "description": "The services that the plugin calls as the person, each by its ID. Needs the capability `services`. A later version that adds a service asks the person to review the plugin again. The list limits the calls that the app makes for the plugin, not what the plugin's program, which runs as the person, can reach.",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "start": {
+          "type": "string",
+          "enum": [
+            "onUse",
+            "atLaunch"
+          ],
+          "description": "When the plugin's server starts: `onUse` when a person or Muse first uses the plugin, `atLaunch` when Muse Code starts. A plugin with hooks needs `atLaunch`.",
+          "default": "onUse"
+        },
+        "platforms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Platform"
+          },
+          "description": "The platforms the plugin runs on. Every platform when it is absent.",
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "connectedMachines": {
+          "type": "boolean",
+          "description": "Whether the plugin also reaches threads, folders and files on connected machines, such as SSH machines. Its code always runs on this computer. With `false`, the plugin reaches only this computer's threads, folders and files. A change from `false` to `true`, or to no value, asks the person to review the plugin again.",
+          "default": true
+        },
+        "tool_timeout_sec": {
+          "type": "number",
+          "description": "How long one tool call may run before Muse Code cancels it, in seconds.",
+          "minimum": 1,
+          "maximum": 900
+        },
+        "interface": {
+          "$ref": "#/$defs/PluginInterface",
+          "description": "How Muse Code shows the plugin: its name, its one line and its card's image."
+        },
+        "listing": {
+          "$ref": "#/$defs/Listing",
+          "description": "How the Marketplace lists the plugin: its category and its screenshots. Muse Code reads it only for the Marketplace. It turns nothing on, and a change of it doesn't ask the person to review the plugin again."
+        },
+        "contributes": {
+          "$ref": "#/$defs/Contributions",
+          "description": "Where the plugin shows in Muse Code."
+        }
+      },
+      "required": [
+        "api"
+      ],
+      "additionalProperties": false,
+      "description": "Everything Muse-specific about the plugin. Muse Code refuses a key it doesn't know. A plugin with hooks starts with Muse Code (`start: \"atLaunch\"`), because a hook doesn't start its plugin.",
+      "if": {
+        "properties": {
+          "contributes": {
+            "type": "object",
+            "properties": {
+              "hooks": {
+                "type": "array",
+                "minItems": 1
+              }
+            },
+            "required": [
+              "hooks"
+            ]
+          }
+        },
+        "required": [
+          "contributes"
+        ]
+      },
+      "then": {
+        "properties": {
+          "start": {
+            "const": "atLaunch"
+          }
+        },
+        "required": [
+          "start"
+        ]
+      }
+    },
+    "Capability": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StableCapability"
+        },
+        {
+          "$ref": "#/$defs/ProposedCapability"
+        },
+        {
+          "$ref": "#/$defs/TuiCapability"
+        }
+      ],
+      "description": "An app service the plugin uses beyond MCP and MCP Apps. Each one is granted on its own."
+    },
+    "StableCapability": {
+      "type": "string",
+      "enum": [
+        "views.show",
+        "toasts",
+        "settings",
+        "secrets",
+        "storage",
+        "sessions.start",
+        "sessions.startRemote",
+        "workspace.projects",
+        "workspace.open",
+        "machines.read",
+        "machines.reconnect",
+        "env.browser",
+        "env.clipboard"
+      ],
+      "description": "A Stable capability: kept for the whole API major. `views.show` opens the plugin's views, `toasts` shows notifications, `settings` and `secrets` keep the values a person enters in Settings, `storage` gives a data folder that `${PLUGIN_DATA}` names in mcp.json, `sessions.start` starts threads, `sessions.startRemote` lets `sessions.start`'s actions start them in a connected machine's project too, `workspace.projects` sees the open project folders, `workspace.open` shows files, `machines.read` sees machines and their connection, `machines.reconnect` reconnects one, `env.browser` opens web pages in the person's browser, and `env.clipboard` copies from the plugin's view. The app encrypts `secrets` with the computer's keystore. On Windows and Linux the computer's keystore doesn't tie a secret to one program, so another program that runs as the person can read it."
+    },
+    "ProposedCapability": {
+      "type": "string",
+      "enum": [
+        "composer.attach",
+        "data.projects",
+        "data.turns",
+        "data.toolCalls",
+        "secrets.own",
+        "model",
+        "hooks.session",
+        "hooks.prompt",
+        "hooks.tool",
+        "services",
+        "sessions.mark"
+      ],
+      "description": "A Proposed capability. Muse Code Desktop turns one on for a user plugin only through its staged proposal, in the builds that its stage reaches, and the terminal app (TUI) turns the data capabilities on only behind its `tui_plugins` gate. `composer.attach` attaches pictures to the draft. The data capabilities belong to the proposal `data@1`: `data.projects` sees the names and folders of the projects that the person picks on the plugin's card, `data.turns` sees when turns start and end in them, and `data.toolCalls` sees which tools run in them and when, never what a turn says or what a tool reads or writes. `secrets.own` saves, reads and deletes the plugin's own secret values, such as an OAuth token, which the app keeps encrypted apart from the secrets that a person enters, with the keystore limit of `secrets` (proposal `secrets.own@1`). `model`, with the proposal `model@1`, asks the person's model for completions on their model allowance, within a daily budget for each plugin. The hooks belong to the proposal `hooks@1`: `hooks.session` runs the plugin's hooks when a session starts and when a turn ends, `hooks.prompt` when the person sends a prompt, and `hooks.tool` before and after tool calls. `services`, with the proposal `services@1`, calls the services that the manifest's `services` names, as the person. `sessions.mark`, with the proposal `sessions.mark@1`, gives the threads that the plugin starts a label, a group and a pin, which the person can remove. Each capability limits what the app does for the plugin: `services` limits only the calls that the app makes for the plugin. The plugin's program runs as the person, so no capability limits what that program itself can reach."
+    },
+    "TuiCapability": {
+      "type": "string",
+      "const": "status",
+      "description": "A capability that the Muse terminal app (TUI) serves, Proposed: a plugin lists its proposal, and the TUI turns it on only behind its `tui_plugins` gate. `status` sets the plugin's short status lines (`status@1`): the TUI shows them in its status bar, and Muse Code Desktop in a row under the composer, in the builds that its staged proposal reaches."
+    },
+    "Proposal": {
+      "type": "string",
+      "description": "A Proposed member and its revision, joined by `@`.",
+      "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*@[1-9][0-9]*$"
+    },
+    "ServiceId": {
+      "type": "string",
+      "description": "A service's ID, as the manifest's `services` and the broker's allowlist name it: a lowercase ASCII letter, then up to 63 lowercase letters, digits, dots, underscores or hyphens.",
+      "pattern": "^[a-z][a-z0-9._-]{0,63}$"
+    },
+    "Platform": {
+      "type": "string",
+      "enum": [
+        "darwin",
+        "win32",
+        "linux"
+      ],
+      "description": "An operating system, by its Node.js `process.platform` name."
+    },
+    "PluginInterface": {
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "description": "The plugin's name in Muse Code, on each row and tab of its views. When it is absent, Muse Code shows the plugin's ID. Muse Code refuses a name that reads as one of its own, such as Terminal."
+        },
+        "shortDescription": {
+          "type": "string",
+          "description": "One line about what the plugin does, for its Settings card."
+        },
+        "logo": {
+          "type": "string",
+          "description": "The image on the plugin's Settings card: a PNG, SVG, JPEG or WebP file in the plugin folder, up to 64 KiB."
+        },
+        "composerIcon": {
+          "type": "string",
+          "description": "The card's image when `logo` is absent or can't be used, with the same rules."
+        }
+      },
+      "additionalProperties": {},
+      "description": "How Muse Code shows a plugin: `extensions[\"ai.meta.dev\"].interface`. Muse Code ignores other fields here.",
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "__proto__",
+            "constructor",
+            "prototype"
+          ]
+        }
+      }
+    },
+    "Listing": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "description": "The plugin's category. The Marketplace shows a plugin of `automation`, `code-review`, `visualize`, `integrations`, `productivity` or `appearance` under that category, and a plugin of any other category under Other.",
+          "pattern": "^[a-z-]{1,32}$",
+          "examples": [
+            "automation"
+          ]
+        },
+        "screenshots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScreenshotPath"
+          },
+          "description": "The pictures that the plugin's Marketplace page shows, in order. Each file is at most 1 MiB.",
+          "minItems": 1,
+          "maxItems": 6
+        }
+      },
+      "additionalProperties": false,
+      "description": "How the Marketplace lists the plugin."
+    },
+    "ScreenshotPath": {
+      "type": "string",
+      "description": "The path of a PNG, JPEG or WebP file in the plugin folder, with `/` between folders, like `screenshots/main.png`.",
+      "pattern": "^(?!\\.{1,2}(?:/|$))[A-Za-z0-9_.-]+(?:/(?!\\.{1,2}(?:/|$))[A-Za-z0-9_.-]+)*\\.(?:png|jpe?g|webp)$",
+      "maxLength": 256
+    },
+    "Contributions": {
+      "type": "object",
+      "properties": {
+        "tools": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToolContribution"
+          },
+          "description": "Who may call each of these server tools. A view, a command, a mention source and a `/` command also name a tool. A tool that the server lists and the manifest never names stays hidden from Muse Code and the model.",
+          "maxItems": 64
+        },
+        "views": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/View"
+          },
+          "description": "The server's `ui://` pages that Muse Code Desktop shows, the widget trees that the terminal app (TUI) and Muse Code's band show, and where.",
+          "maxItems": 64
+        },
+        "fileTypes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileType"
+          },
+          "description": "The files the plugin's views open.",
+          "maxItems": 64
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Command"
+          },
+          "description": "Commands a person runs from menus, keys and Quick Launch.",
+          "maxItems": 64
+        },
+        "menus": {
+          "$ref": "#/$defs/Menus",
+          "description": "The menus that show the plugin's commands."
+        },
+        "keybindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Keybinding"
+          },
+          "description": "Keys that run the plugin's commands.",
+          "maxItems": 64
+        },
+        "composer": {
+          "$ref": "#/$defs/Composer",
+          "description": "What the plugin adds to the composer."
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Setting"
+          },
+          "description": "The plugin's settings, by key. Muse Code stores them, checks them and draws them in Settings, with no server running. A key has 1 to 64 letters, digits, `_`, `.` or `-`, starts with a letter, and isn't `constructor` or `prototype`.",
+          "maxProperties": 64,
+          "propertyNames": {
+            "pattern": "^(?!(?:constructor|prototype)$)[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+          }
+        },
+        "settingsLayout": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SettingsGroup"
+          },
+          "description": "How the plugin's card in Settings groups its settings, with buttons that run its commands. Without it, the card shows one group, Settings, with every setting in order. Settings that no group names show last, under Other settings.",
+          "maxItems": 64
+        },
+        "toastGroups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToastGroup"
+          },
+          "description": "Groups of the plugin's toasts, each with its own mute switch in Settings.",
+          "maxItems": 64
+        },
+        "whenDefaults": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/WhenValue"
+          },
+          "description": "The values of the plugin's own `when` keys while its server sleeps, by key: the key `<key>` is `plugin.<id>.<key>` in a `when` clause.",
+          "maxProperties": 64,
+          "propertyNames": {
+            "pattern": "^(?!(?:constructor|prototype)$)[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          }
+        },
+        "network": {
+          "$ref": "#/$defs/Network",
+          "description": "The origins the plugin's pages may reach."
+        },
+        "onboarding": {
+          "$ref": "#/$defs/Onboarding",
+          "description": "The skill Muse Code offers to set the plugin up."
+        },
+        "statusItems": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StatusItem"
+          },
+          "description": "The plugin's short status lines: the terminal app (TUI) shows them in its status bar, and Muse Code Desktop in a row under the composer. Proposed: each app shows them only with `status@1` in `proposals`, the TUI behind its `tui_plugins` gate and Muse Code in the builds that serve the proposal. Each app reads the first 16. The TUI needs `start: \"atLaunch\"` for status items. Muse Code shows them while the plugin's server runs, whatever its `start`.",
+          "maxItems": 64
+        },
+        "hooks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Hook"
+          },
+          "description": "The plugin's hooks, which run at the agent's events. Proposed: an app runs them only with `hooks@1` in `proposals`, Muse Code in the builds that serve the proposal and the terminal app (TUI) behind its `tui_plugins` gate. A plugin with hooks needs `start: \"atLaunch\"`.",
+          "maxItems": 64
+        }
+      },
+      "additionalProperties": false,
+      "description": "Where the plugin shows in Muse Code."
+    },
+    "ToolContribution": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/ToolName"
+        },
+        "visibility": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "model",
+              "app"
+            ]
+          },
+          "description": "Who may call the tool: `model`, and `app` for the plugin's views. Absent, it is `[\"app\"]`: only a tool whose list includes `model` can reach the model. It only narrows the visibility the server gives the tool in `tools/list`.",
+          "minItems": 1,
+          "uniqueItems": true,
+          "default": [
+            "app"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "A server tool that Muse Code and the model may use."
+    },
+    "ToolName": {
+      "type": "string",
+      "description": "An MCP tool's name: 1 to 128 letters, digits, `_`, `-` or `.`. Muse Code refuses a name that reads as one of its own, such as `browser`.",
+      "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+    },
+    "View": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ContributionId"
+        },
+        "title": {
+          "$ref": "#/$defs/Title",
+          "description": "The view's name in menus and tabs."
+        },
+        "icon": {
+          "$ref": "#/$defs/ImagePath"
+        },
+        "page": {
+          "type": "string",
+          "description": "The page's `ui://` URI. It must equal the `_meta.ui.resourceUri` that the view's tool gives in `tools/list`. Only a view whose placements are all TUI placements may leave it out.",
+          "pattern": "^ui://"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolName",
+          "description": "The tool that opens the view. In Muse Code Desktop, the view gets the open call's arguments as MCP Apps' `ui/notifications/tool-input` and its result as `ui/notifications/tool-result`. In the TUI, the result's `_meta[\"muse/tree\"]` is the view's first widget tree. A `reply` view's tool is the model's: the TUI never calls it, and sends the server the model call's arguments and result in those two notifications, with the proposal `views.reply@1`."
+        },
+        "placements": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Placement"
+              },
+              {
+                "$ref": "#/$defs/TuiPlacement"
+              }
+            ]
+          },
+          "description": "Where the view shows. Empty for a view that only opens files (`fileTypes`). Muse Code Desktop serves `tui.band` too and ignores the other TUI placements. The TUI also serves `sidePanel`, in a side pane, and `reply`, in the row of the tool's call, and ignores the others.",
+          "uniqueItems": true
+        },
+        "when": {
+          "$ref": "#/$defs/When",
+          "description": "When the view shows."
+        },
+        "sidePanel": {
+          "$ref": "#/$defs/SidePanel",
+          "description": "The view's side-panel tab. The `sidePanel` placement needs it."
+        },
+        "overlay": {
+          "$ref": "#/$defs/OverlaySize",
+          "description": "The first size of the view's overlay items. Only the `overlay` placement reads it."
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "tool",
+        "placements"
+      ],
+      "additionalProperties": false,
+      "description": "A view of the plugin: a `ui://` page of its server that Muse Code Desktop shows, a widget tree that the terminal app (TUI) shows, or both. A view with a placement that isn't a TUI placement needs `page`.",
+      "if": {
+        "properties": {
+          "placements": {
+            "type": "array",
+            "contains": {
+              "$ref": "#/$defs/Placement"
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "page"
+        ]
+      }
+    },
+    "ContributionId": {
+      "type": "string",
+      "description": "An ID that is unique in its list: 1 to 128 letters, digits, `_`, `-` or `.`.",
+      "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+    },
+    "Title": {
+      "type": "string",
+      "description": "A name that a person reads. Muse Code refuses a title that reads as one of its own names, such as Files or Send, and shows the plugin's name beside a view's title.",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "ImagePath": {
+      "type": "string",
+      "description": "An image file in the plugin folder, by its path."
+    },
+    "Placement": {
+      "type": "string",
+      "enum": [
+        "global",
+        "thread",
+        "modal",
+        "reply",
+        "sidePanel",
+        "overlay",
+        "sidebar",
+        "header",
+        "backdrop"
+      ],
+      "description": "Where a view shows: `global` in the center of the window, `thread` in the panel beside a thread, `modal` in a window over Settings, `reply` inside a reply, under the plugin's own tool call (in the TUI, in the row of that call, with the proposal `views.reply@1`), `sidePanel` as a tab beside Files and Terminal, `overlay` as items that float over the whole window, which the person drags and resizes, `sidebar` in its own section of the left sidebar, `header` in a popover from a button in the window header, and `backdrop` behind the New Session screen, where the person's pointer and keys never reach it. `backdrop` needs a tool that only the app calls."
+    },
+    "TuiPlacement": {
+      "type": "string",
+      "enum": [
+        "tui.drawer",
+        "tui.overlay",
+        "tui.band"
+      ],
+      "description": "Where a view shows in the Muse terminal app (TUI): `tui.drawer` in a drawer at the bottom of the screen, `tui.overlay` over the whole screen, and `tui.band` in up to 3 rows above the composer. The view's tool gives it widget trees, not a page. Muse Code Desktop shows a `tui.band` view too, in a strip of up to 3 rows above its composer, drawn from the view's tree with its own page. Only the person opens a band, from the Plugins menu or through `views.show` in the result of their call. Proposed: `tui.drawer` and `tui.overlay` need `views.tui@1` in `proposals`, and `tui.band` needs `views.band@1`."
+    },
+    "When": {
+      "type": "string",
+      "description": "A `when` clause, like `thread.open && project.vcs == 'git'`: keys and literals joined by `==`, `!=`, `!`, `&&`, `||` and parentheses.",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "SidePanel": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "One letter, A to Z. With Shift and the platform's command key, it opens the tab.",
+          "pattern": "^[A-Z]$"
+        },
+        "schemes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "file",
+              "ssh"
+            ]
+          },
+          "description": "The folders the tab serves: `file`, this computer's folders, and `ssh`, the folders of connected machines, such as SSH machines. With `connectedMachines` set to `false`, the tab serves only this computer's folders.",
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "cardinality": {
+          "type": "string",
+          "enum": [
+            "single",
+            "multiple"
+          ],
+          "description": "`multiple` lets one thread hold more than one instance of the tab.",
+          "default": "single"
+        },
+        "retain": {
+          "type": "string",
+          "enum": [
+            "always",
+            "shown"
+          ],
+          "description": "`shown` ends a hidden tab's view, and opens a new one when the tab shows again.",
+          "default": "always"
+        },
+        "height": {
+          "type": "string",
+          "enum": [
+            "fit",
+            "full"
+          ],
+          "description": "The TUI's side pane: `fit` is as tall as the tree, up to half the rows, and `full` takes every row above the composer that an open drawer leaves. Muse Code's side panel is always full height, so it ignores this.",
+          "default": "fit"
+        }
+      },
+      "required": [
+        "key",
+        "schemes"
+      ],
+      "additionalProperties": false,
+      "description": "A view's tab in the side panel."
+    },
+    "OverlaySize": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 120,
+          "maximum": 1200,
+          "default": 320
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 120,
+          "maximum": 1200,
+          "default": 240
+        }
+      },
+      "additionalProperties": false,
+      "description": "An overlay item's first size in CSS pixels. The person resizes the item after it opens."
+    },
+    "FileType": {
+      "type": "object",
+      "properties": {
+        "view": {
+          "$ref": "#/$defs/ContributionId",
+          "description": "The `id` of the view that opens them."
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileExtension"
+          },
+          "description": "The file extensions, in the form of HTML's `accept` attribute: `\".stl\"`.",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "view",
+        "extensions"
+      ],
+      "additionalProperties": false,
+      "description": "The files that one of the plugin's views opens."
+    },
+    "FileExtension": {
+      "type": "string",
+      "description": "A lowercase file extension with its dot.",
+      "pattern": "^\\.[a-z0-9][a-z0-9+_-]{0,30}$"
+    },
+    "Command": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ToolName",
+          "description": "The tool that the command calls. Muse Code makes it host-only: the model can't call it, and a view calls it only with a press, in a view that `views.show` opened."
+        },
+        "title": {
+          "$ref": "#/$defs/Title",
+          "description": "The command's name in menus, Quick Launch and tooltips."
+        },
+        "icon": {
+          "$ref": "#/$defs/ImagePath"
+        },
+        "enablement": {
+          "$ref": "#/$defs/When",
+          "description": "When the command can run."
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "additionalProperties": false,
+      "description": "A command: a host-only tool of the plugin's server that a person runs from a menu, a key or Quick Launch."
+    },
+    "Menus": {
+      "type": "object",
+      "properties": {
+        "quickLaunch": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MenuItem"
+          },
+          "description": "Quick Launch (⌘K).",
+          "maxItems": 64
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MenuItem"
+          },
+          "description": "The sidebar's Plugins menu.",
+          "maxItems": 64
+        },
+        "thread/header": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MenuItem"
+          },
+          "description": "A thread's header.",
+          "maxItems": 64
+        },
+        "thread/context": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MenuItem"
+          },
+          "description": "A thread row.",
+          "maxItems": 64
+        },
+        "sidePanel/title": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MenuItem"
+          },
+          "description": "The plugin's own tab.",
+          "maxItems": 64
+        },
+        "files/context": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MenuItem"
+          },
+          "description": "A file in Files.",
+          "maxItems": 64
+        }
+      },
+      "additionalProperties": false,
+      "description": "The commands each menu shows, by menu."
+    },
+    "MenuItem": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/ToolName",
+          "description": "The `id` of one of the plugin's commands."
+        },
+        "when": {
+          "$ref": "#/$defs/When",
+          "description": "When the item shows."
+        },
+        "group": {
+          "type": "string",
+          "description": "The item's group in the menu.",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "additionalProperties": false,
+      "description": "One command in a menu."
+    },
+    "Keybinding": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/ToolName",
+          "description": "The `id` of one of the plugin's commands."
+        },
+        "key": {
+          "type": "string",
+          "description": "An Electron accelerator that includes `CmdOrCtrl` or `Alt`, like `\"CmdOrCtrl+Alt+G\"`. It never fires in a text field, and the app's and the system's keys always win.",
+          "maxLength": 64,
+          "pattern": "(^|\\+)(CmdOrCtrl|Alt)\\+"
+        },
+        "when": {
+          "$ref": "#/$defs/When",
+          "description": "When the key works."
+        }
+      },
+      "required": [
+        "command",
+        "key"
+      ],
+      "additionalProperties": false,
+      "description": "A key that runs one of the plugin's commands."
+    },
+    "Composer": {
+      "type": "object",
+      "properties": {
+        "mentions": {
+          "$ref": "#/$defs/Mention",
+          "description": "A source for `@` mentions."
+        },
+        "slashCommands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SlashCommand"
+          },
+          "description": "Commands that a person types in the composer after `/`. Proposed: each app serves them only with `composer.slashCommands@1` in `proposals`, Muse Code in the builds that serve the proposal and the terminal app (TUI) behind its `tui_plugins` gate.",
+          "maxItems": 64
+        }
+      },
+      "additionalProperties": false,
+      "description": "What the plugin adds to the composer."
+    },
+    "Mention": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ToolName",
+          "description": "The tool that searches. Muse Code makes it host-only: neither the model nor a view can call it."
+        },
+        "title": {
+          "$ref": "#/$defs/Title",
+          "description": "The source's name in the `@` menu."
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "additionalProperties": false,
+      "description": "A source for `@` mentions: Muse Code calls its tool with what the person types after `@`."
+    },
+    "SlashCommand": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ToolName",
+          "description": "The tool that the command calls. Muse Code makes it host-only: neither the model nor a view can call it."
+        },
+        "name": {
+          "type": "string",
+          "description": "What the person types after `/`: a lowercase letter, then up to 31 lowercase letters, digits or `-`. A command whose name the app or a skill already uses doesn't show, and a name that reads as one of Muse Code's own names refuses the plugin.",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "description": {
+          "type": "string",
+          "description": "What the command does, for the `/` menu."
+        },
+        "when": {
+          "$ref": "#/$defs/When",
+          "description": "When the command shows in the `/` menu."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description"
+      ],
+      "additionalProperties": false,
+      "description": "A `/` command: the person types `/` and its name, then any text, and runs it. The app calls the command's tool with that text as `arguments: { text }` (`SlashArguments`). The text blocks of the result go into the person's draft, which only the person sends, and the result's one action runs as a command's does."
+    },
+    "Setting": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StringSetting"
+        },
+        {
+          "$ref": "#/$defs/NumberSetting"
+        },
+        {
+          "$ref": "#/$defs/BooleanSetting"
+        },
+        {
+          "$ref": "#/$defs/EnumSetting"
+        },
+        {
+          "$ref": "#/$defs/SecretSetting"
+        }
+      ],
+      "description": "One setting: its type, its label in Settings and the rules for its value."
+    },
+    "StringSetting": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "The setting's label in Settings. Muse Code refuses a label that reads as one of its own names, such as OK.",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "description": {
+          "type": "string",
+          "description": "A line under the label."
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "minLength": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "email",
+            "uri",
+            "date",
+            "date-time"
+          ],
+          "description": "The form the text must have."
+        },
+        "default": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "Text that the person types."
+    },
+    "NumberSetting": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "The setting's label in Settings. Muse Code refuses a label that reads as one of its own names, such as OK.",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "description": {
+          "type": "string",
+          "description": "A line under the label."
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "number",
+            "integer"
+          ],
+          "description": "`integer` takes whole numbers only."
+        },
+        "minimum": {
+          "type": "number"
+        },
+        "maximum": {
+          "type": "number"
+        },
+        "default": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "title",
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "A number that the person types."
+    },
+    "BooleanSetting": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "The setting's label in Settings. Muse Code refuses a label that reads as one of its own names, such as OK.",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "description": {
+          "type": "string",
+          "description": "A line under the label."
+        },
+        "type": {
+          "type": "string",
+          "const": "boolean"
+        },
+        "default": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "title",
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "A switch."
+    },
+    "EnumSetting": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "The setting's label in Settings. Muse Code refuses a label that reads as one of its own names, such as OK.",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "description": {
+          "type": "string",
+          "description": "A line under the label."
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "oneOf": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EnumChoice"
+          },
+          "description": "The choices, each a value and its label.",
+          "minItems": 1
+        },
+        "default": {
+          "type": "string",
+          "description": "The `const` of one of the choices."
+        }
+      },
+      "required": [
+        "oneOf",
+        "title",
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "One choice from a list."
+    },
+    "EnumChoice": {
+      "type": "object",
+      "properties": {
+        "const": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "description": "The choice's label in Settings. Muse Code refuses a label that reads as one of its own names, such as Cancel.",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "const",
+        "title"
+      ],
+      "additionalProperties": false,
+      "description": "A choice: the value the plugin gets, and the label the person sees."
+    },
+    "SecretSetting": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "The setting's label in Settings. Muse Code refuses a label that reads as one of its own names, such as OK.",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "description": {
+          "type": "string",
+          "description": "A line under the label."
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "writeOnly": {
+          "type": "boolean",
+          "const": true,
+          "description": "Marks the setting as a secret: JSON Schema's `writeOnly` annotation."
+        }
+      },
+      "required": [
+        "title",
+        "type",
+        "writeOnly"
+      ],
+      "additionalProperties": false,
+      "description": "A secret, like an API key: a string that the person types in Settings and never sees again. It is encrypted by the app, and Muse Code sends it to this plugin's server only, with the `secrets` capability. It has at most 8,192 characters, and no `default`."
+    },
+    "SettingsGroup": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/Title",
+          "description": "The group's heading on the card."
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SettingsItem"
+          },
+          "description": "What the group shows: settings, buttons and views, each one once in the layout.",
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "title",
+        "items"
+      ],
+      "additionalProperties": false,
+      "description": "One group of the plugin's card in Settings: its heading, then its items in order."
+    },
+    "SettingsItem": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SettingsField"
+        },
+        {
+          "$ref": "#/$defs/SettingsButton"
+        },
+        {
+          "$ref": "#/$defs/SettingsView"
+        }
+      ],
+      "description": "One item of a group on the plugin's card in Settings."
+    },
+    "SettingsField": {
+      "type": "object",
+      "properties": {
+        "setting": {
+          "type": "string",
+          "description": "The setting's key in `settings`.",
+          "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+        }
+      },
+      "required": [
+        "setting"
+      ],
+      "additionalProperties": false,
+      "description": "One of the plugin's settings, shown with its own field."
+    },
+    "SettingsButton": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/ToolName",
+          "description": "The `id` of one of the plugin's commands."
+        },
+        "title": {
+          "$ref": "#/$defs/Title",
+          "description": "The button's name on the card."
+        }
+      },
+      "required": [
+        "command",
+        "title"
+      ],
+      "additionalProperties": false,
+      "description": "A settings button: a click runs one of the plugin's commands, as a person's run with the trigger `settings` and no thread. It shows only where the plugin gets commands."
+    },
+    "SettingsView": {
+      "type": "object",
+      "properties": {
+        "view": {
+          "$ref": "#/$defs/ContributionId",
+          "description": "The `id` of one of the plugin's views. The view needs the `modal` placement."
+        },
+        "title": {
+          "$ref": "#/$defs/Title",
+          "description": "The button's name on the card."
+        }
+      },
+      "required": [
+        "view",
+        "title"
+      ],
+      "additionalProperties": false,
+      "description": "A button that opens one of the plugin's views in a window over Settings."
+    },
+    "ToastGroup": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ContributionId"
+        },
+        "title": {
+          "$ref": "#/$defs/Title",
+          "description": "The group's name, beside its mute switch in Settings."
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "additionalProperties": false,
+      "description": "A group of the plugin's toasts."
+    },
+    "WhenValue": {
+      "type": [
+        "boolean",
+        "string",
+        "number"
+      ],
+      "description": "The value of a `when` key.",
+      "maxLength": 256
+    },
+    "Network": {
+      "type": "object",
+      "properties": {
+        "connect": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConnectOrigin"
+          },
+          "description": "The origins pages may connect to: `fetch`, WebSocket and the like.",
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "resource": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CodeOrigin"
+          },
+          "description": "The origins pages may load scripts, styles, images, fonts and media from. No wildcards: each one runs code.",
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "frame": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FrameOrigin"
+          },
+          "description": "The origins pages may show in frames, as MCP Apps' `frameDomains`. A frame runs in the page's sandbox, and it and its own frames and workers reach only the origins the page kept, with no cookies.",
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "baseUri": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Origin"
+          },
+          "description": "The origins a page's `<base>` element may name.",
+          "maxItems": 64,
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false,
+      "description": "The origins the plugin's pages may reach. Each page's CSP is its own `_meta.ui.csp` cut down to these lists, so a page never gets more than they allow."
+    },
+    "ConnectOrigin": {
+      "type": "string",
+      "description": "An origin that pages connect to: an `Origin`, or `ws://127.0.0.1:*` or `http://127.0.0.1:*` for a server that the plugin runs on this computer and that picks its port when it starts. With `:*`, a page connects only to the port that its own `_meta.ui.csp` names.",
+      "pattern": "^((https|wss|http|ws):\\/\\/((?:\\*\\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(:\\d{1,5})?|(ws|http):\\/\\/127\\.0\\.0\\.1:\\*)$"
+    },
+    "CodeOrigin": {
+      "type": "string",
+      "description": "An origin that pages load code from: an `Origin` with no wildcard, like `https://cdn.example.com`. Only some builds of Muse Code take one on this computer, and the public build refuses it.",
+      "pattern": "^(https|wss|http|ws):\\/\\/((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(:\\d{1,5})?$"
+    },
+    "FrameOrigin": {
+      "type": "string",
+      "description": "An origin that pages show in frames: `https`, or `http` on this computer (`localhost` or `127.0.0.1`), with no wildcard, like `https://maps.example.com`. Only some builds of Muse Code take one on this computer, and the public build refuses it.",
+      "pattern": "^(https:\\/\\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?|http:\\/\\/(?:localhost|127\\.0\\.0\\.1))(:\\d{1,5})?$"
+    },
+    "Origin": {
+      "type": "string",
+      "description": "An origin in lowercase, like `https://api.example.com` or `wss://*.example.com`: `https` or `wss`, or `http` or `ws` on this computer (`localhost` or `127.0.0.1`), with an optional port. A `*.` wildcard covers the subdomains of a domain that isn't a public suffix: `*.example.co.uk`, not `*.co.uk` or `*.github.io`. The person sees an origin on this computer on a line of its own when they allow the plugin.",
+      "pattern": "^(https|wss|http|ws):\\/\\/((?:\\*\\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(:\\d{1,5})?$"
+    },
+    "Onboarding": {
+      "type": "object",
+      "properties": {
+        "skill": {
+          "type": "string",
+          "description": "A skill file, or a skill folder that holds `SKILL.md`, by its path in the plugin folder."
+        }
+      },
+      "required": [
+        "skill"
+      ],
+      "additionalProperties": false,
+      "description": "The skill Muse Code offers to set the plugin up."
+    },
+    "StatusItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ContributionId",
+          "description": "The ID that `muse/status` names."
+        },
+        "title": {
+          "$ref": "#/$defs/Title",
+          "description": "The item's name, before its text: `CI: 2 failed`. Each app shows its first 24 characters."
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "additionalProperties": false,
+      "description": "One of the plugin's short status lines, which the plugin sets and clears with the `muse/status` notification and the `status` capability. An app shows it only while the plugin runs, so an item that shows from the app's start needs `start: \"atLaunch\"`."
+    },
+    "Hook": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ContributionId",
+          "description": "The hook's ID."
+        },
+        "event": {
+          "$ref": "#/$defs/HookEvent"
+        },
+        "matcher": {
+          "type": "string",
+          "description": "Which calls a `tool-pre` or `tool-post` hook hears, as a matcher of the agent's other hooks reads it: by the tool's name. Every call when it is absent. A hook at another event has none."
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolName",
+          "description": "The tool that the app calls. The app makes it app-only, so the model can't call it."
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "description": "How long the app waits for the tool's answer, in milliseconds, the queue included.",
+          "minimum": 1,
+          "maximum": 10000,
+          "default": 2000
+        }
+      },
+      "required": [
+        "id",
+        "event",
+        "tool"
+      ],
+      "additionalProperties": false,
+      "description": "A hook: at one of the agent's events, the app that runs the plugin's server calls one of its tools, whose answer can add text that the model reads, or stop or change a tool call or a prompt. A hook can never approve a tool call. Its event needs its capability: `hooks.session`, `hooks.prompt` or `hooks.tool`. Only a `tool-pre` or `tool-post` hook has a `matcher`.",
+      "if": {
+        "properties": {
+          "matcher": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "matcher"
+        ]
+      },
+      "then": {
+        "properties": {
+          "event": {
+            "type": "string",
+            "enum": [
+              "tool-pre",
+              "tool-post"
+            ]
+          }
+        }
+      }
+    },
+    "HookEvent": {
+      "type": "string",
+      "enum": [
+        "session-start",
+        "prompt-submit",
+        "tool-pre",
+        "tool-post",
+        "turn-complete"
+      ],
+      "description": "When a hook runs: `session-start` when a session starts, `prompt-submit` when the person sends a prompt, `tool-pre` before a tool call, `tool-post` after it, and `turn-complete` when a turn ends."
+    }
+  }
+}

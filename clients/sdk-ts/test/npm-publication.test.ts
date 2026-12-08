@@ -146,9 +146,11 @@ test("every outbound link points at the public venue, not at this repo", () => {
 });
 
 test("the files whitelist ships the library and nothing else", () => {
+  // `dist/plugin` is the plugin part, which `prepack` compiles from
+  // `clients/plugin-ts`.
   assert.deepEqual(
     manifest.files,
-    ["dist/src"],
+    ["dist/src", "dist/plugin"],
     "an explicit whitelist, not an ignore list: a new top-level directory then " +
       "defaults to NOT shipping. Widening this to `dist` — or adding `qa`, " +
       "`test` or `src` — ships the QA harness, the conformance oracle and the " +
@@ -207,9 +209,18 @@ test("packing builds first, so a clean checkout cannot publish a stale dist", ()
   // in `build` where an ordinary `npm run build` would rewrite `dist/`.
   assert.match(
     prepack,
-    /bundle-msp-types\.mjs$/,
+    /bundle-msp-types\.mjs\b/,
     "`@muse-code/msp` is private and unpublished, so the pack step must bundle " +
       "its declarations; without this the tarball ships unresolvable imports",
+  );
+  // The plugin part has no committed output either, so the same step
+  // compiles it. Without it the three plugin subpaths and the bin
+  // name files that the tarball does not have.
+  assert.match(
+    prepack,
+    /build-plugin-part\.mjs$/,
+    "`dist/plugin` is gitignored; without this step the plugin subpaths of " +
+      "the export map resolve to nothing",
   );
 });
 
@@ -223,11 +234,19 @@ test("a scoped package must opt in to public access explicitly", () => {
 });
 
 test("preparing for npm did not smuggle in a runtime dependency (INV-009)", () => {
+  // The owner granted one, on 2026-11-30: `esbuild`, which the plugin build
+  // command bundles with (INV-009 as amended).
   assert.deepEqual(
     Object.keys(manifest.dependencies ?? {}),
-    [],
-    "spec 14990 INV-009 is unchanged by packaging: a runtime dependency is an " +
-      "owner escalation under the O-3 precedent",
+    ["esbuild"],
+    "INV-009: `esbuild` is the one granted runtime dependency; " +
+      "another one is an owner escalation under the O-3 precedent",
+  );
+  assert.match(
+    manifest.dependencies?.esbuild ?? "",
+    /^\d+\.\d+\.\d+$/,
+    "the O-3 precedent pins an exact version: a range lets an install take a " +
+      "release that nobody reviewed",
   );
   assert.ok(
     manifest.devDependencies?.["@muse-code/msp"],
@@ -250,8 +269,9 @@ test("@types/node is a declared optional peer, not a prose-only requirement (#26
   // namespace, so a `skipLibCheck: false` consumer without ambient Node types
   // fails with TS2307/TS2503. The README mandated the install in prose only;
   // D5 turns that into machine-readable metadata. A types-only optional peer
-  // installs nothing at runtime, so INV-009 (zero runtime dependencies) is
-  // untouched — and the INV-009 arm above keeps proving `dependencies` empty.
+  // installs nothing at runtime, so INV-009 (no runtime dependency but the
+  // granted one) is untouched — and the INV-009 arm above keeps proving that
+  // `dependencies` holds nothing else.
   const peers = (manifest as { peerDependencies?: Record<string, string> })
     .peerDependencies;
   assert.ok(

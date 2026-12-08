@@ -9,6 +9,7 @@ impl CompactStatus {
         match self {
             Self::Accepted => "accepted",
             Self::Noop => "noop",
+            Self::Queued => "queued",
             Self::Unknown(word) => word,
         }
     }
@@ -26,6 +27,7 @@ impl<'de> Deserialize<'de> for CompactStatus {
         Ok(match word.as_str() {
             "accepted" => Self::Accepted,
             "noop" => Self::Noop,
+            "queued" => Self::Queued,
             _ => Self::Unknown(word),
         })
     }

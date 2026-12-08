@@ -75,9 +75,9 @@ def _message(session_id: str, item_id: str, cursor: str) -> str:
     return _view(session_id, "item/started", {"viewCursor": cursor, "item": item})
 
 
-async def _opened() -> "tuple[MuseClient[str], Session[str], FakeDuplex]":
+async def _opened(durability: Any = DURABLE) -> "tuple[MuseClient[str], Session[str], FakeDuplex]":
     transport = FakeDuplex()
-    client: MuseClient[str] = MuseClient(Connection(transport), MuseClientOptions(durability=DURABLE))
+    client: MuseClient[str] = MuseClient(Connection(transport), MuseClientOptions(durability=durability))
     opening = asyncio.ensure_future(client.start_session(StartSessionOptions()))
     await wait_for_writes(transport, 1)
     answer(transport, 0, {
@@ -753,3 +753,51 @@ async def test_a_session_no_muse_client_opened_refuses_the_sub_agent_opt_in() ->
     assert type(raised.value) is RuntimeError
     # The refusal covers only the opt-in: a plain stream still opens and closes.
     await session.events().aclose()  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_a_follow_that_opens_while_the_callers_resume_of_the_child_is_in_flight_rides_that_resume() -> None:
+    client, session, transport = await _opened()
+    resuming = asyncio.ensure_future(client.resume_session(ResumeSessionOptions(session_id=CHILD)))
+    await wait_for_writes(transport, 2)
+    # The resume is on the wire and unanswered: the host replays the child's
+    # frames on the subscription that resume takes. A subscribe from the follow
+    # now would replace it with an empty one at head and lose those frames.
+    events = session.events(subagents=True)
+    transport.incoming.push(_subagent("item/started", 1, "v:1", childSessionId=CHILD))
+    await pump(50)
+    assert _methods(transport) == ["session/start", "session/resume"], "no view/subscribe while the resume is in flight"
+    assert len(getattr(session, "_followed_subagents")) == 1, "the follow rides the resume"
+    answer(transport, 1, {
+        "commandId": sent_frame(transport, 1)["params"]["commandId"],
+        "session": {"sessionId": CHILD, "status": "running"},
+        "history": {"mode": "none", "items": None, "snapshot": None, "noneReason": "cursorSuffix"},
+        "pendingRequests": [],
+        "viewCursor": "c:0",
+    })
+    own = await resuming
+    transport.incoming.push(_message(CHILD, "c-1", "c:1"))
+    await pump(50)
+    assert _shape(await _buffered(events)) == [(PARENT, "item/started", None), (CHILD, "item/started", TAG)]
+    assert own.fold.items.get("c-1") is not None, "the resumed session folds the same frame"
+    assert _methods(transport) == ["session/start", "session/resume"], "no subscribe once the resume settled either"
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_an_ephemeral_host_death_while_following_ends_the_stream_after_its_buffer_and_drops_every_follow() -> None:
+    client, session, transport = await _opened(read_session_durability({"sessionDurability": "ephemeral"}))
+    events = session.events(subagents=True)
+    transport.incoming.push(_subagent("item/started", 1, "v:1", childSessionId=CHILD))
+    await wait_for_writes(transport, 2)
+    answer(transport, 1, {"viewCursor": "c:0"})
+    transport.incoming.push(_message(CHILD, "c-1", "c:1"))
+    await pump(50)
+    transport.incoming.end()
+    await pump(50)
+    assert _shape(await _take(events, 2)) == [(PARENT, "item/started", None), (CHILD, "item/started", TAG)]
+    step = asyncio.ensure_future(events.__anext__())
+    await pump(50)
+    assert step.done() and isinstance(step.exception(), StopAsyncIteration), "an ephemeral death ends the stream, as events() does"
+    assert getattr(session, "_followed_subagents") == {}, "a death drops every follow"
+    await client.close()

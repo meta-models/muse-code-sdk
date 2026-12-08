@@ -38,10 +38,34 @@ pub struct SessionTokenUsageParams {
     /// Model-call wall time, when measured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
+    /// The provider safety filter's refusal details: present exactly when
+    /// `finishReason` is `content_filter` on a completion recorded by a host
+    /// build that records this member. An older completion serves none: absent
+    /// means unknown, never "no output". Additive-optional: absent on every
+    /// other completion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<TokenUsageRefusal>,
     /// Session running totals at this cursor; the fold owns the accumulation.
     /// Subagent/workflow-child usage is never folded in — it rides the owning
     /// items.
     pub cumulative: CumulativeTokenUsage,
+}
+
+/// `session/tokenUsage.refusal`: what the provider's safety filter said when
+/// it stopped this completion, so a client can word the refusal the way the
+/// user saw it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct TokenUsageRefusal {
+    /// The filter's policy category, verbatim (open vocabulary, for example
+    /// `bio`); absent when the provider named none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    /// Whether this same reply had already produced output before the filter
+    /// stopped it: non-empty assistant text (answer or commentary) or a tool
+    /// call, so the refusal cut that output short.
+    pub reply_had_output: bool,
 }
 
 /// Raw token counters, verbatim from the durable record. Not directly summable
@@ -118,7 +142,7 @@ pub struct CumulativeCost {
 
 /// `session/contextUsage` params: context-window pressure — the counted-once
 /// occupancy at the latest provider-reported durable fact, joined with the
-/// host's pressure basis. Replace wholesale; emitted only when the
+/// session's pressure basis. Replace wholesale; emitted only when the
 /// `(windowTokens, usedTokens, pressure)` triple changes value (identical
 /// adoptions emit nothing).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,8 +155,9 @@ pub struct SessionContextUsageParams {
     pub view_cursor: String,
     /// The durable records this event folded from.
     pub source_range: SourceRange,
-    /// The effective context-window size from the host's pressure basis; absent
-    /// when the basis has no limit — the limit part is omitted, never invented.
+    /// The effective context-window size from the session's pressure basis;
+    /// absent when the basis has no limit — the limit part is omitted, never
+    /// invented.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_tokens: Option<u64>,
     /// Counted-once prompt tokens plus output tokens of the driving record,

@@ -255,7 +255,7 @@ pub struct SessionResumeResult {
     /// **Additive-optional**, like `queuedInputs` on the read:
     /// absent-when-empty, never stripped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pruned_subagents: Option<Vec<super::PrunedSubagent>>,
+    pub pruned_subagents: Option<Vec<ResumedPrunedSubagent>>,
     /// The cron quarantine this resume's own load adopted. **Experimental**
     /// (`session/resume.cronQuarantine`; stripped for unopted connections);
     /// absence asserts nothing (an attach to a loaded session, a healthy or
@@ -325,4 +325,22 @@ pub struct SessionResumeResult {
     /// enforcing piece lands, so no host can read "applied" early.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admitted_session_mcp_servers: Option<Vec<String>>,
+}
+
+/// One `session/resume` roster entry: the `session/read` entry plus the ended
+/// Workflow run. The owner's format ack (card 0a755a9b) covers `session/resume`
+/// only, so `session/read` entries never carry it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ResumedPrunedSubagent {
+    /// The members a `session/read` entry carries.
+    #[serde(flatten)]
+    pub entry: super::PrunedSubagent,
+    /// The Workflow run the child belonged to, set only when that run ended
+    /// before the checkpoint and the checkpoint's ended-children summary
+    /// names the child: the child can no longer be followed up, by the user
+    /// or its parent. Absent on every other row, ordinary children included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_workflow_run_id: Option<String>,
 }

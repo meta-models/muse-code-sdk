@@ -10,7 +10,8 @@
  * (no orphan); the caller resumes via the error's `sessionId` or starts
  * again: no auto-close, no auto-set, never a silent default.
  *
- * Causal, never time-based: every wait is `waitForWrites` / `settleMicrotasks`.
+ * Causal, never time-based: every wait is `waitForWrites` / `settleMicrotasks` /
+ * `settlement`.
  */
 
 import { test } from "node:test";
@@ -22,6 +23,7 @@ import {
   answer,
   answerError,
   FakeDuplex,
+  frame,
   sentFrame,
   sentParams,
   settleMicrotasks,
@@ -222,8 +224,9 @@ test("TEST-42624-10 (ts): after the refusal the id stays resumable — resume vi
   await settleMicrotasks();
 
   // The refused session was dropped (no orphan); the error's sessionId is the
-  // caller's handle to resume (the drop itself is pinned on the Py twin,
-  // where `_sessions` is reachable — TS `#sessions` is truly private).
+  // caller's handle to resume (the drop itself is pinned on the Py twin; the
+  // failed read-back arm at the end of this file shows how a TS drop reads
+  // through a resume).
   const pending = client.resumeSession({ sessionId: "s-1" });
   await waitForWrites(transport, 2);
   assert.equal(sentFrame(transport, 1)["method"], "session/resume");
@@ -270,6 +273,8 @@ test("TEST-42624-10 (ts): a failed read-back propagates its wire error, writes n
   assert.equal(outcome.value.kind, "overloaded");
   await settleMicrotasks();
   assert.equal(transport.writes.length, 2, "a failed read-back is not retried: no third frame");
+  // The refused session is dropped here too (no orphan): the next test pins
+  // it through the public API.
 
   // The client stays usable: a plain retry by the caller works.
   const retry = client.startSession({});
@@ -278,4 +283,66 @@ test("TEST-42624-10 (ts): a failed read-back propagates its wire error, writes n
   answer(transport, 2, startResult("s-2"));
   const session = await retry;
   assert.equal(session.sessionId, "s-2");
+});
+
+test("TEST-42624-10 (ts): a failed read-back drops the session, so a resume of its id folds what the open reads", async () => {
+  const transport = new FakeDuplex();
+  const client = new MuseClient(new Connection(transport), DURABLE);
+
+  const opening = client.startSession({
+    permissionProfile: REQUIRED,
+    requirePermissionProfile: true,
+  });
+  await waitForWrites(transport, 1);
+  answer(transport, 0, startResult("s-1"));
+  await waitForWrites(transport, 2);
+  answerError(transport, 1, {
+    code: -32001,
+    message: "host overloaded",
+    data: { kind: "overloaded" },
+  });
+  const outcome = await settlement(opening);
+  assert.equal(outcome.state, "rejected", `read-back must reject promptly, got ${outcome.state}`);
+  await settleMicrotasks();
+
+  // A frame for s-1 read while its resume is open is held for that open. A
+  // session still tracked under s-1 would take it instead, and the resumed
+  // session would never fold it.
+  const resumed = client.resumeSession({ sessionId: "s-1" });
+  await waitForWrites(transport, 3);
+  assert.equal(sentFrame(transport, 2)["method"], "session/resume");
+  transport.chunks.push(
+    frame({
+      jsonrpc: "2.0",
+      method: "item/started",
+      params: {
+        sessionId: "s-1",
+        sourceRange: {
+          first: { id: "e-1", sequence: 1 },
+          last: { id: "e-1", sequence: 1 },
+          stream: { id: "str-1", kind: "session" },
+        },
+        viewCursor: "cursor-2",
+        item: {
+          itemId: "i-1",
+          kind: "agentMessage",
+          revision: 1,
+          sessionId: "s-1",
+          status: "inProgress",
+          turnId: "t-1",
+        },
+      },
+    }),
+  );
+  answer(transport, 2, {
+    session: { sessionId: "s-1", status: "idle" },
+    history: { mode: "none", items: [] },
+    pendingRequests: [],
+    viewCursor: "cursor-2",
+  });
+  const session = await resumed;
+  assert.ok(
+    session.fold.items.get("i-1") !== undefined,
+    "the frame read during the resume folds into the resumed session, not a dropped one",
+  );
 });

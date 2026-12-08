@@ -18,6 +18,54 @@ pub enum BackgroundInitiator {
     Unknown(String),
 }
 
+/// Why a `toolCall` item's foreground wait ended while its call kept running.
+/// Open — runtime vocabulary; new causes are additive. A user's release stays
+/// `background`/`backgroundInitiator`, which this never replaces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ReleaseCause {
+    /// The runtime released the call on its own once its automatic-yield
+    /// time passed, with no user action and no durable background.
+    AutomaticYield,
+    /// A value from a newer host, kept verbatim so the call still reads as
+    /// released. Excluded from the generated schema; never construct it with a
+    /// known word.
+    Unknown(String),
+}
+
+impl ReleaseCause {
+    /// The exact wire spelling, including a value from a newer host.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::AutomaticYield => "automaticYield",
+            Self::Unknown(value) => value,
+        }
+    }
+}
+
+impl Serialize for ReleaseCause {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for ReleaseCause {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            "automaticYield" => Self::AutomaticYield,
+            _ => Self::Unknown(value),
+        })
+    }
+}
+
 /// Presentation state of a `toolCall` item that went to the background. Open —
 /// new states are additive. Asserts presentation only, never durable
 /// backgrounding (that claim stays `Item::background`, set only behind a

@@ -56,7 +56,12 @@ pub struct MuseClientConnection {
 
 impl MuseClient {
     /// Spawns an SDK-owned host and completes initialize over its stdio.
+    ///
+    /// With [`SpawnOptions::refuse_declared_breaking_schema`] on, a host whose
+    /// schema is a declared breaking change is closed and refused with
+    /// [`FacadeError::SchemaCompatibility`].
     pub async fn spawn(options: SpawnOptions) -> FacadeResult<MuseClientConnection> {
+        let refuse_declared_breaking_schema = options.refuse_declared_breaking_schema;
         let mut host = spawn_muse(options)?;
         let stdin = host
             .take_stdin()
@@ -64,20 +69,30 @@ impl MuseClient {
         let stdout = host
             .take_stdout()
             .ok_or_else(|| missing_host_pipe("stdout"))?;
-        Self::attach_transport(StdioTransport::new(stdin, stdout), Some(host)).await
+        Self::attach_transport(
+            StdioTransport::new(stdin, stdout),
+            Some(host),
+            refuse_declared_breaking_schema,
+        )
+        .await
     }
 
     /// Completes initialize over a caller-provided transport.
+    ///
+    /// A schema mismatch here is always a warning; to refuse a declared
+    /// breaking change on your own transport, drive
+    /// [`Handshake::refuse_declared_breaking_schema`] directly.
     pub async fn attach<T>(transport: T) -> FacadeResult<MuseClientConnection>
     where
         T: DuplexTransport + 'static,
     {
-        Self::attach_transport(transport, None).await
+        Self::attach_transport(transport, None, false).await
     }
 
     async fn attach_transport<T>(
         transport: T,
         mut host: Option<MuseChild>,
+        refuse_declared_breaking_schema: bool,
     ) -> FacadeResult<MuseClientConnection>
     where
         T: DuplexTransport + 'static,
@@ -97,6 +112,7 @@ impl MuseClient {
         tokio::spawn(notifications.run());
         tokio::spawn(driver.run());
         let initialized = match Handshake::new(connection)
+            .refuse_declared_breaking_schema(refuse_declared_breaking_schema)
             .initialize(initialize_params())
             .await
         {
@@ -367,6 +383,7 @@ fn handshake_error(error: HandshakeError<ConnectionError>) -> FacadeError {
             invalid_frame(error)
         }
         HandshakeError::Transport(error) => connection_error(error),
+        HandshakeError::SchemaCompatibility(mismatch) => FacadeError::SchemaCompatibility(mismatch),
     }
 }
 

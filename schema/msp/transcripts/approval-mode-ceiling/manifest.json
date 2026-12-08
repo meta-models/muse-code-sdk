@@ -1,0 +1,58 @@
+{
+  "kind": "mspTranscript",
+  "schemaVersion": 1,
+  "scenario": "approval-mode-ceiling",
+  "provenance": "hand-authored",
+  "regenerationJustification": {
+    "cite": "tdd SS5.12 (session/setApprovalMode params, result and approvalModeChanged fold; typed -32030 approval_mode_ceiling) and SS5.13 (the commandRejected error registry row for approval_mode_ceiling); the host's own ceiling wire proof drives the refusal (the managed approval_modes set excludes onRequest, the mode stays folded); the recipe charter is #22934 (approvals UX: mode/ceiling interactions)",
+    "rationale": "#22934's approvals charter names the mode/ceiling arm. This fixture is the committed approval-round-trip exchange up to the model/list result, then a session/setApprovalMode naming denyUnmatched accepted with effectiveMode reporting the new mode and session/approvalModeChanged carrying the change, a second session/setApprovalMode naming onRequest answered with the typed -32030 approval_mode_ceiling refusal (code, kind and data members per SS5.13 and the host's wire contract; the message wording follows the runtime's `ceiling_rejected_error`, `command <commandId> rejected: <detail>` with no method prefix), and a session/read still folding the held mode. The fixture host replays committed transcripts and applies no managed approval_modes policy, so it cannot serve this exchange; the narrowing accept, the refusal shape and the unchanged read are hand-authored from SS5.12, SS2.13.5 as history, and the managed-set rule: a mode outside the downward closure of the host's managed execution.approval_modes set is refused. No frame before the narrowing differs from approval-round-trip.",
+    "trackingIssue": "#22934"
+  },
+  "viewSchemaVersion": 1,
+  "serverConfig": {
+    "frameLimitBytes": 10485760
+  },
+  "transports": [
+    "stdio",
+    "in-process"
+  ],
+  "normalize": [
+    "id",
+    "params.commandId",
+    "result.session.sessionId"
+  ],
+  "seeds": {
+    "idSeed": 7,
+    "clockStartMs": 1754590931000
+  },
+  "source": [
+    {
+      "lines": "1-3",
+      "cite": "tdd SS1.4.1-SS1.4.2 handshake"
+    },
+    {
+      "lines": "4-6",
+      "cite": "tdd SS2.5.1 wire example"
+    },
+    {
+      "lines": "7-8",
+      "cite": "tdd SS3.10 model/list request/result (spec 211 T041 catalog discovery at session acquisition; a sessionful list flags the session's effective model isActive)"
+    },
+    {
+      "lines": "9-10",
+      "cite": "tdd SS5.12 (session/setApprovalMode params and result: accepted, applyOutcome completed, effectiveMode with mode, source approvalReconfigure and lastCommandId)"
+    },
+    {
+      "lines": "11",
+      "cite": "tdd SS5.12 (session/approvalModeChanged params: mode, source, commandId, clientName, the fold of the durable reconfigure audit fact)"
+    },
+    {
+      "lines": "12-13",
+      "cite": "tdd SS5.12 and SS2.13.5 as history (a mode outside the downward closure of the host's managed execution.approval_modes set answers typed -32030 approval_mode_ceiling) and SS5.13 (commandRejected data {kind, commandId, reason, retryable}): a setApprovalMode naming onRequest, refused with the held mode unchanged"
+    },
+    {
+      "lines": "14-15",
+      "cite": "tdd SS2.5.2 (session/read result carrying the session object, the current viewCursor, and the pendingRequests pointer array; the held approvalMode still folding)"
+    }
+  ]
+}

@@ -19,11 +19,12 @@ the generated shape.
 
 from __future__ import annotations
 
-from typing import Mapping, Sequence
+from typing import Annotated, Mapping, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..errors import MuseValidationError
+from ..schema_tier import MAX_COMPATIBILITY_EPOCH
 
 MAX_SHUTDOWN_TIMEOUT_MS = 2_147_483_647
 """The TS boundary's ceiling, kept identical so the two SDKs refuse the same
@@ -57,6 +58,38 @@ class InitializeResultFrame(BaseModel):
 
     schema_info: _SchemaInfoFrame = Field(alias="schema")
     server_info: _ServerInfoFrame = Field(alias="serverInfo")
+
+
+class _ServedEpochFrame(BaseModel):
+    """The ``schema`` member's epoch view, read only by the tiered reading."""
+
+    model_config = ConfigDict(extra="allow", frozen=True)
+
+    compatibility_epoch: Annotated[
+        int, Field(alias="compatibilityEpoch", strict=True, ge=0, le=MAX_COMPATIBILITY_EPOCH)
+    ]
+
+
+def parse_served_compatibility_epoch(schema: Mapping[str, object]) -> int | None:
+    """Validates the served ``compatibilityEpoch`` for the tiered reading.
+
+    Args:
+        schema: The validated result frame's ``schema`` member, verbatim.
+
+    Returns:
+        The declared epoch, or ``None`` when the host declares none.
+
+    Raises:
+        MuseValidationError: The member is present but is not an integer
+            from 0 to 4294967295 (``null``, a boolean, a float, a string, or
+            out of range); pydantic's ``ValidationError`` rides as the cause.
+    """
+    if "compatibilityEpoch" not in schema:
+        return None
+    try:
+        return _ServedEpochFrame.model_validate(schema).compatibility_epoch
+    except ValidationError as error:
+        raise MuseValidationError("initializeResult", error) from error
 
 
 def parse_initialize_result(raw: object) -> InitializeResultFrame:

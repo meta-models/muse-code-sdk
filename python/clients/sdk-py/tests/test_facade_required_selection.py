@@ -14,7 +14,8 @@ silent default.
 The blocking twin (``SyncMuseClient.start_session``) delegates verbatim to
 the async verb, so these async arms cover it; no sync-surface test needed.
 
-Causal, never time-based: every wait is ``wait_for_writes`` / ``pump``.
+Causal, never time-based: every wait is ``wait_for_writes`` / ``pump`` /
+``settlement``.
 """
 
 from __future__ import annotations
@@ -345,6 +346,9 @@ async def test_failed_read_back_propagates_its_wire_error_and_is_not_retried() -
     assert error.kind == "overloaded"
     await pump()
     assert len(transport.writes) == 2, "a failed read-back is not retried: no third frame"
+    # No orphan: the caller never received s-1, so the client must not keep
+    # routing its frames to a session nobody holds.
+    assert {s.session_id for s in client._sessions} == set()
 
     # The client stays usable: a plain retry by the caller works.
     retry = asyncio.ensure_future(client.start_session(StartSessionOptions()))

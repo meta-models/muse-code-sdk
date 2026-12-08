@@ -74,6 +74,9 @@ pub enum SandboxUnavailableReason {
     /// No capability-valid system bwrap on PATH and no usable embedded
     /// fallback.
     BubblewrapUnavailable,
+    /// The host has a sandbox backend, but its one-time setup has not run or is
+    /// not complete.
+    SetupRequired,
     /// A value introduced by a newer host, preserved for the same reason
     /// as [`SandboxAvailability::Unknown`].
     Unknown(String),
@@ -87,6 +90,7 @@ impl SandboxUnavailableReason {
         match self {
             Self::UserNamespacesDenied => "userNamespacesDenied",
             Self::BubblewrapUnavailable => "bubblewrapUnavailable",
+            Self::SetupRequired => "setupRequired",
             Self::Unknown(value) => value,
         }
     }
@@ -110,6 +114,7 @@ impl<'de> Deserialize<'de> for SandboxUnavailableReason {
         Ok(match value.as_str() {
             "userNamespacesDenied" => Self::UserNamespacesDenied,
             "bubblewrapUnavailable" => Self::BubblewrapUnavailable,
+            "setupRequired" => Self::SetupRequired,
             _ => Self::Unknown(value),
         })
     }

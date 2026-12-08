@@ -200,8 +200,10 @@ pub struct Item {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workflow_run_id: Option<String>,
     /// `subagent`: **transitive** observed usage — the child and its own
-    /// descendants; updated in place, absent until first observation; never
-    /// folded into `session/tokenUsage.cumulative`.
+    /// descendants; updated in place, absent until first observation.
+    /// `reminderChild`: the parent run's usage record for that observer run,
+    /// first served on `item/completed` when the record precedes the item's
+    /// terminal. Never folded into `session/tokenUsage.cumulative`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usage: Option<TokenUsage>,
     /// `subagent`: the result envelope from `ResultReady`.

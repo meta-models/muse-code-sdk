@@ -7,11 +7,12 @@ from __future__ import annotations
 
 from typing import Any, Final, Literal, TypedDict
 
-from muse_code_msp._fingerprint import derive_bundle_fingerprint
+from muse_code_msp._fingerprint import derive_bundle_fingerprint, derive_compatibility_epoch
 from muse_code_msp._host_version import derive_host_version
 
-# Derived at import; no fingerprint or host-version literal is committed.
+# Derived at import; no fingerprint, compatibility-epoch or host-version literal is committed.
 SCHEMA_FINGERPRINT: Final[str] = derive_bundle_fingerprint("experimental")
+COMPATIBILITY_EPOCH: Final[int] = derive_compatibility_epoch("experimental")
 SCHEMA_VERSION: Final[int] = 1
 EXPERIMENTAL: Final[bool] = True
 REQUIRED_HOST_VERSION: Final[str] = derive_host_version()
@@ -113,7 +114,7 @@ BODY_COMPLETION_CORRELATION_KNOWN_VALUES: Final[tuple[str, ...]] = ("resolved", 
 
 # A grantable capability name. Open: the experimental-only `rawLog` entry joins the stable domain as an additive open-enum extension when it graduates — closed would make that a retype.
 CapabilityName = str  # open enum: unknown values stay representable
-CAPABILITY_NAME_KNOWN_VALUES: Final[tuple[str, ...]] = ("userShell", "sessionMcp", "sessionListStream", "feedback", "computerUseSetup", "computerUseHostSetup", "sessionRename", "peerMessaging", "rawLog", "rawLogPhysical", "journal", "daemonVacate", "launchContext", "skillProvider",)
+CAPABILITY_NAME_KNOWN_VALUES: Final[tuple[str, ...]] = ("userShell", "sessionMcp", "sessionListStream", "feedback", "computerUseSetup", "computerUseHostSetup", "sessionRename", "peerMessaging", "rawLog", "rawLogPhysical", "journal", "daemonVacate", "launchContext", "runningHooks", "pluginReplyCalls", "computerUseLiveView", "skillProvider", "sessionMcpCallPolicy",)
 
 # The language a Code Mode cell ran in. Open: values are lowercase VS Code language identifiers, and only `javascript` (the V8 engine) is minted today.
 CodeModeLanguage = str  # open enum: unknown values stay representable
@@ -132,7 +133,7 @@ COMMAND_STATUS_KNOWN_VALUES: Final[tuple[str, ...]] = ("accepted",)
 
 # `session/compact`'s ack status: the one method that may answer `noop` in addition to the `accepted`. A noop is a success, not an error, and it is durably settled like any other outcome.
 CompactStatus = str  # open enum: unknown values stay representable
-COMPACT_STATUS_KNOWN_VALUES: Final[tuple[str, ...]] = ("accepted", "noop",)
+COMPACT_STATUS_KNOWN_VALUES: Final[tuple[str, ...]] = ("accepted", "noop", "queued",)
 
 # Compaction outcome. Open.
 CompactionOutcome = str  # open enum: unknown values stay representable
@@ -161,6 +162,10 @@ COMPUTER_USE_PERMISSION_KNOWN_VALUES: Final[tuple[str, ...]] = ("granted", "miss
 # Where the session's setup stands: `cua_setup`'s state codes, camelCase. **Open**: a result vocabulary, so an older client tolerates a new state.
 ComputerUseSetupPhase = str  # open enum: unknown values stay representable
 COMPUTER_USE_SETUP_PHASE_KNOWN_VALUES: Final[tuple[str, ...]] = ("dormant", "inProgress", "restartRequired", "readyForTarget", "stopped",)
+
+# Why an open stream closed. Open: a client ignores a word it does not know.
+ComputerUseStreamCloseReason = str  # open enum: unknown values stay representable
+COMPUTER_USE_STREAM_CLOSE_REASON_KNOWN_VALUES: Final[tuple[str, ...]] = ("unused", "stopped", "windowGone", "switchedOff", "pageCheck", "settingsChanged", "other",)
 
 # Context pressure level: hard threshold first, both inclusive `>=`. Open.
 ContextPressureLevel = str  # open enum: unknown values stay representable
@@ -236,8 +241,8 @@ ItemReadOutputEncoding = Literal["utf8", "base64"]
 ItemStatus = str  # open enum: unknown values stay representable
 ITEM_STATUS_KNOWN_VALUES: Final[tuple[str, ...]] = ("inProgress", "completed", "failed", "cancelled", "rejected", "timedOut",)
 
-# What an admission means to open. `resume` of a session the store does not hold is refused `notFound` and creates nothing; `new` of a held session is answered as that session when its descriptor is the same, and refused `conflict` when it differs.
-JournalAdmissionIntent = Literal["new", "resume"]
+# What an admission means to open. `resume` of a session the store does not hold is refused `notFound` and creates nothing; `new` of a held session is answered as that session when its descriptor is the same, and refused `conflict` when it differs. `readOnly` reads a held session without becoming its writer: it is answered as `resume` is, but the store issues no new owner and does not fence the current writer, its `conditions` are a placeholder, and every commit made under it is refused `conditions`.
+JournalAdmissionIntent = Literal["new", "resume", "readOnly"]
 
 # The kind of a child session that has its own journal. Reminder children stay local and never have one.
 JournalChildKind = Literal["subagent", "agentTreeChild", "workflowChild", "fork", "side"]
@@ -335,7 +340,7 @@ PEER_MESSAGE_OWNER_STATE_KNOWN_VALUES: Final[tuple[str, ...]] = ("owned", "gone"
 
 # How the sender generation's code identity was established. **Open**: a newer host's identity decodes to `Unknown`.
 PeerOriginCodeIdentity = str  # open enum: unknown values stay representable
-PEER_ORIGIN_CODE_IDENTITY_KNOWN_VALUES: Final[tuple[str, ...]] = ("verifiedMacosCli", "unverifiedKernelPeer",)
+PEER_ORIGIN_CODE_IDENTITY_KNOWN_VALUES: Final[tuple[str, ...]] = ("verifiedMacosCli", "unverifiedKernelPeer", "verifiedRelaySealed",)
 
 # The sender generation's platform. **Open**: a newer host's platform decodes to `Unknown`.
 PeerOriginPlatform = str  # open enum: unknown values stay representable
@@ -418,7 +423,7 @@ PluginMarketplaceChange = Literal["added", "updated", "removed"]
 
 # A plugin row's source provenance: camelCase of `PluginSourceProvenance`. Open: a future provenance is additive.
 PluginSource = str  # open enum: unknown values stay representable
-PLUGIN_SOURCE_KNOWN_VALUES: Final[tuple[str, ...]] = ("curated", "marketplaceUserAdded", "foreignImport", "nativeLocal",)
+PLUGIN_SOURCE_KNOWN_VALUES: Final[tuple[str, ...]] = ("curated", "marketplaceUserAdded", "foreignImport", "nativeLocal", "package",)
 
 # Why a points page is empty.
 PointsEmptyReason = Literal["notRewindUnit", "inputsPredateRewindSupport"]
@@ -462,6 +467,10 @@ RECOVERY_OBSERVED_MODE_KNOWN_VALUES: Final[tuple[str, ...]] = ("on", "off", "unk
 # This construction's assessment, never an operation acceptance receipt.
 RecoveryQualification = str  # open enum: unknown values stay representable
 RECOVERY_QUALIFICATION_KNOWN_VALUES: Final[tuple[str, ...]] = ("qualified", "unavailable", "notRequired", "unknown",)
+
+# Why a `toolCall` item's foreground wait ended while its call kept running. Open — runtime vocabulary; new causes are additive. A user's release stays `background`/`backgroundInitiator`, which this never replaces.
+ReleaseCause = str  # open enum: unknown values stay representable
+RELEASE_CAUSE_KNOWN_VALUES: Final[tuple[str, ...]] = ("automaticYield",)
 
 # A request id: client-chosen string or integer. `1` and `"1"` do not compare equal; each direction owns its own id space.
 RequestId = int | str
@@ -510,7 +519,7 @@ SANDBOX_AVAILABILITY_KNOWN_VALUES: Final[tuple[str, ...]] = ("available", "unava
 
 # Why sandbox enforcement is impossible on this host. Sent only when [`SandboxAvailability`] is `unavailable`; a client MUST NOT infer a reason when none is sent. Open: a future reason arrives as a new value, read by older clients as unknown.
 SandboxUnavailableReason = str  # open enum: unknown values stay representable
-SANDBOX_UNAVAILABLE_REASON_KNOWN_VALUES: Final[tuple[str, ...]] = ("userNamespacesDenied", "bubblewrapUnavailable",)
+SANDBOX_UNAVAILABLE_REASON_KNOWN_VALUES: Final[tuple[str, ...]] = ("userNamespacesDenied", "bubblewrapUnavailable", "setupRequired",)
 
 # The closed-reason vocabulary. Server-produced and published OPEN by owner ruling — the menu-B pick, which settles that this notification reason enum publishes open rather than resting on E2's result-vocabulary rule by analogy. A crash is deliberately not a reason, because a crash emits no notification at all.
 SessionClosedReason = str  # open enum: unknown values stay representable
@@ -674,9 +683,9 @@ ViewPageDirection = Literal["forward", "backward"]
 # Which control to apply to the child's current attempt. Closed on the wire: an unknown value is `-32602 invalidParams`.
 WorkflowChildAction = Literal["skip", "retry"]
 
-# Why the host withholds a workflow run's declared phase plan: the plan was written by a newer host (`upgradeRequired`) or is damaged (`corrupt`). Open; a client treats an unknown value like `corrupt`. Experimental.
-WorkflowPhasePlanUnreadable = str  # open enum: unknown values stay representable
-WORKFLOW_PHASE_PLAN_UNREADABLE_KNOWN_VALUES: Final[tuple[str, ...]] = ("upgradeRequired", "corrupt",)
+# The script call behind a `scriptFacts` entry. Open; a client ignores an entry whose kind it does not know. Experimental.
+WorkflowScriptFactKind = str  # open enum: unknown values stay representable
+WORKFLOW_SCRIPT_FACT_KIND_KNOWN_VALUES: Final[tuple[str, ...]] = ("phase", "log",)
 
 # A subagent child's workspace placement: `shared` when the spawn requested no worktree isolation, `isolated` when it did. Open; unknown values read as unknown. Experimental.
 WorkspacePlacement = str  # open enum: unknown values stay representable
@@ -1402,6 +1411,15 @@ class CommandAcceptedResult(TypedDict):
     status: CommandAckStatus
 
 
+class ComputerUseActivityParams(TypedDict):
+    """`computerUse/activity` params: one step, stream change, turn end or stop of a session the grant holder loaded."""
+
+    at: int
+    event: ComputerUseActivityEvent
+    seq: int
+    sessionId: str
+
+
 class _ComputerUseAppBase(TypedDict):
     bundleId: str
     choice: ComputerUseAppChoice
@@ -1441,12 +1459,67 @@ class ComputerUseInstalledApp(TypedDict):
     name: str
 
 
+class ComputerUseLiveViewApp(TypedDict, total=False):
+    """The app a step or a stream works in: each member only when the host knows it."""
+
+    bundleId: str
+    name: str
+
+
+class ComputerUseLiveViewWindow(TypedDict, total=False):
+    """The window a step or a stream works in: each member only when the host knows it."""
+
+    id: int
+    title: str
+
+
 class ComputerUseLockHolder(TypedDict):
     """The Computer Use lock's holder as a `computerUseTakeover` approval shows it: never its app, window, target or current action."""
 
     acquiredAt: str
     lastActivityAt: str
     sessionLabel: str
+
+
+class ComputerUsePreviewFrameParams(TypedDict):
+    """`computerUse/preview/frame` params: one picture of an open stream, scaled to fit the subscription's limits."""
+
+    app: ComputerUseLiveViewApp
+    capturedAtMs: int
+    data: str
+    height: int
+    mimeType: str
+    seq: int
+    sessionId: str
+    width: int
+    window: ComputerUseLiveViewWindow
+
+
+class ComputerUsePreviewSubscribeParams(TypedDict):
+    """`computerUse/preview/subscribe` params: record or replace this connection's subscription for the session. The host refuses a limit out of its range with `-32602 invalidParams`; the ranges below are the acked wire format, checked by the host, not by this type."""
+
+    maxFps: int
+    maxHeight: int
+    maxWidth: int
+    sessionId: str
+
+
+class ComputerUsePreviewSubscribeResult(TypedDict):
+    """`computerUse/preview/subscribe` answers `{}`."""
+
+    pass
+
+
+class ComputerUsePreviewUnsubscribeParams(TypedDict):
+    """`computerUse/preview/unsubscribe` params: end this connection's subscription for the session."""
+
+    sessionId: str
+
+
+class ComputerUsePreviewUnsubscribeResult(TypedDict):
+    """`computerUse/preview/unsubscribe` answers `{}`, also for a session with no subscription."""
+
+    pass
 
 
 class _ComputerUseSettingsBase(TypedDict):
@@ -2019,6 +2092,7 @@ class Item(_ItemBase, total=False):
     commandId: str
     commandText: str
     controlStatus: SubagentControlStatus
+    currentPhase: str
     cutOff: bool
     damagedRange: DamagedRange
     declaredPhase: str
@@ -2042,6 +2116,7 @@ class Item(_ItemBase, total=False):
     heldFor: HeldFor
     historyUnreadable: bool
     hookKey: str
+    hostApiVersion: int
     inputPhase: SubagentInputPhase
     jobId: str
     label: str
@@ -2065,14 +2140,13 @@ class Item(_ItemBase, total=False):
     pattern: str
     paused: bool
     peerMessage: PeerMessage
-    phasePlan: list[WorkflowPhasePlanEntry]
-    phasePlanUnreadable: WorkflowPhasePlanUnreadable
     providerItemId: str
     providerStatus: str
     query: str
     rawItem: str
     reason: str
     recordedAt: str
+    releaseCause: ReleaseCause
     reminderAgentId: str
     replayHint: ReplayHint
     result: SubagentResult
@@ -2083,6 +2157,7 @@ class Item(_ItemBase, total=False):
     role: str
     runStatus: HookRunStatus
     scheduledFireAtMs: int
+    scriptFacts: WorkflowScriptFacts
     scriptId: str
     selector: str
     sideSessionId: str
@@ -2379,10 +2454,11 @@ class _JournalRecordBase(TypedDict):
 
 
 class JournalRecord(_JournalRecordBase, total=False):
-    """One record inside a batch/page: the session record's v1 envelope fields, flat and camelCase (no envelope `schema_version`), with the domain payload embedded as a JSON value under its own payload type."""
+    """One record inside a batch/page: the session record's envelope fields, flat and camelCase, with the domain payload embedded as a JSON value under its own payload type. The envelope version crosses as `schemaVersion` only when it is not 1."""
 
     batch: JournalBatchStamp
     checkpoint: JournalCheckpointMarker
+    schemaVersion: int
 
 
 class _JournalSessionDescriptorBase(TypedDict):
@@ -2390,7 +2466,7 @@ class _JournalSessionDescriptorBase(TypedDict):
 
 
 class JournalSessionDescriptor(_JournalSessionDescriptorBase, total=False):
-    """A session's storage descriptor: the admission intent and, for a child, how its journal was created and which journal it links to. Storage-level only: the store creates and links the child's journal from it and never parses records. `kind`, `parentSessionId` and `createdAt` come together or not at all, and only without `resume`: a root, and any resume, sends no child field; a child's `new` sends them all. Child fields with no intent are today's child create."""
+    """A session's storage descriptor: the admission intent and, for a child, how its journal was created and which journal it links to. Storage-level only: the store creates and links the child's journal from it and never parses records. `kind`, `parentSessionId` and `createdAt` come together or not at all, and only without `resume` or `readOnly`: a root, any resume and any read-only admission send no child field; a child's `new` sends them all. Child fields with no intent are today's child create."""
 
     createdAt: int
     intent: JournalAdmissionIntent
@@ -2923,6 +2999,7 @@ class ModelVisibleContent(_ModelVisibleContentBase, total=False):
     """Rich content the model saw beyond text: metadata only — fetch bytes via `item/readOutput` when an `outputRef` exists."""
 
     height: int
+    outputRef: OutputRef
     width: int
 
 
@@ -3171,6 +3248,7 @@ class PeerSettlementOutcome(_PeerSettlementOutcomeBase, total=False):
     decisionId: str
     deliveryPolicy: PeerSettlementDeliveryPolicy
     displayContext: PeerMessageDisplayContext
+    drainedAtUs: int
     senderSessionId: str
     settledAtUs: int
     wakePolicy: PeerSettlementWakePolicy
@@ -3299,6 +3377,26 @@ class PhysicalFileEntry(TypedDict):
     relPath: str
     sessionId: str
     sizeBytes: int
+
+
+class _PluginApproveParamsBase(TypedDict):
+    capabilities: list[str]
+    commandId: str
+    id: str
+
+
+class PluginApproveParams(_PluginApproveParamsBase, total=False):
+    """`plugin/approve` params: experimental, served only while the host's plugin gate is on."""
+
+    sessionId: str
+
+
+class PluginApproveResult(TypedDict):
+    """`plugin/approve` result: the ack envelope plus the approved plugin's id."""
+
+    commandId: str
+    id: str
+    status: CommandStatus
 
 
 class _PluginCatalogEntryBase(TypedDict):
@@ -3443,6 +3541,14 @@ class PluginInstallMarketplaceTarget(TypedDict):
     name: str
 
 
+class PluginInstallPackageTarget(TypedDict):
+    """The `plugin/install` package arm: a zip archive of one plugin folder, which the host downloads with one HTTP GET and checks for `size` and `sha256` before it unpacks anything. A member outside the forms below is `-32602 invalidParams` before any request."""
+
+    sha256: str
+    size: int
+    url: str
+
+
 class PluginInstallParams(TypedDict):
     """`plugin/install` params. Per-session params plus a client-generated `commandId` (UUIDv7) with the uniform idempotency contract."""
 
@@ -3467,10 +3573,11 @@ class PluginInstallResult(_PluginInstallResultBase, total=False):
 
 
 class PluginInstallTarget(TypedDict, total=False):
-    """The one structured install target: a flat object with two optional arms, exactly one present — the `TurnInputPart` convention, since the v1 schema model names no object-variant union. Both arms or neither is `-32602 invalidParams`."""
+    """The one structured install target: a flat object with optional arms, exactly one present — the `TurnInputPart` convention, since the v1 schema model names no object-variant union. Two or more arms, or none, is `-32602 invalidParams`."""
 
     localPath: PluginInstallLocalPathTarget
     marketplace: PluginInstallMarketplaceTarget
+    package: PluginInstallPackageTarget
 
 
 class PluginListParams(TypedDict):
@@ -3595,6 +3702,47 @@ class PluginRemovedParams(_PluginRemovedParamsBase, total=False):
     """`plugin/removed` params: a remove landed; clients re-issue `plugin/list` (plus `hook/list` and `skill/list`). Experimental."""
 
     sessionId: str
+
+
+class PluginReplyCallEndedParams(TypedDict):
+    """`plugin/replyCallEnded` params: the end of a call that `plugin/replyCallStarted` carried."""
+
+    callId: str
+    result: dict[str, Any] | None
+    sessionId: str
+
+
+class PluginReplyCallStartedParams(TypedDict):
+    """`plugin/replyCallStarted` params: the call of a tool that a `reply` view of the same plugin names, sent when the agent's client sends it to the plugin's server, after any approval."""
+
+    arguments: dict[str, Any]
+    callId: str
+    plugin: str
+    sessionId: str
+    tool: str
+
+
+class _PluginSetEnabledParamsBase(TypedDict):
+    commandId: str
+    enabled: bool
+    id: str
+
+
+class PluginSetEnabledParams(_PluginSetEnabledParamsBase, total=False):
+    """`plugin/setEnabled` params: experimental, served only while the host's plugin gate is on."""
+
+    sessionId: str
+
+
+class PluginSetEnabledResult(TypedDict):
+    """`plugin/setEnabled` result: the ack envelope plus the plugin's row."""
+
+    commandId: str
+    enabled: bool
+    id: str
+    source: PluginSource
+    status: CommandStatus
+    version: str
 
 
 class ProjectionBasis(TypedDict):
@@ -3801,6 +3949,20 @@ class RestartReceipt(_RestartReceiptBase, total=False):
     targetStream: StreamRef
 
 
+class _ResumedPrunedSubagentBase(TypedDict):
+    sessionId: str
+
+
+class ResumedPrunedSubagent(_ResumedPrunedSubagentBase, total=False):
+    """One `session/resume` roster entry: the `session/read` entry plus the ended Workflow run. The owner's format ack (card 0a755a9b) covers `session/resume` only, so `session/read` entries never carry it."""
+
+    endedWorkflowRunId: str
+    label: str
+    parentSubagentId: str
+    status: str
+    subagentId: str
+
+
 class _RewindAttachParamsBase(TypedDict):
     attemptId: str
     commandId: str
@@ -3810,7 +3972,10 @@ class _RewindAttachParamsBase(TypedDict):
 class RewindAttachParams(_RewindAttachParamsBase, total=False):
     """the governing rules attach params (`session/rewindAttach`): prepare the published child and conditionally commit this client's attachment. The result is the existing `SessionResumeResult`."""
 
+    config: SessionConfig
     excludeItems: bool
+    modelId: str
+    permissionProfile: str
 
 
 class RewindAttempt(TypedDict):
@@ -3958,6 +4123,13 @@ class RunningElsewhere(TypedDict, total=False):
     """The `runningElsewhere` member of a `Session`: another live process on this machine runs the session."""
 
     origin: RunningElsewhereOrigin
+
+
+class RunningHook(TypedDict):
+    """One hook run in flight, an entry of `session/runningHooksChanged`."""
+
+    event: HookEventName
+    label: str
 
 
 class _RuntimeWorktreeBase(TypedDict):
@@ -4153,6 +4325,8 @@ class _SessionCompactParamsBase(TypedDict):
 class SessionCompactParams(_SessionCompactParamsBase, total=False):
     """`session/compact` params: manually compact the session's conversation context — the `/compact` gesture. Compaction runs asynchronously; the ack is admission only."""
 
+    ifBusy: IfBusy
+    instructions: str
     turnId: str
 
 
@@ -4188,7 +4362,7 @@ class _SessionContextUsageParamsBase(TypedDict):
 
 
 class SessionContextUsageParams(_SessionContextUsageParamsBase, total=False):
-    """`session/contextUsage` params: context-window pressure — the counted-once occupancy at the latest provider-reported durable fact, joined with the host's pressure basis. Replace wholesale; emitted only when the `(windowTokens, usedTokens, pressure)` triple changes value (identical adoptions emit nothing)."""
+    """`session/contextUsage` params: context-window pressure — the counted-once occupancy at the latest provider-reported durable fact, joined with the session's pressure basis. Replace wholesale; emitted only when the `(windowTokens, usedTokens, pressure)` triple changes value (identical adoptions emit nothing)."""
 
     windowTokens: int
 
@@ -4447,6 +4621,14 @@ class SessionLogFlushDegradedParams(_SessionLogFlushDegradedParamsBase, total=Fa
     error: str
     failed: int
     unflushed: int
+
+
+class SessionMcpCallPolicy(TypedDict, total=False):
+    """One layer of the call policy: the members a server spells for itself, and the members of one `tools.<name>` entry. Experimental."""
+
+    automaticYield: bool
+    automaticYieldAfterSec: float
+    toolTimeoutSec: float
 
 
 class SessionModelChangedParams(TypedDict):
@@ -4717,7 +4899,7 @@ class SessionResumeResult(_SessionResumeResultBase, total=False):
     lastTurn: LastTurn
     missingPredecessor: MissingPredecessor
     modelIdRefusal: ModelIdRefusal
-    prunedSubagents: list[PrunedSubagent]
+    prunedSubagents: list[ResumedPrunedSubagent]
     restartReceipts: list[RestartReceipt]
     tightenedAxes: list[str]
     unavailableInputAssets: list[UnavailableInputAsset]
@@ -4729,6 +4911,14 @@ class SessionRulesChangedParams(TypedDict):
 
     sessionId: str
     sources: list[RulesChangedSource]
+
+
+class SessionRunningHooksChangedParams(TypedDict):
+    """`session/runningHooksChanged` params: the hook runs in flight on one turn's run of a session, whole on every frame. Outside the view stream, like `session/logFlushDegraded`: no `viewCursor`, no `sourceRange`, no item, and nothing is written for it."""
+
+    hooks: list[RunningHook]
+    sessionId: str
+    turnId: str
 
 
 class SessionSetApprovalModeParams(TypedDict):
@@ -4957,6 +5147,7 @@ class SessionTokenUsageParams(_SessionTokenUsageParamsBase, total=False):
 
     durationMs: int
     finishReason: str
+    refusal: TokenUsageRefusal
 
 
 class SessionUserShellParams(TypedDict):
@@ -5084,6 +5275,7 @@ class _SkillCatalogEntryBase(TypedDict):
 class SkillCatalogEntry(_SkillCatalogEntryBase, total=False):
     """One typed-invocable shortcut spelling. A plugin skill may contribute two rows: its bare-name winner and its qualified `<pluginId>:<skillId>` form."""
 
+    aliases: list[str]
     argumentHint: str
     pluginId: str
     title: str
@@ -5697,6 +5889,16 @@ class TokenUsage(_TokenUsageBase, total=False):
     cacheWriteTokens: int
 
 
+class _TokenUsageRefusalBase(TypedDict):
+    replyHadOutput: bool
+
+
+class TokenUsageRefusal(_TokenUsageRefusalBase, total=False):
+    """`session/tokenUsage.refusal`: what the provider's safety filter said when it stopped this completion, so a client can word the refusal the way the user saw it."""
+
+    category: str
+
+
 class ToolDisplayLabel(TypedDict):
     """`toolCall.displayLabel`: the call's words in three forms, each one line of plain text, always present together. The item's `status` picks the form."""
 
@@ -5787,6 +5989,7 @@ class TurnInputPart(_TurnInputPartBase, total=False):
     mediaType: str
     selector: str
     source: SkillInvocationSource
+    sourcePath: str
     text: str
     uploadId: str
     width: int
@@ -6321,6 +6524,7 @@ class WorkflowChild(_WorkflowChildBase, total=False):
     failureKind: str
     failureReason: str
     label: str
+    modelId: str
     phase: str
     resultRef: str
     terminal: TurnTerminal
@@ -6353,17 +6557,6 @@ class WorkflowPauseParams(TypedDict):
     workflowRunId: str
 
 
-class _WorkflowPhasePlanEntryBase(TypedDict):
-    key: str
-    title: str
-
-
-class WorkflowPhasePlanEntry(_WorkflowPhasePlanEntryBase, total=False):
-    """One entry of a workflow run's declared phase plan, in declared order. Experimental."""
-
-    phaseId: str
-
-
 class WorkflowResumeParams(TypedDict):
     """`workflow/resume` params: resume a paused workflow run, host-driven."""
 
@@ -6378,6 +6571,28 @@ class WorkflowResumeResult(TypedDict):
     commandId: str
     status: CommandStatus
     turnId: str
+
+
+class _WorkflowScriptFactEntryBase(TypedDict):
+    childrenSeen: int
+    kind: WorkflowScriptFactKind
+    text: str
+
+
+class WorkflowScriptFactEntry(_WorkflowScriptFactEntryBase, total=False):
+    """One `phase(title)` or `log(message)` call of a V1 workflow script. Experimental."""
+
+    anchorChildId: str
+
+
+class _WorkflowScriptFactsBase(TypedDict):
+    entries: list[WorkflowScriptFactEntry]
+
+
+class WorkflowScriptFacts(_WorkflowScriptFactsBase, total=False):
+    """A V1 workflow run's script phases and logs, newest 512 in record order, re-sent whole on every emission. Experimental."""
+
+    omitted: int
 
 
 class WorkflowTokenBudget(TypedDict):
@@ -6409,6 +6624,53 @@ class WorktreeListResult(TypedDict):
 
     worktrees: list[WorktreeListEntry]
 
+
+class __ComputerUseActivityEventStepStartedBase(TypedDict):
+    app: ComputerUseLiveViewApp
+    kind: Literal["stepStarted"]
+    tool: str
+
+
+class _ComputerUseActivityEventStepStarted(__ComputerUseActivityEventStepStartedBase, total=False):
+    window: ComputerUseLiveViewWindow
+
+
+class __ComputerUseActivityEventStepEndedBase(TypedDict):
+    kind: Literal["stepEnded"]
+    tool: str
+
+
+class _ComputerUseActivityEventStepEnded(__ComputerUseActivityEventStepEndedBase, total=False):
+    code: str
+
+
+class _ComputerUseActivityEventStreamOpened(TypedDict):
+    app: ComputerUseLiveViewApp
+    kind: Literal["streamOpened"]
+    window: ComputerUseLiveViewWindow
+
+
+class _ComputerUseActivityEventStreamClosed(TypedDict):
+    app: ComputerUseLiveViewApp
+    kind: Literal["streamClosed"]
+    reason: ComputerUseStreamCloseReason
+    window: ComputerUseLiveViewWindow
+
+
+class _ComputerUseActivityEventTurnEnded(TypedDict):
+    kind: Literal["turnEnded"]
+
+
+class _ComputerUseActivityEventStopped(TypedDict):
+    kind: Literal["stopped"]
+
+
+class _ComputerUseActivityEventOther(TypedDict):
+    kind: str
+
+
+# What happened in a session's Computer Use, tagged by `kind`; a client ignores a `kind` it does not know.
+ComputerUseActivityEvent = _ComputerUseActivityEventStepStarted | _ComputerUseActivityEventStepEnded | _ComputerUseActivityEventStreamOpened | _ComputerUseActivityEventStreamClosed | _ComputerUseActivityEventTurnEnded | _ComputerUseActivityEventStopped | _ComputerUseActivityEventOther
 
 class _PluginDataRecordsProjects(TypedDict):
     projects: list[PluginDataProject]
@@ -6473,9 +6735,13 @@ class __SessionMcpServerConfigStdioBase(TypedDict):
 
 class _SessionMcpServerConfigStdio(__SessionMcpServerConfigStdioBase, total=False):
     args: list[str]
+    automaticYield: bool
+    automaticYieldAfterSec: float
     env: dict[str, str]
     framing: SessionMcpStdioFraming
     mode: SessionMcpServerMode
+    toolTimeoutSec: float
+    tools: dict[str, SessionMcpCallPolicy]
 
 
 class __SessionMcpServerConfigStreamableHttpBase(TypedDict):
@@ -6484,8 +6750,12 @@ class __SessionMcpServerConfigStreamableHttpBase(TypedDict):
 
 
 class _SessionMcpServerConfigStreamableHttp(__SessionMcpServerConfigStreamableHttpBase, total=False):
+    automaticYield: bool
+    automaticYieldAfterSec: float
     headers: dict[str, str]
     mode: SessionMcpServerMode
+    toolTimeoutSec: float
+    tools: dict[str, SessionMcpCallPolicy]
 
 
 # One native MCP server supplied at session construction. **Closed union**: a validator MUST reject an undeclared `transport` arm — the server fails `session/start` decode on an unknown transport, and a future transport arrives as an explicit schema addition.
@@ -6566,6 +6836,8 @@ METHODS: Final[dict[str, MethodSpec]] = {
     "admission/listPending": {"description": "Lists the session's open peer-admission requests with full request payloads.", "params": "AdmissionListPendingParams", "result": "AdmissionListPendingResult"},
     "approval/decide": {"description": "Decides a pending approval, guarded by the current requirement id against the multi-stage race.", "params": "ApprovalDecideParams", "result": "ApprovalDecideResult"},
     "approval/listPending": {"description": "Reads the full pending approval and user-input payloads for a session; a lease-free fold read.", "params": "ApprovalListPendingParams", "result": "ApprovalListPendingResult"},
+    "computerUse/preview/subscribe": {"description": "Records or replaces this connection's live view of one session's Computer Use: while it lasts, each new picture of a window an open stream captures is sent as computerUse/preview/frame, scaled to the limits. Opens, keeps and closes no stream. Needs computerUseLiveView; computerUseUnavailable for a session that runs no Computer Use.", "params": "ComputerUsePreviewSubscribeParams", "result": "ComputerUsePreviewSubscribeResult"},
+    "computerUse/preview/unsubscribe": {"description": "Ends this connection's live view of one session; answers {} also when there was none. Needs computerUseLiveView.", "params": "ComputerUsePreviewUnsubscribeParams", "result": "ComputerUsePreviewUnsubscribeResult"},
     "computerUseSettings/read": {"description": "Reads the computer-use Settings: each capability's Always allow switch and the user's blocked apps from the approval policy store, plus the built-in blocks as locked rows when asked; computerUseUnavailable while the CUA gate is off.", "params": "ComputerUseSettingsReadParams", "result": "ComputerUseSettings"},
     "computerUseSettings/update": {"description": "Applies one Settings patch (capability dropdowns, blocked apps to add or remove) all-or-nothing and answers the user's Settings after it; a built-in block is refused in either list; computerUseUnavailable while the CUA gate is off.", "params": "ComputerUseSettingsUpdateParams", "result": "ComputerUseSettings"},
     "computerUseSetup/check": {"description": "Reads the host's three macOS grants with no prompt: starts the computer-use helper only long enough to check them, reports each as granted or missing, and ends it; never requests a grant or opens System Settings. Needs computerUseHostSetup; commandRejected runtime_busy while a setup attempt holds the host.", "params": None, "result": "ComputerUseSetupState"},
@@ -6609,12 +6881,14 @@ METHODS: Final[dict[str, MethodSpec]] = {
     "peer/list": {"description": "Lists the viewing session's live local peers from the registry snapshot, minus the viewer, ordered by session id — one row per live entry with its authority-joined name, label, status, age, and eligibility.", "params": "PeerListParams", "result": "PeerListResult"},
     "peer/settlements": {"description": "Reads one page of the receiving session's peer-admission settlements after a cursor, ascending, in the shape the receiver timeline folds.", "params": "PeerSettlementsParams", "result": "PeerSettlementsResult"},
     "permissionProfile/list": {"description": "Reads the selectable permission profiles for a session; a lease-free read.", "params": "PermissionProfileListParams", "result": "PermissionProfileListResult"},
+    "plugin/approve": {"description": "Approve one installed plugin, as `muse plugins approve` does on the host, when the capability list equals the installed package's set (`commandId`-idempotent; without `sessionId` the call acts on the person's user-scope plugins; answers the approved id).", "params": "PluginApproveParams", "result": "PluginApproveResult"},
     "plugin/install": {"description": "Install one plugin from a marketplace pair or a host local path with scope (per-session, `commandId`-idempotent, hold-open; answers the installed receipt).", "params": "PluginInstallParams", "result": "PluginInstallResult"},
     "plugin/list": {"description": "Reads the installed plugin records — one row per installed plugin; a query, not a command.", "params": "PluginListParams", "result": "PluginListResult"},
     "plugin/marketplaceAdd": {"description": "Add a marketplace from `owner/repo`, git URL, `file://` URL, or local path (per-session, `commandId`-idempotent; answers the stored record).", "params": "PluginMarketplaceAddParams", "result": "PluginMarketplaceRecordResult"},
     "plugin/marketplaceRemove": {"description": "Remove a marketplace (per-session, `commandId`-idempotent; answers the removed name).", "params": "PluginMarketplaceRemoveParams", "result": "PluginMarketplaceRemoveResult"},
     "plugin/marketplaceUpdate": {"description": "Refresh a marketplace in place (per-session, `commandId`-idempotent; answers the stored record).", "params": "PluginMarketplaceUpdateParams", "result": "PluginMarketplaceRecordResult"},
-    "plugin/remove": {"description": "Remove one installed plugin, as `muse plugins remove` does on the session's host (per-session, `commandId`-idempotent; answers the removed id).", "params": "PluginRemoveParams", "result": "PluginRemoveResult"},
+    "plugin/remove": {"description": "Remove one installed plugin, as `muse plugins remove` does on the host (`commandId`-idempotent; without `sessionId` the call acts on the person's user-scope plugins; answers the removed id).", "params": "PluginRemoveParams", "result": "PluginRemoveResult"},
+    "plugin/setEnabled": {"description": "Switch one installed plugin on or off, as `muse plugins enable` and `muse plugins disable` do on the host (`commandId`-idempotent; without `sessionId` the call acts on the person's user-scope plugins; answers the plugin's row).", "params": "PluginSetEnabledParams", "result": "PluginSetEnabledResult"},
     "pluginData/read": {"description": "Read a page of project, turn or tool-call records from the host's local projection.", "params": "PluginDataReadParams", "result": "PluginDataReadResult"},
     "pluginData/subscribe": {"description": "Subscribe to the changed project, turn or tool-call records of the host's local projection. pluginData/changed carries them to this connection only.", "params": "PluginDataSubscribeParams", "result": "PluginDataSubscribeResult"},
     "pluginData/unsubscribe": {"description": "End one pluginData subscription of this connection; an unknown or ended subscription also answers {}.", "params": "PluginDataUnsubscribeParams", "result": "PluginDataUnsubscribeResult"},
@@ -6705,6 +6979,8 @@ NOTIFICATIONS: Final[dict[str, NotificationSpec]] = {
     "approval/reviewing": {"description": "The native reviewer holds an approval: the fold of a Requested whose phase is automated_reviewing; typed activity, not a request.", "params": "ApprovalRequestParams"},
     "approval/updated": {"description": "A non-terminal approval record changed the pending view.", "params": "ApprovalUpdatedParams"},
     "backgroundTerminal/inboxItemDrained": {"description": "One background-terminal inbox drain with its recorded stamp; the admission rides the `backgroundTerminalCompletion` item.", "params": "BackgroundTerminalInboxItemDrainedParams"},
+    "computerUse/activity": {"description": "A Computer Use step started or ended, an open stream opened or closed, a model turn ended, or Computer Use stopped, in a session the connection loaded: only to a connection holding computerUseLiveView; outside the view stream, no viewCursor, nothing written.", "params": "ComputerUseActivityParams"},
+    "computerUse/preview/frame": {"description": "A new picture of a window an open stream captures, scaled to the subscription's limits and sent as JPEG, while the connection subscribes to the session's live view: only to a connection holding computerUseLiveView; outside the view stream, nothing written.", "params": "ComputerUsePreviewFrameParams"},
     "computerUseSetup/changed": {"description": "A computerUseSetup/read or /start observed a session's setup state differ from the last one sent for it, including inProgress when a start begins and the state it settles in. Without sessionId it carries the host's own setup state, delivered only with computerUseHostSetup.", "params": "ComputerUseSetupChanged"},
     "cua/lockChanged": {"description": "A session lost or acquired the per-Mac Computer Use lock: lost (takenOver, reaped, released or lapsed) to the old owner's session, acquired to the new owner's, each with the lock epoch. Only computerUseSetup holders that follow the session receive it.", "params": "CuaLockChanged"},
     "initialized": {"description": "Client-to-server notification closing the handshake; no params.", "params": None},
@@ -6728,6 +7004,8 @@ NOTIFICATIONS: Final[dict[str, NotificationSpec]] = {
     "plugin/changed": {"description": "An install landed; carries the installed-row summary and clients re-issue `plugin/list`.", "params": "PluginChangedParams"},
     "plugin/marketplaceChanged": {"description": "A marketplace was added, updated, or removed; carries the change summary.", "params": "PluginMarketplaceChangedParams"},
     "plugin/removed": {"description": "A remove landed; carries the removed id and clients re-issue `plugin/list`.", "params": "PluginRemovedParams"},
+    "plugin/replyCallEnded": {"description": "The end of a call that `plugin/replyCallStarted` carried, with the raw `CallToolResult` or null: to the same connections; outside the view stream, no viewCursor, nothing written.", "params": "PluginReplyCallEndedParams"},
+    "plugin/replyCallStarted": {"description": "A call of a tool that a TUI plugin's `reply` view names, as the agent's client sends it to the plugin's server: to the connections attached to the view of the call's session or of its root session that hold the pluginReplyCalls capability; outside the view stream, no viewCursor, nothing written.", "params": "PluginReplyCallStartedParams"},
     "pluginData/changed": {"description": "The changed records of one pluginData subscription, or a reset with no records when the reader must read again; to the subscribing connection only.", "params": "PluginDataChangedParams"},
     "recap/completed": {"description": "A recap request settled exactly once — `completed` (with `text` plus optional `title`), `failed` (`providerFailed`), `cancelled`, or `timedOut` — delivered to the requesting connection outside the view stream.", "params": "RecapCompletedParams"},
     "session/activationChanged": {"description": "A resume recomposed the session's skill and plugin selection and it differs from the one the session recorded (a plugin uninstalled, a policy or settings change). The resume proceeded; the params name what the session has now.", "params": "SessionActivationChangedParams"},
@@ -6747,6 +7025,7 @@ NOTIFICATIONS: Final[dict[str, NotificationSpec]] = {
     "session/permissionProfileChanged": {"description": "The active permission profile changed: the fold of the durable reconfigure audit fact.", "params": "SessionPermissionProfileChangedParams"},
     "session/reasoningEffortChanged": {"description": "A durable session-default reasoning-effort change took effect.", "params": "SessionReasoningEffortChangedParams"},
     "session/rulesChanged": {"description": "A rules refresh replaced the `rules_file` block's listed sources; clients replace their rules-status snapshot.", "params": "SessionRulesChangedParams"},
+    "session/runningHooksChanged": {"description": "The hook runs in flight on one turn's run of a session, whole on every frame: pushed on each change of that list to the connections attached to the session's view that hold the runningHooks capability; outside the view stream, no viewCursor, nothing written.", "params": "SessionRunningHooksChangedParams"},
     "session/started": {"description": "A session became newly loaded on this host via session/start or session/fork; broadcast to every initialized connection.", "params": "SessionStartedParams"},
     "session/statusChanged": {"description": "A loaded session's (status, attention) flipped; command-plane broadcast, cursor-stamped, not subscription-gated.", "params": "SessionStatusChangedParams"},
     "session/todoListChanged": {"description": "The todo list was replaced wholesale; empty items is a cleared list.", "params": "SessionTodoListChangedParams"},
@@ -6826,4 +7105,4 @@ ERRORS: Final[tuple[ErrorSpec, ...]] = (
     {"code": -32082, "kind": "usageRefreshFailed", "retryable": False, "overrideKinds": ()},
 )
 
-GRANTABLE_CAPABILITIES: Final[tuple[str, ...]] = ("userShell", "sessionMcp", "sessionListStream", "feedback", "computerUseSetup", "computerUseHostSetup", "sessionRename", "rawLog", "peerMessaging", "rawLogPhysical", "daemonVacate", "launchContext",)
+GRANTABLE_CAPABILITIES: Final[tuple[str, ...]] = ("userShell", "sessionMcp", "sessionListStream", "feedback", "computerUseSetup", "computerUseHostSetup", "sessionRename", "rawLog", "peerMessaging", "rawLogPhysical", "daemonVacate", "launchContext", "runningHooks", "pluginReplyCalls", "computerUseLiveView", "sessionMcpCallPolicy",)

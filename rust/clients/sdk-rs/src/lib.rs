@@ -2,8 +2,10 @@
 //!
 //! The SDK can spawn a `muse serve` host, or attach to a caller-owned
 //! [`DuplexTransport`]. Both constructors complete the initialization
-//! handshake before returning a [`client::MuseClientConnection`], including
-//! any warning-only schema fingerprint mismatch.
+//! handshake before returning a [`client::MuseClientConnection`], and a
+//! schema fingerprint mismatch is a warning, except that `spawn` with
+//! [`spawn::SpawnOptions::refuse_declared_breaking_schema`] on refuses a host
+//! whose schema is a declared breaking change.
 //!
 //! A [`session::Session`] submits turns
 //! ([`session::Session::send_user_turn`]), answers approvals through a
@@ -59,6 +61,7 @@
 //! #         upload_id: None,
 //! #         client_ref: None,
 //! #         source: None,
+//! #         source_path: None,
 //! #     }
 //! # }
 //! ```

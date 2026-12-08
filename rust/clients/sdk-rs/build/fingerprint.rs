@@ -384,3 +384,66 @@ fn sorted_value(value: &Value) -> Value {
         other => other.clone(),
     }
 }
+
+/// A bundle root `compatibilityEpoch` the build refuses to pin (fail closed,
+/// never a substituted value).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EpochError {
+    /// The document bytes are not valid JSON.
+    UnparseableDocument {
+        /// Parser detail.
+        detail: String,
+    },
+    /// The bundle root declares no `compatibilityEpoch`.
+    Absent,
+    /// The root `compatibilityEpoch` is not a non-negative integer that fits a
+    /// `u32`, the host's `COMPATIBILITY_EPOCH` type.
+    NotANonNegativeInteger {
+        /// The member's JSON text.
+        value: String,
+    },
+}
+
+impl std::fmt::Display for EpochError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnparseableDocument { detail } => write!(
+                f,
+                "bundle document is not valid JSON, refusing to derive the compatibility epoch: {detail}"
+            ),
+            Self::Absent => f.write_str(
+                "the bundle root `compatibilityEpoch` is absent; regenerate the stable bundle",
+            ),
+            Self::NotANonNegativeInteger { value } => write!(
+                f,
+                "the bundle root `compatibilityEpoch` is {value}, not a non-negative integer \
+                 that fits a u32; regenerate the stable bundle"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for EpochError {}
+
+/// The stable bundle's root `compatibilityEpoch`, the pin the SDK keeps next
+/// to its fingerprint.
+///
+/// # Errors
+///
+/// Fails closed on unparseable bytes, an absent member, or a member that is
+/// not a non-negative integer fitting a `u32` ([`EpochError`]).
+pub fn compatibility_epoch_of_bundle_bytes(bytes: &[u8]) -> Result<u32, EpochError> {
+    let document: Value =
+        serde_json::from_slice(bytes).map_err(|error| EpochError::UnparseableDocument {
+            detail: error.to_string(),
+        })?;
+    let value = document
+        .get("compatibilityEpoch")
+        .ok_or(EpochError::Absent)?;
+    value
+        .as_u64()
+        .and_then(|epoch| u32::try_from(epoch).ok())
+        .ok_or_else(|| EpochError::NotANonNegativeInteger {
+            value: value.to_string(),
+        })
+}

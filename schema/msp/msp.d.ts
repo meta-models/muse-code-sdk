@@ -1276,6 +1276,8 @@ export interface Item {
   reason?: string;
   /** RFC3339 timestamp of the item's driving durable record. Absent on ephemeral-opened items until first durable re-emission (tdd SS4.4.1). */
   recordedAt?: string;
+  /** `toolCall`: why the call's foreground wait ended while the call kept running (#70013). `automaticYield` when the runtime released a held MCP call on its own, folded from the durable pending foreground result with no `TaskBackgrounded` behind it. Set on the release `item/updated` and every later emission of the item, its `item/completed` and history snapshots included. Absent on every other call; a user's release keeps `background`/`backgroundInitiator` only. Old clients ignore it. */
+  releaseCause?: ReleaseCause;
   /** `reminderChild`: the reminder agent's id. */
   reminderAgentId?: string;
   /** Monitor `toolCall`: the D26 hint verdict plus anchor (`ReplayHint`); absent means no hint. */
@@ -1354,7 +1356,7 @@ export interface Item {
   truncated?: boolean;
   /** The owning turn (== the submitting `commandId` for fresh turns, tdd SS3.1.4). `null` for the kinds outside a turn: `userShell` always (tdd SS4.5.6), `hookRun` for session-boundary runs, `monitorFeed` always (ADR 50058-monitor-feed-wire D1), `sideChat` always (SS4.5.13), `damagedRange` always (ADR 60914 D2), `earlierHistory` always (ADR 71910 D3), `systemNotice` when produced outside a turn (tdd SS4.5.23). */
   turnId?: string | null;
-  /** `subagent`: **transitive** observed usage — the child and its own descendants; updated in place, absent until first observation; never folded into `session/tokenUsage.cumulative` (tdd SS4.6.5). */
+  /** `subagent`: **transitive** observed usage — the child and its own descendants; updated in place, absent until first observation. `reminderChild`: the parent run's usage record for that observer run, first served on `item/completed` when the record precedes the item's terminal (ADR 98348 D1, tdd SS4.5.9). Never folded into `session/tokenUsage.cumulative` (tdd SS4.6.5). */
   usage?: TokenUsage;
   /** `toolCall`/`userShell`: bounded transcript-visible result text (budget per tdd SS4.5.4); streams via `item/delta` field `"output"`. */
   visibleOutput?: string;
@@ -1686,6 +1688,8 @@ export interface ModelVisibleContent {
   height?: number;
   /** The content media type. */
   mediaType: string;
+  /** Image entries only: the `tool_image` ref whose bytes `item/readOutput` serves. */
+  outputRef?: OutputRef;
   /** The recorded content path. */
   path: string;
   /** The tool that produced the content. */
@@ -1971,7 +1975,7 @@ export interface PluginInstallResult {
 /** The `plugin/install` local-path scope (tdd SS3.29.1). Closed: an unknown scope is `-32602 invalidParams`. */
 export type PluginInstallScope = "default" | "user" | "project";
 
-/** The one structured install target (tdd SS3.29.1): a flat object with two optional arms, exactly one present — the `TurnInputPart` convention, since the v1 schema model names no object-variant union. Both arms or neither is `-32602 invalidParams`. */
+/** The one structured install target (tdd SS3.29.1): a flat object with optional arms, exactly one present — the `TurnInputPart` convention, since the v1 schema model names no object-variant union. Two or more arms, or none, is `-32602 invalidParams`. */
 export interface PluginInstallTarget {
   /** The local-path arm: install from a host folder. */
   localPath?: PluginInstallLocalPathTarget;
@@ -2083,7 +2087,7 @@ export interface PluginMarketplaceUpdateParams {
 }
 
 /** A plugin row's source provenance (tdd SS3.26.2, ADR 33398 D7 item 3): camelCase of `PluginSourceProvenance`. Open (server-produced result vocabulary, the #22785 enum-openness rule): a future provenance is additive. */
-export type PluginSource = "curated" | "marketplaceUserAdded" | "foreignImport" | "nativeLocal" | (string & {});
+export type PluginSource = "curated" | "marketplaceUserAdded" | "foreignImport" | "nativeLocal" | "package" | (string & {});
 
 /** Why a workspace status probe produced no fresh reading (#35065 item 2).  **Open**: a new reason is additive evolution, and a client MUST render an unknown value as an unknown-but-present reason rather than rejecting the row. */
 export type ProbeDegradedReason = "skippedUntrusted" | "skippedSandboxUnavailable" | "probeFailed" | (string & {});
@@ -2220,6 +2224,9 @@ export type RecoveryObservedMode = "on" | "off" | "unknown" | (string & {});
 /** This construction's assessment, never an operation acceptance receipt. */
 export type RecoveryQualification = "qualified" | "unavailable" | "notRequired" | "unknown" | (string & {});
 
+/** Why a `toolCall` item's foreground wait ended while its call kept running (#70013, the kernel's `ReleaseCause`). Open — runtime vocabulary; new causes are additive. A user's release stays `background`/`backgroundInitiator`, which this never replaces. */
+export type ReleaseCause = "automaticYield" | (string & {});
+
 /** The D26 first-tree-transition hint verdict plus anchor (tdd SS4.5.21, ADR 56496 D3): `rowKinds` is the open lowercase row-kind vocabulary the client formats through its shared kind-noun constructor; `afterItemId` is the item id after whose rows the hint renders. Both members always ride when the object does. */
 export interface ReplayHint {
   afterItemId: string;
@@ -2245,6 +2252,22 @@ export type RequestId = number | string;
 
 /** The SS5.3.3 presentation receipt — the client's response to a server-initiated request (`approval/request`, `userInput/request`).  The response acknowledges presentation only ("a surface showed or will show this"): it changes no state, the server uses it for diagnostics alone, and the decision/answer travels as a command (`approval/decide`, `userInput/answer`). An error response or a dropped connection means this connection could not present the request; the approval or prompt stays pending and the request is re-issued on the next subscribe (SS5.6). There is no dismiss-without-deciding on the wire. */
 export interface RequestReceipt {
+}
+
+/** One `session/resume` roster entry: the `session/read` entry plus the ended Workflow run (#108718). The owner's format ack (card 0a755a9b) covers `session/resume` only, so `session/read` entries never carry it. */
+export interface ResumedPrunedSubagent {
+  /** The Workflow run the child belonged to, set only when that run ended before the checkpoint and the checkpoint's ended-children summary names the child: the child can no longer be followed up, by the user or its parent. Absent on every other row, ordinary children included. */
+  endedWorkflowRunId?: string;
+  /** The served display label (the spawn's role, agent path as fallback); absent when the spawn records carry neither. */
+  label?: string;
+  /** For a nested run, the subagent id of the child that spawned it, whose thread the row seats in; absent for the session's own children, on an entry stored before it, for a grandchild whose spawn the session's own log does not hold, and for a grandchild whose parent survives only as an entry stored before it. */
+  parentSubagentId?: string;
+  /** The child session id — the trace key for `session/read` on the child, exactly as for a live child row. */
+  sessionId: string;
+  /** `running`, `completed`, or `failed`; absent reads as `running`. */
+  status?: string;
+  /** The child's own subagent id, the row's key as for a live child; absent on an entry stored before it, which a newer boundary checkpoint carries unchanged. */
+  subagentId?: string;
 }
 
 /** A `turn/retracted` settlement outcome (tdd SS4.5.1, ADR 50074 D1). Open enum (D-033): decode is tolerant — a value outside the list reads as `Accepted` (the event's historical meaning — pre-feature hosts emit it only for accepted retracts), never fails. The bundle keeps enumerating the known values for codegen and docs. */
@@ -2288,7 +2311,7 @@ export type RuntimeWorktreeOwnership = "runtimeOwned" | (string & {});
 export type SandboxAvailability = "available" | "unavailable" | (string & {});
 
 /** Why sandbox enforcement is impossible on this host. Sent only when [`SandboxAvailability`] is `unavailable`; a client MUST NOT infer a reason when none is sent. Open: a future reason arrives as a new value, read by older clients as unknown. */
-export type SandboxUnavailableReason = "userNamespacesDenied" | "bubblewrapUnavailable" | (string & {});
+export type SandboxUnavailableReason = "userNamespacesDenied" | "bubblewrapUnavailable" | "setupRequired" | (string & {});
 
 /** The `schema` pair in [`InitializeResult`] (SS1.4.1, SS1.5.3). `version` is the wire **envelope** schema version — distinct from the session-view `schemaVersion`, the raw-log `schema_version`, and the 0.x/1.0 stability posture, which is not on the wire at all (INV-006a). */
 export interface SchemaInfo {
@@ -2463,7 +2486,7 @@ export interface SessionConfig {
   mcpServers?: Record<string, SessionMcpServerConfig>;
 }
 
-/** `session/contextUsage` params (tdd SS4.6.6, #14405): context-window pressure — the counted-once occupancy at the latest provider-reported durable fact, joined with the host's pressure basis. Replace wholesale; emitted only when the `(windowTokens, usedTokens, pressure)` triple changes value (identical adoptions emit nothing). */
+/** `session/contextUsage` params (tdd SS4.6.6, #14405): context-window pressure — the counted-once occupancy at the latest provider-reported durable fact, joined with the session's pressure basis. Replace wholesale; emitted only when the `(windowTokens, usedTokens, pressure)` triple changes value (identical adoptions emit nothing). */
 export interface SessionContextUsageParams {
   /** Server-computed pressure level over the basis thresholds. */
   pressure: ContextPressureLevel;
@@ -2475,7 +2498,7 @@ export interface SessionContextUsageParams {
   usedTokens: number;
   /** Opaque, strictly monotonic view cursor (tdd SS4.1). */
   viewCursor: string;
-  /** The effective context-window size from the host's pressure basis; absent when the basis has no limit — the limit part is omitted, never invented (tdd SS4.6.6). */
+  /** The effective context-window size from the session's pressure basis; absent when the basis has no limit — the limit part is omitted, never invented (tdd SS4.6.6). */
   windowTokens?: number;
 }
 
@@ -2819,7 +2842,7 @@ export interface SessionResumeResult {
   /** The late-joiner pointer set; empty when nothing is pending. */
   pendingRequests: PendingRequestPointer[];
   /** One short record per child session the checkpoint boundary pruned (tdd SS2.5.2, ADR 71910 D8). **Additive-optional**, like `queuedInputs` on the read: absent-when-empty, never stripped. */
-  prunedSubagents?: PrunedSubagent[];
+  prunedSubagents?: ResumedPrunedSubagent[];
   /** The loaded session. */
   session: Session;
   /** The session view head; the connection is subscribed after it. A still-loaded session a prior `view/unsubscribe` detached is RE-ATTACHED by this resume (spec 208 FR-002a, #28920): live delivery resumes from this head. Explicit-cursor re-attach with `(after, head]` engine replay stays `view/subscribe` (SS4.7.1). */
@@ -3001,6 +3024,8 @@ export interface SessionTokenUsageParams {
   modelId: string | null;
   /** Prompt tokens counted exactly once under the provider's cache convention (#8803). Server-derived; deterministic — the provider is in the log. */
   promptTokens: number;
+  /** The provider safety filter's refusal details (tdd SS4.6.5): present exactly when `finishReason` is `content_filter` on a completion recorded by a host build that records this member (since #117500). An older completion serves none: absent means unknown, never "no output". Additive-optional: absent on every other completion. */
+  refusal?: TokenUsageRefusal;
   /** The owning session. */
   sessionId: string;
   /** The durable records this event folded from. */
@@ -3064,6 +3089,8 @@ export type SkillActivationState = "on" | "userInvocableOnly" | "off";
 
 /** One typed-invocable shortcut spelling (tdd SS3.22.1). A plugin skill may contribute two rows: its bare-name winner and its qualified `<pluginId>:<skillId>` form. */
 export interface SkillCatalogEntry {
+  /** Other names for this row's skill, without the leading slash, in declared order: the aliases the skill declares that no built-in command, skill or plugin command already uses (ADR 92341 D1). Only the row that owns the skill's bare name carries them; a client reads a typed alias as this row and sends its `selector`. Omitted when none. */
+  aliases?: string[];
   /** Present when the skill declares an argument hint. */
   argumentHint?: string;
   /** The skill's palette summary. */
@@ -3598,6 +3625,14 @@ export interface TokenUsage {
   outputTokens: number;
   /** Output tokens spent on reasoning, when the provider reports it. */
   reasoningTokens: number;
+}
+
+/** `session/tokenUsage.refusal`: what the provider's safety filter said when it stopped this completion, so a client can word the refusal the way the user saw it. */
+export interface TokenUsageRefusal {
+  /** The filter's policy category, verbatim (open vocabulary, for example `bio`); absent when the provider named none. */
+  category?: string;
+  /** Whether this same reply had already produced output before the filter stopped it: non-empty assistant text (answer or commentary) or a tool call, so the refusal cut that output short. */
+  replyHadOutput: boolean;
 }
 
 /** `toolCall.displayLabel`: the call's words in three forms, each one line of plain text, always present together. The item's `status` picks the form. */
@@ -4322,6 +4357,8 @@ export interface WorkflowChild {
   failureReason?: string;
   /** The child's display label, when recorded. */
   label?: string;
+  /** The model this attempt ran with, copied verbatim from the attempt's `Started` lifecycle fact and kept by its later facts; absent before `Started` or when none was recorded (#115256). */
+  modelId?: string;
   /** The child's phase, when recorded. */
   phase?: string;
   /** The child's recorded result reference, verbatim, when present — an opaque string, matching the durable owner. */

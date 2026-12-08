@@ -1,12 +1,14 @@
 /**
  * Recipe: approve or deny the agent's permission request.
  *
- * Runs against `muse-conformance serve-fixture` playing four committed golden
+ * Runs against `muse-conformance serve-fixture` playing five committed golden
  * transcripts — `schema/msp/transcripts/approval-round-trip` (allow),
  * `approval-deny-round-trip` (deny), `approval-choice-invalid` (a choice the
- * host never offered, refused, then a listed choice) and
+ * host never offered, refused, then a listed choice),
  * `approval-requirement-stale` (a requirement token the host never issued,
- * refused, then the token the refusal carried) — so this recipe is
+ * refused, then the token the refusal carried) and `approval-mode-ceiling`
+ * (a mode narrowing accepted, then a widening refused by the ceiling, then
+ * the held mode read back) — so this recipe is
  * deterministic and needs no credentials and no model. It plays the deny arm
  * because that path is the one an integrator gets wrong and the quickstart
  * never shows it, and the two refusal arms because a wrong answer is the
@@ -66,6 +68,9 @@ const TURN_START_COMMAND_ID = "018f6a1e-9b3c-7c21-a54a-2f30bd3c9f10";
 const APPROVAL_DECIDE_COMMAND_ID = "018f6a2a-3333-7abc-8def-00000000d001";
 /** The commandId the refusal transcripts record for the decide the host refuses. */
 const REFUSED_DECIDE_COMMAND_ID = "018f6a2a-3333-7abc-8def-00000000d002";
+/** The commandIds the mode/ceiling transcript records for its two session/setApprovalMode commands: one narrowing the mode, one refused by the managed ceiling. */
+const MODE_NARROW_COMMAND_ID = "018f6a2e-4444-7abc-8def-00000000d0a1";
+const MODE_CEILING_COMMAND_ID = "018f6a2e-4444-7abc-8def-00000000d0a2";
 
 /** A deliberately wrong first decide and the typed refusal it must earn. */
 interface Refusal {
@@ -529,11 +534,160 @@ function armSegments(arm: Arm): ReadonlyArray<Segment<Context>> {
   ];
 }
 
+/**
+ * The mode/ceiling arm. Unlike the decide arms above, it answers no approval:
+ * it narrows the session's approval mode, watches the ceiling refuse a
+ * widening, and reads the mode back to prove the refusal wrote nothing.
+ * The fixture transcript carries no approval/request, so this arm spawns
+ * without the reply handler and never waits on one.
+ */
+function modeSegments(): ReadonlyArray<Segment<Context>> {
+  const scenario = "approval-mode-ceiling";
+  return [
+    {
+      id: "approval-mode-ceiling-spawn",
+      title: `Spawn the canned host playing the ${scenario} transcript`,
+      async run(context) {
+        // Same reclaim-and-reset discipline as the decide arms' spawn: a
+        // previous arm's drain can throw, and the next arm must never talk
+        // to its stale host or ids.
+        await context.host?.abandon(CLOSE_BUDGET_MS);
+        context.host = undefined;
+        context.sessionId = undefined;
+        context.turnId = undefined;
+        context.approvalId = undefined;
+        context.requirementId = undefined;
+        context.answered = undefined;
+        context.host = await Host.spawn(
+          {
+            command: context.conformanceBin,
+            args: ["serve-fixture", "--transcript", `${context.transcriptRoot}/${scenario}`],
+            env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin" },
+            clientInfo: { name: "conformance", version: "0.0.0" },
+          },
+          HANDSHAKE_BUDGET_MS,
+        );
+      },
+    },
+    {
+      id: "approval-mode-ceiling-started",
+      title: "Start a session and confirm the startup approval mode",
+      async run(context) {
+        const host = requireHost(context);
+        const started = await host.msp.connection.command(
+          "session/start",
+          { workspaceRoot: WORKSPACE_ROOT },
+          { maxAttempts: 1, commandId: SESSION_START_COMMAND_ID },
+        );
+        const session = objectAt(started, "session", "session/start result");
+        context.sessionId = stringAt(session, "sessionId", "session/start session");
+        const approvalMode = objectAt(session, "approvalMode", "session/start session");
+        equals(approvalMode["mode"], "promptUnmatched", "the startup approval mode");
+        equals(approvalMode["source"], "startup", "the startup approval mode source");
+        // The recorded client discovers the model catalog right at session
+        // acquisition, as in the decide arms.
+        await host.msp.connection.request("model/list", { sessionId: context.sessionId });
+      },
+    },
+    {
+      id: "approval-mode-ceiling-narrow",
+      title: "Narrow the approval mode and watch the change land",
+      async run(context) {
+        const host = requireHost(context);
+        const sessionId = requireString(context.sessionId, "the session id");
+        const accepted = await host.msp.connection.command(
+          "session/setApprovalMode",
+          { sessionId, mode: "denyUnmatched" },
+          { maxAttempts: 1, commandId: MODE_NARROW_COMMAND_ID },
+        );
+        equals(accepted["status"], "accepted", "setApprovalMode ack status");
+        equals(accepted["applyOutcome"], "completed", "whether the change applied");
+        const effectiveMode = objectAt(accepted, "effectiveMode", "setApprovalMode result");
+        equals(effectiveMode["mode"], "denyUnmatched", "the effective approval mode");
+        equals(effectiveMode["source"], "approvalReconfigure", "the effective mode source");
+        equals(
+          effectiveMode["lastCommandId"],
+          MODE_NARROW_COMMAND_ID,
+          "the command that set the effective mode",
+        );
+        // Every accepted change writes a reconfigure audit fact and the
+        // notification carries its fold. The ack alone does not prove the
+        // fold arrived.
+        const changed = await host.waitFor(
+          "the session/approvalModeChanged notification",
+          COMMAND_BUDGET_MS,
+          (notification) =>
+            notification.method === "session/approvalModeChanged" &&
+            notification.params["commandId"] === MODE_NARROW_COMMAND_ID,
+        );
+        equals(changed.params["mode"], "denyUnmatched", "the folded approval mode");
+        equals(changed.params["source"], "approvalReconfigure", "the folded mode source");
+        equals(changed.params["clientName"], "conformance", "the client the fold names");
+      },
+    },
+    {
+      id: "approval-mode-ceiling-refused",
+      title: "Ask for a mode the managed set does not admit and read the typed refusal",
+      async run(context) {
+        const host = requireHost(context);
+        const sessionId = requireString(context.sessionId, "the session id");
+        const refused = await refusedBy("the refused setApprovalMode", () =>
+          host.msp.connection.command(
+            "session/setApprovalMode",
+            { sessionId, mode: "onRequest" },
+            { maxAttempts: 1, commandId: MODE_CEILING_COMMAND_ID },
+          ),
+        );
+        // Branch on code, kind and reason, never on message text.
+        equals(refused.code, -32030, "the refusal's code");
+        equals(refused.kind, "commandRejected", "the refusal's kind");
+        equals(refused.data["reason"], "approval_mode_ceiling", "the refusal's reason");
+        equals(refused.data["commandId"], MODE_CEILING_COMMAND_ID, "the command the refusal names");
+        equals(refused.data["retryable"], false, "whether the refusal is retryable");
+      },
+    },
+    {
+      id: "approval-mode-ceiling-read",
+      title: "Read the mode back: the refusal must have written nothing",
+      async run(context) {
+        const host = requireHost(context);
+        const sessionId = requireString(context.sessionId, "the session id");
+        const read = await host.msp.connection.request("session/read", { sessionId });
+        const session = objectAt(read, "session", "session/read result");
+        equals(
+          stringAt(session, "sessionId", "session/read session"),
+          sessionId,
+          "the session the read names",
+        );
+        const approvalMode = objectAt(session, "approvalMode", "session/read session");
+        equals(approvalMode["mode"], "denyUnmatched", "the approval mode after the refusal");
+        equals(approvalMode["source"], "approvalReconfigure", "the held mode source");
+        equals(
+          approvalMode["lastCommandId"],
+          MODE_NARROW_COMMAND_ID,
+          "the command that last set the held mode",
+        );
+      },
+    },
+    {
+      id: "approval-mode-ceiling-drain",
+      title: "Close stdin and let the fixture host exit cleanly",
+      async run(context) {
+        const host = requireHost(context);
+        const exit = await host.close(CLOSE_BUDGET_MS);
+        equals(exit.code, 0, "the fixture host's exit code after stdin EOF");
+        context.host = undefined;
+      },
+    },
+  ];
+}
+
 const SEGMENTS: ReadonlyArray<Segment<Context>> = [
   ...armSegments(ALLOW),
   ...armSegments(DENY),
   ...armSegments(INVALID_CHOICE),
   ...armSegments(STALE_REQUIREMENT),
+  ...modeSegments(),
 ];
 
 export const approveOrDeny: Recipe = {

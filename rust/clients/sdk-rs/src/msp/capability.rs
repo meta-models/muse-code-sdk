@@ -65,12 +65,39 @@ pub enum CapabilityName {
     /// that requests it is told the invocation id and context the launcher
     /// started this process with. Experimental-tier only; gates no method.
     LaunchContext,
+    /// The hook runs in flight on a session: a connection that holds it and is
+    /// attached to the session's view is sent `session/runningHooksChanged`.
+    /// Experimental-tier only; granted only by the hosts its contract names,
+    /// never by one composed for an embedded TUI; gates no method.
+    RunningHooks,
+    /// The calls of a TUI plugin's `reply` view tools: a connection that holds
+    /// it and is attached to the view of the call's session or of its root
+    /// session is sent `plugin/replyCallStarted` and `plugin/replyCallEnded`.
+    /// Experimental-tier only; granted only by a host of a Meta-internal build
+    /// with the `tui_plugins` gate on, never by one composed for an embedded
+    /// TUI; gates no method.
+    PluginReplyCalls,
+    /// The Computer Use live view: the
+    /// gate for `computerUse/preview/subscribe` and `/unsubscribe`, and the
+    /// one grant that receives `computerUse/activity` and
+    /// `computerUse/preview/frame`. Experimental-tier only; granted only to
+    /// the stdio connection of a `muse serve` process (the client that
+    /// spawned it) on a host that offers computer use, never on a socket, to
+    /// a bridged peer or to the terminal app's own connection.
+    ComputerUseLiveView,
     /// The Skill Provider: named only as `-32010`'s `data.capability` when a
     /// connection without the effective `initialize` member `skillProvider`
     /// sends `skillProvider/updated`. Never granted through
     /// `requestedCapabilities`: the client declares it in
     /// `capabilities.skillProvider` instead, so it is in no grantable list.
     SkillProvider,
+    /// The session MCP call policy: a host that grants it applies the
+    /// `config.mcpServers.<name>` members `toolTimeoutSec`, `automaticYield`,
+    /// `automaticYieldAfterSec` and `tools`, and a client sends them only when
+    /// it holds the grant. Experimental-tier only: granted to an
+    /// `experimentalApi` connection by a host that composes session MCP
+    /// servers.
+    SessionMcpCallPolicy,
     /// A value from a newer host, kept verbatim so an older client decodes the
     /// rest of the message. Never construct it with a known word.
     Unknown(String),

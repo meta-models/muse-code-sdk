@@ -340,8 +340,8 @@ def _this_copy_is_installed(anchor: Path) -> bool:
     return True
 
 
-def derive_bundle_fingerprint(variant: str) -> str:
-    """Fingerprint the `<variant>` schema available to this module.
+def _resolve_schema_bytes(variant: str, purpose: str) -> bytes:
+    """The `<variant>` schema bytes available to this module.
 
     Resolution, in order: an installed copy reads the schema copy its
     wheel bundles beside it; otherwise the live checkout above this
@@ -349,8 +349,9 @@ def derive_bundle_fingerprint(variant: str) -> str:
     wherever a source layout imports, so a stale staged copy can never
     shadow the sources; an install with no live tree reads its frozen
     build-against bytes. With neither, raises ImportError naming both
-    places instead of guessing — and unparseable bytes refuse through
-    the fixture vocabulary, like any other input.
+    places instead of guessing. Every value derived at import reads
+    these same bytes, so the fingerprint and the compatibility epoch
+    always describe one document.
     """
     if variant not in ("stable", "experimental"):
         raise ValueError(f"unknown bundle variant {variant!r}")
@@ -358,20 +359,69 @@ def derive_bundle_fingerprint(variant: str) -> str:
     if _this_copy_is_installed(anchor):
         bundled = _bundled_schema_bytes(variant, anchor)
         if bundled is not None:
-            return bundle_fingerprint(variant, bundled)
+            return bundled
     live = _live_schema_bytes(variant, anchor)
     if live is not None:
-        return bundle_fingerprint(variant, live)
+        return live
     bundled = _bundled_schema_bytes(variant, anchor)
     if bundled is not None:
-        return bundle_fingerprint(variant, bundled)
+        return bundled
     raise ImportError(
-        f"cannot fingerprint the {variant} schema: no live checkout found "
+        f"cannot {purpose} the {variant} schema: no live checkout found "
         f"above {anchor} (looked for schema/msp/{variant}/msp.schema.json) "
         f"and no bundled copy beside it "
         f"({_BUNDLED_SCHEMA_DIRNAME}/{variant}/msp.schema.json). Install the "
         "published wheel, which bundles the schema it was built against, or "
         "import from a source checkout."
+    )
+
+
+def derive_bundle_fingerprint(variant: str) -> str:
+    """Fingerprint the `<variant>` schema available to this module.
+
+    The bytes resolve as `_resolve_schema_bytes` describes; unparseable
+    bytes refuse through the fixture vocabulary, like any other input.
+    """
+    return bundle_fingerprint(variant, _resolve_schema_bytes(variant, "fingerprint"))
+
+
+# The host declares its epoch as an unsigned 32-bit integer.
+MAX_COMPATIBILITY_EPOCH = 4_294_967_295
+
+
+def bundle_compatibility_epoch(schema_json: bytes | str) -> int:
+    """The bundle's root `compatibilityEpoch`, the value its schema declares.
+
+    Raises ValueError when the bytes are not JSON, or when the member is
+    absent or is not an integer from 0 to MAX_COMPATIBILITY_EPOCH (a
+    boolean is not an integer here). Nothing is substituted.
+    """
+    try:
+        raw = schema_json.decode("utf-8") if isinstance(schema_json, bytes) else schema_json
+        document = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"bundle document is not valid JSON: {error}") from error
+    if not isinstance(document, dict) or "compatibilityEpoch" not in document:
+        raise ValueError(
+            "the bundle root `compatibilityEpoch` is absent; the schema bundle "
+            "must declare its compatibility epoch"
+        )
+    value = document["compatibilityEpoch"]
+    if type(value) is not int or not 0 <= value <= MAX_COMPATIBILITY_EPOCH:
+        raise ValueError(
+            f"the bundle root `compatibilityEpoch` is {json.dumps(value)}, not an "
+            f"integer from 0 to {MAX_COMPATIBILITY_EPOCH}"
+        )
+    return value
+
+
+def derive_compatibility_epoch(variant: str) -> int:
+    """The compatibility epoch of the `<variant>` schema available to this module.
+
+    Reads the same bytes `derive_bundle_fingerprint` hashes.
+    """
+    return bundle_compatibility_epoch(
+        _resolve_schema_bytes(variant, "read the compatibility epoch of")
     )
 
 

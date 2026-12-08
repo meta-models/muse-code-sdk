@@ -124,6 +124,10 @@ pub use self::method::lifecycle::session_list::{
 
 pub use self::method::lifecycle::session_mcp::SessionConfig;
 
+pub use self::method::lifecycle::session_mcp_call_policy::{
+    SessionMcpCallPolicy, SessionMcpSeconds,
+};
+
 pub use self::method::lifecycle::session_mcp_server::{
     SessionMcpServerConfig, SessionMcpServerMode, SessionMcpStdioFraming,
 };
@@ -133,7 +137,7 @@ pub use self::method::lifecycle::session_read::{
 };
 
 pub use self::method::lifecycle::session_resume::{
-    ContinuePausedSource, SessionResumeParams, SessionResumeResult,
+    ContinuePausedSource, ResumedPrunedSubagent, SessionResumeParams, SessionResumeResult,
 };
 
 pub use self::method::lifecycle::session_resume::attachments::RestartReceipt;
@@ -179,12 +183,16 @@ pub use self::method::model_completed::{
 };
 
 pub use self::method::plugin::{
-    PluginCatalogEntry, PluginChangedParams, PluginInstallLocalPathTarget,
-    PluginInstallMarketplaceTarget, PluginInstallParams, PluginInstallResult, PluginInstallScope,
-    PluginInstallTarget, PluginListParams, PluginListResult, PluginMarketplaceAddParams,
-    PluginMarketplaceChange, PluginMarketplaceChangedParams, PluginMarketplaceRecordResult,
-    PluginMarketplaceRemoveParams, PluginMarketplaceRemoveResult, PluginMarketplaceSkippedEntry,
-    PluginMarketplaceSourceShape, PluginMarketplaceUpdateParams, PluginOrigin, PluginSource,
+    PluginCatalogEntry, PluginChangedParams, PluginListParams, PluginListResult,
+    PluginMarketplaceAddParams, PluginMarketplaceChange, PluginMarketplaceChangedParams,
+    PluginMarketplaceRecordResult, PluginMarketplaceRemoveParams, PluginMarketplaceRemoveResult,
+    PluginMarketplaceSkippedEntry, PluginMarketplaceSourceShape, PluginMarketplaceUpdateParams,
+    PluginOrigin, PluginSource,
+};
+
+pub use self::method::plugin::install::{
+    PluginInstallLocalPathTarget, PluginInstallMarketplaceTarget, PluginInstallPackageTarget,
+    PluginInstallParams, PluginInstallResult, PluginInstallScope, PluginInstallTarget,
 };
 
 pub use self::method::recap::{
@@ -331,7 +339,9 @@ pub use self::view::item::object::web_search::WebSearchMembers;
 
 pub use self::view::item::object::workflow::WorkflowMembers;
 
-pub use self::view::item_background::{BackgroundInitiator, BackgroundState, BackgroundStatus};
+pub use self::view::item_background::{
+    BackgroundInitiator, BackgroundState, BackgroundStatus, ReleaseCause,
+};
 
 pub use self::view::item_background_terminal_completion::BackgroundTerminalCompletion;
 
@@ -355,8 +365,8 @@ pub use self::view::item_status::{
 };
 
 pub use self::view::item_subagent_workflow::{
-    SubagentControlStatus, SubagentResult, WorkflowChild, WorkflowPhasePlanEntry,
-    WorkflowPhasePlanUnreadable, WorkflowTokenBudget, WorkspacePlacement,
+    SubagentControlStatus, SubagentResult, WorkflowChild, WorkflowScriptFactEntry,
+    WorkflowScriptFactKind, WorkflowScriptFacts, WorkflowTokenBudget, WorkspacePlacement,
 };
 
 pub use self::view::message_phase::MessagePhase;
@@ -382,7 +392,7 @@ pub use self::view::state::session_name::{SessionNameChangedParams, SessionNameO
 
 pub use self::view::state::usage::{
     ContextPressureLevel, ContextUsage, CumulativeCost, CumulativeTokenUsage,
-    SessionContextUsageParams, SessionTokenUsageParams, TokenUsage,
+    SessionContextUsageParams, SessionTokenUsageParams, TokenUsage, TokenUsageRefusal,
 };
 
 pub use self::view::subagent_input_phase::SubagentInputPhase;

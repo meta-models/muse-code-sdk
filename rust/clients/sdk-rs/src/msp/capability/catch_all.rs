@@ -20,7 +20,11 @@ impl CapabilityName {
             Self::Journal => "journal",
             Self::DaemonVacate => "daemonVacate",
             Self::LaunchContext => "launchContext",
+            Self::RunningHooks => "runningHooks",
+            Self::PluginReplyCalls => "pluginReplyCalls",
+            Self::ComputerUseLiveView => "computerUseLiveView",
             Self::SkillProvider => "skillProvider",
+            Self::SessionMcpCallPolicy => "sessionMcpCallPolicy",
             Self::Unknown(word) => word,
         }
     }
@@ -49,7 +53,11 @@ impl<'de> Deserialize<'de> for CapabilityName {
             "journal" => Self::Journal,
             "daemonVacate" => Self::DaemonVacate,
             "launchContext" => Self::LaunchContext,
+            "runningHooks" => Self::RunningHooks,
+            "pluginReplyCalls" => Self::PluginReplyCalls,
+            "computerUseLiveView" => Self::ComputerUseLiveView,
             "skillProvider" => Self::SkillProvider,
+            "sessionMcpCallPolicy" => Self::SessionMcpCallPolicy,
             _ => Self::Unknown(word),
         })
     }

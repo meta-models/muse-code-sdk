@@ -224,6 +224,13 @@ pub struct SpawnOptions {
     /// configured with a different drain timeout. Zero skips the drain window
     /// but not the fixed [`SIGTERM_GRACE`] before `SIGKILL`.
     pub shutdown_timeout: Duration,
+    /// Refuse a host whose schema is a declared breaking change from this
+    /// SDK's (a different fingerprint at a different compatibility epoch):
+    /// `MuseClient::spawn` closes the host and returns
+    /// `MuseError::SchemaCompatibility` instead of connecting. Off by default,
+    /// so such a host connects with a fingerprint warning; an additive
+    /// mismatch is never refused.
+    pub refuse_declared_breaking_schema: bool,
 }
 
 impl Default for SpawnOptions {
@@ -234,6 +241,7 @@ impl Default for SpawnOptions {
             cwd: None,
             env: None,
             shutdown_timeout: DEFAULT_SHUTDOWN_TIMEOUT,
+            refuse_declared_breaking_schema: false,
         }
     }
 }

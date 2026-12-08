@@ -26,6 +26,7 @@ pub(crate) mod session_config_mt_providers;
 pub(crate) mod session_leave;
 pub(crate) mod session_list;
 pub(crate) mod session_mcp;
+pub(crate) mod session_mcp_call_policy;
 pub(crate) mod session_mcp_server;
 pub(crate) mod session_read;
 pub(crate) mod session_resume;

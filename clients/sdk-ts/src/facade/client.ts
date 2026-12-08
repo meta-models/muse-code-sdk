@@ -794,8 +794,9 @@ export class MuseClient {
    * BEFORE any turn is sent. The refused session is dropped from the client
    * (no orphan keeps folding for an id the caller can never reach — the SDK
    * has no set/close-by-id verb); the error's `sessionId` is the caller's
-   * handle to resume via `sessionId` or start again. A failed read-back
-   * propagates: the client still never proceeds on the default. The read-back
+   * handle to resume via `sessionId` or start again. A failed read-back drops
+   * the session the same way and propagates: the client still never proceeds
+   * on the default. The read-back
    * rides `request()`: `SessionReadParams` define no `commandId`, so it mints
    * none and is not retried as a command.
    */
@@ -810,9 +811,14 @@ export class MuseClient {
       this.#untrack(session);
       throw new PermissionProfileNotApplied(requested, started, session.sessionId);
     }
-    const read = await this.#connection.request("session/read", {
-      sessionId: session.sessionId,
-    });
+    const read = await this.#connection
+      .request("session/read", { sessionId: session.sessionId })
+      .catch((error: unknown) => {
+        // The caller never receives this session, so a failed read-back drops
+        // it too (no orphan) before the error propagates.
+        this.#untrack(session);
+        throw error;
+      });
     const served = committedProfileId(read["session"]);
     if (served === requested) return session;
     this.#untrack(session);

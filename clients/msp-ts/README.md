@@ -6,10 +6,11 @@ interface.
 
 The package is one declaration file that re-exports
 `schema/msp/msp.d.ts` **in place**. That artifact is rendered from the
-protocol schema model and byte-pinned by a reproduction test (the committed
-file must equal the generator's output byte for byte), so consuming it
-directly needs no Rust toolchain and cannot drift from the binary that
-produced it.
+protocol schema model; a required reproduction test pins the CLI export to
+the build-time embed. The committed file can fall behind the embed until it
+is regenerated, so to check a host against these types, compare the schema
+fingerprint the SDK expects with the host's `schema.fingerprint` from
+`initialize`. Consuming it directly needs no Rust toolchain.
 
 Besides one type per schema definition, it carries three method → type
 maps, keyed by wire method: `MspMethodMap` (`{ params, result }` per client

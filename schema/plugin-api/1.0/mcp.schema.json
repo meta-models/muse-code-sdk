@@ -1,0 +1,95 @@
+{
+  "$id": "https://meta-models.github.io/muse-code-sdk/schema/plugin-api/1.0/mcp.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Muse Code plugin API 1.0. A released schema never changes.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "const": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+      "description": "The Agent Plugins 1.0.0 MCP configuration schema."
+    },
+    "mcpServers": {
+      "$ref": "#/$defs/McpServers"
+    }
+  },
+  "required": [
+    "$schema",
+    "mcpServers"
+  ],
+  "additionalProperties": false,
+  "description": "A Muse Code plugin's MCP configuration: `mcp.json` at the root of the plugin folder, in the Agent Plugins 1.0.0 format. It names the plugin's one server. Muse Code refuses a key named `__proto__`, `constructor` or `prototype` in any object of the file.",
+  "title": "Muse Code plugin MCP configuration",
+  "$defs": {
+    "McpServers": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/McpServer"
+      },
+      "description": "The plugin's one MCP server, by its name.",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "__proto__",
+            "constructor",
+            "prototype"
+          ]
+        }
+      }
+    },
+    "McpServer": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "stdio",
+          "description": "The one transport Muse Code uses: a server on this computer, over stdio."
+        },
+        "command": {
+          "type": "string",
+          "description": "The program that runs the server.",
+          "maxLength": 4096,
+          "pattern": "\\S"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ServerString"
+          },
+          "description": "The program's arguments.",
+          "maxItems": 256
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ServerString"
+          },
+          "description": "Environment variables for the server, by name. `PLUGIN_ROOT` and `PLUGIN_DATA` are reserved, and no name is `__proto__`, `constructor` or `prototype`.",
+          "maxProperties": 64,
+          "propertyNames": {
+            "pattern": "^(?!PLUGIN_ROOT$|PLUGIN_DATA$|__proto__$|constructor$|prototype$)[A-Za-z_][A-Za-z0-9_]*$"
+          }
+        },
+        "cwd": {
+          "type": "string",
+          "description": "The server's working directory, inside the plugin folder: a path that starts with `./` or `${PLUGIN_ROOT}`. The plugin folder when it is absent.",
+          "maxLength": 4096,
+          "pattern": "^(?:\\./|\\$\\{PLUGIN_ROOT\\}(?:/|$))"
+        }
+      },
+      "required": [
+        "type",
+        "command"
+      ],
+      "additionalProperties": false,
+      "description": "A local MCP server that Muse Code starts and talks to over stdio. In `command`, `args`, `cwd` and the `env` values, `${PLUGIN_ROOT}` stands for the plugin folder. In `args` and the `env` values, `${PLUGIN_DATA}` stands for the plugin's own data folder, which the `storage` capability gives: Muse Code fills it in at each start. `command` and `cwd` never name it."
+    },
+    "ServerString": {
+      "type": "string",
+      "description": "A string in a server's configuration.",
+      "maxLength": 4096
+    }
+  }
+}

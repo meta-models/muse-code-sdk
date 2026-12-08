@@ -203,6 +203,11 @@ def test_the_tree_modules_agree_with_the_script_on_the_committed_bundles() -> No
         assert module.SCHEMA_FINGERPRINT == script.bundle_fingerprint(
             variant, schema_bytes
         ), f"the {variant} module disagrees with the script's derivation"
+        # The compatibility epoch is the same bytes' root member, derived the
+        # same way; a stale or substituted value reds here.
+        assert module.COMPATIBILITY_EPOCH == json.loads(schema_bytes)["compatibilityEpoch"], (
+            f"the {variant} module's compatibility epoch is not its bundle's root member"
+        )
 
 
 def test_bundled_bytes_serve_an_installed_layout(

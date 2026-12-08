@@ -127,35 +127,58 @@ pub struct WorkflowChild {
     /// to at most 2,048 UTF-8 bytes ending in U+2026 when longer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure_reason: Option<String>,
+    /// The model this attempt ran with, copied verbatim from the attempt's
+    /// `Started` lifecycle fact and kept by its later facts; absent before
+    /// `Started` or when none was recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
 }
 
-/// One entry of a workflow run's declared phase plan, in declared order.
+/// A V1 workflow run's script phases and logs, newest 512 in record order,
+/// re-sent whole on every emission. Experimental.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct WorkflowScriptFacts {
+    /// The run's script facts in record order; never empty when served.
+    pub entries: Vec<WorkflowScriptFactEntry>,
+    /// The number of older entries the 512-entry window dropped; absent at 0,
+    /// so a served 0 fails to decode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub omitted: Option<std::num::NonZeroU32>,
+}
+
+/// One `phase(title)` or `log(message)` call of a V1 workflow script.
 /// Experimental.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
-pub struct WorkflowPhasePlanEntry {
-    /// The phase's declared key, unique within the plan.
-    pub key: String,
-    /// The phase's declared display title.
-    pub title: String,
-    /// The id of the phase the run registered for this entry, joined by a
-    /// child's `phase`; absent until the run registers it.
+pub struct WorkflowScriptFactEntry {
+    /// Which script call made the entry; a client ignores an unknown kind.
+    pub kind: WorkflowScriptFactKind,
+    /// The `phase()` title (at most 128 scalar values) or `log()` message
+    /// (at most 512).
+    pub text: String,
+    /// The number of distinct `childId`s the run's `children` listed when
+    /// the host folded the fact; places the fact when `anchorChildId` does not.
+    pub children_seen: u32,
+    /// The first live `childId` at or after position `childrenSeen` among the
+    /// run's distinct child ids in first-seen order (a child that a restart
+    /// superseded is skipped), so the fact keeps its child after the settle
+    /// re-sorts `children`; absent while no child sits there.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub phase_id: Option<String>,
+    pub anchor_child_id: Option<String>,
 }
 
-/// Why the host withholds a workflow run's declared phase plan: the plan
-/// was written by a newer host (`upgradeRequired`) or is damaged
-/// (`corrupt`). Open; a client treats an unknown value like `corrupt`.
-/// Experimental.
+/// The script call behind a `scriptFacts` entry. Open; a client ignores an
+/// entry whose kind it does not know. Experimental.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum WorkflowPhasePlanUnreadable {
-    /// The plan or one of its phase records needs a newer host.
-    UpgradeRequired,
-    /// The plan or one of its phase records is damaged or contradicts it.
-    Corrupt,
+pub enum WorkflowScriptFactKind {
+    /// A `phase(title)` call: the title of the agents started next.
+    Phase,
+    /// A `log(message)` call: a narration line.
+    Log,
     /// A value from a newer host, kept verbatim so an older client decodes the
     /// rest of the message. Excluded from the generated schema while the enum
     /// stays declared open; never construct it with a known word.

@@ -1,15 +1,23 @@
 """Recipe twin: stream a turn's answer into a UI.
 
-Runs against ``muse-conformance serve-fixture`` playing the committed golden
-transcript ``schema/msp/transcripts/text-run-single-turn`` — the canned stdio
-host, so this recipe is deterministic and needs no credentials and no model.
+Runs against ``muse-conformance serve-fixture`` playing two committed golden
+transcripts — ``schema/msp/transcripts/text-run-single-turn`` (the answer
+alone) and ``schema/msp/transcripts/reasoning-committed-stream`` (the same
+turn with the agent's reasoning streamed and settled before the answer) — the
+canned stdio host, so this recipe is deterministic and needs no credentials
+and no model.
 
-What it teaches (the docs page walks the same three points): ``item/delta``
+What it teaches (the docs page walks the same points): ``item/delta``
 frames are the LIVE text, appended keyed by ``itemId``; ``item/completed`` is
 AUTHORITATIVE and the accumulation must equal it; the turn is over on
 ``turn/completed``, not on the last delta; and once it is over, every
 completed ``agentMessage`` is shown with its ``messagePhase`` — the last one
-is not "the answer": the phase labels a message, its position does not.
+is not "the answer": the phase labels a message, its position does not. A
+``reasoning`` item streams and settles by the same rules: it opens empty with
+no ``messagePhase`` (that member belongs to completed ``agentMessage``
+items), its deltas accumulate to the ``item/completed`` text at revision 2,
+and it is not the answer — the answer still arrives as its own
+``agentMessage``.
 
 Fixture mechanics, so the code reads honestly: serve-fixture matches our
 frames structurally against the transcript's client lines and replays the
@@ -21,6 +29,7 @@ transcript's own commandId explicitly.
 from __future__ import annotations
 
 import os
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
@@ -44,7 +53,7 @@ HANDSHAKE_BUDGET_MS = 30_000
 COMMAND_BUDGET_MS = 30_000
 CLOSE_BUDGET_MS = 30_000
 
-# The transcript's own client-side values; see the module docstring.
+# The transcripts' own client-side values; see the module docstring.
 WORKSPACE_ROOT = "/home/me/src/proj"
 PROMPT = "Run the agent test suite and summarize failures"
 SESSION_START_COMMAND_ID = "0198f0ab-9999-7000-8000-0000000000c1"
@@ -56,11 +65,13 @@ class Context:
     """The recipe's own state, one segment feeding the next."""
 
     conformance_bin: str
-    transcript: str
+    transcript_root: str
     host: Host | None = None
     session_id: str | None = None
     turn_id: str | None = None
     item_id: str | None = None
+    reasoning_item_id: str | None = None
+    spawn_id: str = "spawn-fixture"
 
 
 def _accumulate(
@@ -92,18 +103,36 @@ def _accumulate(
     return text, pieces
 
 
-async def _spawn_fixture(context: Context) -> None:
-    context.host = await spawn_fixture_host(
-        conformance_bin=context.conformance_bin,
-        transcript_dir=Path(context.transcript),
-        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
-        client_info={"name": "conformance", "version": "0.0.0"},
-        budget_ms=HANDSHAKE_BUDGET_MS,
-    )
+def _spawn_for(scenario: str, segment_id: str) -> Callable[[Context], Awaitable[None]]:
+    """The spawn segment for one arm: reclaim, reset, and play its transcript."""
+
+    async def spawn(context: Context) -> None:
+        # Reclaim before overwriting the slot, and reset everything this arm
+        # learns from its own wire HERE, not in drain: a drain that throws
+        # after its close assertions would otherwise leave stale ids for the
+        # next arm (the approve-or-deny twin's spawn keeps the same
+        # discipline).
+        if context.host is not None:
+            await context.host.abandon(CLOSE_BUDGET_MS)
+            context.host = None
+        context.session_id = None
+        context.turn_id = None
+        context.item_id = None
+        context.reasoning_item_id = None
+        context.spawn_id = segment_id
+        context.host = await spawn_fixture_host(
+            conformance_bin=context.conformance_bin,
+            transcript_dir=Path(context.transcript_root) / scenario,
+            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+            client_info={"name": "conformance", "version": "0.0.0"},
+            budget_ms=HANDSHAKE_BUDGET_MS,
+        )
+
+    return spawn
 
 
 async def _session(context: Context) -> None:
-    host = require_host(context.host, "spawn-fixture")
+    host = require_host(context.host, context.spawn_id)
     result = await within("the session/start ack", COMMAND_BUDGET_MS, host.connection.command(
         "session/start",
         {"workspaceRoot": WORKSPACE_ROOT},
@@ -120,7 +149,7 @@ async def _session(context: Context) -> None:
 
 
 async def _turn_start(context: Context) -> None:
-    host = require_host(context.host, "spawn-fixture")
+    host = require_host(context.host, context.spawn_id)
     session_id = context.session_id
     if session_id is None:
         raise RuntimeError("`session` did not finish")
@@ -141,8 +170,78 @@ async def _turn_start(context: Context) -> None:
     )
 
 
+async def _reasoning_item_begins(context: Context) -> None:
+    host = require_host(context.host, context.spawn_id)
+    turn_id = context.turn_id
+    if turn_id is None:
+        raise RuntimeError("`turn-start` did not finish")
+
+    # A UI that shows reasoning creates its placeholder HERE — on
+    # item/started — so the first delta has somewhere to land. The opening
+    # frame carries the itemId every later delta is keyed by, and it carries
+    # NO messagePhase: that member labels completed agentMessage items, and
+    # a reasoning item is not one.
+    def _reasoning_started(notification: RecordedNotification) -> bool:
+        if notification.method != "item/started":
+            return False
+        item = notification.params.get("item")
+        return isinstance(item, dict) and item.get("kind") == "reasoning"
+
+    started = await host.wait_for(
+        "the reasoning item/started notification", COMMAND_BUDGET_MS, _reasoning_started
+    )
+    item = object_at(started.params, "item", "item/started params")
+    equals(item.get("turnId"), turn_id, "the reasoning item's turn id")
+    equals(item.get("status"), "inProgress", "the reasoning item's status while it streams")
+    equals(item.get("text"), "", "the reasoning item's text before any delta")
+    equals(item.get("revision"), 1, "the reasoning item's revision while it streams")
+    if "messagePhase" in item:
+        raise AssertionError(
+            "a reasoning item must not carry messagePhase: it labels agentMessage items"
+        )
+    context.reasoning_item_id = string_at(item, "itemId", "item/started item")
+
+
+async def _reasoning_item_settles(context: Context) -> None:
+    host = require_host(context.host, context.spawn_id)
+    reasoning_item_id = context.reasoning_item_id
+    if reasoning_item_id is None:
+        raise RuntimeError("`reasoning-item-begins` did not finish")
+
+    def _item_completed(notification: RecordedNotification) -> bool:
+        if notification.method != "item/completed":
+            return False
+        item = notification.params.get("item")
+        return isinstance(item, dict) and item.get("itemId") == reasoning_item_id
+
+    completed = await host.wait_for(
+        "the reasoning item's item/completed notification", COMMAND_BUDGET_MS, _item_completed
+    )
+    item = object_at(completed.params, "item", "item/completed params")
+    equals(item.get("status"), "completed", "the finished reasoning item's status")
+    equals(item.get("revision"), 2, "the finished reasoning item's revision")
+    authoritative = string_at(item, "text", "item/completed item")
+
+    # The same streaming assertion as the answer: what arrived in pieces
+    # reassembles to exactly what the authoritative frame carries.
+    streamed_text, pieces = _accumulate(host.notifications(), reasoning_item_id)
+    equals(
+        streamed_text,
+        authoritative,
+        "the accumulated reasoning deltas vs the authoritative text",
+    )
+
+    # ...and it genuinely STREAMED: one delta carrying the whole thought would
+    # satisfy the equality while proving nothing about the incremental path.
+    if pieces < 2:
+        raise AssertionError(
+            f"the reasoning arrived in {pieces} delta(s); this arm needs a "
+            "genuinely incremental stream"
+        )
+
+
 async def _answer_begins(context: Context) -> None:
-    host = require_host(context.host, "spawn-fixture")
+    host = require_host(context.host, context.spawn_id)
     turn_id = context.turn_id
     if turn_id is None:
         raise RuntimeError("`turn-start` did not finish")
@@ -167,7 +266,7 @@ async def _answer_begins(context: Context) -> None:
 
 
 async def _stream_and_settle(context: Context) -> None:
-    host = require_host(context.host, "spawn-fixture")
+    host = require_host(context.host, context.spawn_id)
     item_id = context.item_id
     if item_id is None:
         raise RuntimeError("`answer-begins` did not finish")
@@ -201,7 +300,7 @@ async def _stream_and_settle(context: Context) -> None:
 
 
 async def _turn_terminal(context: Context) -> None:
-    host = require_host(context.host, "spawn-fixture")
+    host = require_host(context.host, context.spawn_id)
     turn_id = context.turn_id
     if turn_id is None:
         raise RuntimeError("`turn-start` did not finish")
@@ -217,10 +316,14 @@ async def _turn_terminal(context: Context) -> None:
         usage.get("outputTokens"), (int, float)
     ):
         raise AssertionError(f"turn/completed usage lacks numeric token counts: {usage!r}")
+    if not isinstance(usage.get("reasoningTokens"), (int, float)):
+        raise AssertionError(
+            f"turn/completed usage lacks a numeric reasoningTokens count: {usage!r}"
+        )
 
 
 async def _every_message(context: Context) -> None:
-    host = require_host(context.host, "spawn-fixture")
+    host = require_host(context.host, context.spawn_id)
     if context.turn_id is None:
         raise RuntimeError("`turn-start` did not finish")
     # Only after turn/completed is the set of agent messages whole. A turn may
@@ -265,37 +368,77 @@ async def _every_message(context: Context) -> None:
 
 
 async def _drain(context: Context) -> None:
-    host = require_host(context.host, "spawn-fixture")
+    host = require_host(context.host, context.spawn_id)
     exit_ = await host.close(CLOSE_BUDGET_MS)
     equals(exit_.code, 0, "the fixture host's exit code after stdin EOF")
     context.host = None
 
 
+def _stream_segments(
+    scenario: str, prefix: str, with_reasoning: bool
+) -> tuple[Segment[Context], ...]:
+    """One arm: the shared turn segments, plus the reasoning pair when asked."""
+    segments: list[Segment[Context]] = [
+        Segment(
+            f"{prefix}spawn-fixture",
+            f"Spawn the canned host playing the {scenario} transcript",
+            _spawn_for(scenario, f"{prefix}spawn-fixture"),
+        ),
+        Segment(f"{prefix}session", "Start the session the turn will run in", _session),
+        Segment(
+            f"{prefix}turn-start",
+            "Send the prompt and take the turn id off the ack",
+            _turn_start,
+        ),
+    ]
+    if with_reasoning:
+        segments.extend(
+            [
+                Segment(
+                    "reasoning-item-begins",
+                    "Catch the reasoning opening, empty, before any thought text arrives",
+                    _reasoning_item_begins,
+                ),
+                Segment(
+                    "reasoning-item-settles",
+                    "Accumulate the reasoning deltas, then let item/completed have the last word",
+                    _reasoning_item_settles,
+                ),
+            ]
+        )
+    segments.extend(
+        [
+            Segment(
+                f"{prefix}answer-begins",
+                "Catch the agent's message opening, empty, before any text arrives",
+                _answer_begins,
+            ),
+            Segment(
+                f"{prefix}stream-and-settle",
+                "Accumulate the deltas, then let item/completed have the last word",
+                _stream_and_settle,
+            ),
+            Segment(
+                f"{prefix}turn-terminal",
+                "Wait for the turn's own terminal, not the last delta",
+                _turn_terminal,
+            ),
+            Segment(
+                f"{prefix}every-message",
+                "Show every completed agent message with its phase, now the turn is over",
+                _every_message,
+            ),
+            Segment(
+                f"{prefix}drain", "Close stdin and let the fixture host exit cleanly", _drain
+            ),
+        ]
+    )
+    return tuple(segments)
+
+
 SEGMENTS: tuple[Segment[Context], ...] = (
-    Segment(
-        "spawn-fixture",
-        "Spawn the canned host playing the text-run-single-turn transcript",
-        _spawn_fixture,
-    ),
-    Segment("session", "Start the session the turn will run in", _session),
-    Segment("turn-start", "Send the prompt and take the turn id off the ack", _turn_start),
-    Segment(
-        "answer-begins",
-        "Catch the agent's message opening, empty, before any text arrives",
-        _answer_begins,
-    ),
-    Segment(
-        "stream-and-settle",
-        "Accumulate the deltas, then let item/completed have the last word",
-        _stream_and_settle,
-    ),
-    Segment("turn-terminal", "Wait for the turn's own terminal, not the last delta", _turn_terminal),
-    Segment(
-        "every-message",
-        "Show every completed agent message with its phase, now the turn is over",
-        _every_message,
-    ),
-    Segment("drain", "Close stdin and let the fixture host exit cleanly", _drain),
+    *_stream_segments("text-run-single-turn", "", False),
+    *_stream_segments("reasoning-committed-stream", "reasoning-", True),
 )
 
 
@@ -304,7 +447,7 @@ async def _run(hosts: RecipeHosts) -> JourneyReport:
         raise ValueError("conformance_bin is required")
     context = Context(
         conformance_bin=hosts.conformance_bin,
-        transcript=f"{hosts.transcript_root}/text-run-single-turn",
+        transcript_root=hosts.transcript_root,
     )
 
     async def teardown(owned: Context) -> None:

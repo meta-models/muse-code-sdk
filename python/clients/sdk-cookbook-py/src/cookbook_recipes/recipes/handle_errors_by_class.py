@@ -150,13 +150,13 @@ WORKSPACE_ROOT = "/home/me/src/proj"
 USERSHELL_COMMAND_ID = "018f6a24-9999-7bbb-8ccc-00000000feed"
 USERSHELL_COMMAND_TEXT = "git status"
 UNISSUED_RESUME_COMMAND_ID = "0198f0ab-8888-7000-8000-0000000000c4"
-UNISSUED_CURSOR = "v10:0198f0aa-2222-7000-8000-0000000000bb:9"
+UNISSUED_CURSOR = "v13:0198f0aa-2222-7000-8000-0000000000bb:9"
 STALE_RESUME_COMMAND_ID = "0198f0ab-8888-7000-8000-0000000000c3"
-STALE_CURSOR = "v10:0198f0aa-1111-7000-8000-0000000000aa:3"
+STALE_CURSOR = "v13:0198f0aa-1111-7000-8000-0000000000aa:3"
 SESSION_START_COMMAND_ID = "0198f0ab-9999-7000-8000-0000000000c1"
 GOAL_PAUSE_COMMAND_ID = "018f6a22-400f-7000-8000-00000000d00f"
 VIEW_SESSION_ID = "018f7294-0000-7000-8000-5f0e73500000"
-VIEW_SUBSCRIBE_AFTER = "v10:018f7294-0000-7000-8000-5f0e73500000:4"
+VIEW_SUBSCRIBE_AFTER = "v13:018f7294-0000-7000-8000-5f0e73500000:4"
 FAILING_TURN_COMMAND_ID = "018f7294-0000-7000-8000-5f0e73500105"
 FAILING_TURN_PROMPT = "summarize the failing tests"
 NEW_TURN_COMMAND_ID = "018f7294-0000-7000-8000-5f0e73500114"
@@ -319,7 +319,7 @@ async def _truncated(context: Context) -> None:
     equals(refusal.code, -32040, "the refusal's JSON-RPC code")
     # The error says where to resync from: the oldest position still served.
     earliest = string_at(refusal.data, "earliestCursor", "the viewTruncated data")
-    equals(earliest, "v10:0198f0aa-1111-7000-8000-0000000000aa:200", "the earliest servable cursor")
+    equals(earliest, "v13:0198f0aa-1111-7000-8000-0000000000aa:200", "the earliest servable cursor")
     equals(classify(refusal), "resync", "the move for a truncated view")
 
 

@@ -725,10 +725,6 @@ def test_reading_the_profile_off_the_handshake() -> None:
     assert unrecognized.kind == "unrecognized" and unrecognized.value == "degraded"
 
 
-def test_a_clean_shutdown_is_not_a_death() -> None:
-    assert session("ephemeral").host_exited(CLEAN).kind == "notADeath"
-
-
 def test_the_three_outcomes_are_distinguishable() -> None:
     assert session("ephemeral").host_exited(CLEAN).kind == "notADeath"
     assert session("durable").host_exited(CRASH).kind == "durableDeath"

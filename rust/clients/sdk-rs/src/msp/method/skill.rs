@@ -42,6 +42,13 @@ pub struct SkillCatalogEntry {
     /// palette keeps showing `displayName`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// Other names for this row's skill, without the leading slash, in declared
+    /// order: the aliases the skill declares that no built-in command, skill or
+    /// plugin command already uses. Only the row that owns the skill's bare
+    /// name carries them; a client reads a typed alias as this row and sends
+    /// its `selector`. Omitted when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
     /// The skill's palette summary.
     pub description: String,
     /// Present when the skill declares an argument hint.

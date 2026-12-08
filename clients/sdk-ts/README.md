@@ -20,9 +20,10 @@ agent over the Muse Session Protocol (MSP).
   malformed, and `client.closed` resolves when the connection closes. Each
   `on*` call returns its own unsubscribe function.
 
-**Zero runtime dependencies**: pure TypeScript over the Node standard
-library. The MSP wire declarations are bundled into the package, so nothing
-else is needed to typecheck against it.
+**One runtime dependency**: the library is pure TypeScript over the Node
+standard library and imports no package. The package depends on `esbuild`,
+which only the plugin build command uses. The MSP wire declarations are
+bundled into the package, so nothing else is needed to typecheck against it.
 
 ## Install
 
@@ -220,6 +221,19 @@ connection.addNotificationListener("turn/completed", (params) => {
 Status: developer preview. The facade — spawn, session open/resume, turns,
 approvals, questions, and recovery after dropped deliveries — is complete and covered by
 the conformance suites in the source repository.
+
+## Plugin tools
+
+The package has the tools to write a plugin for the Muse Code terminal app:
+
+- `@muse-code/sdk/plugin`: `definePlugin`, which makes the plugin's server.
+- `@muse-code/sdk/plugin/stdio`: the stdio transport of that server.
+- `@muse-code/sdk/plugin/tree`: the functions that make the widget tree of a
+  view.
+
+Build a plugin with `npx -p @muse-code/sdk muse-code-plugin build`. In the
+`scripts` of a `package.json`, write `muse-code-plugin build`. The plugin tools
+need Node.js 22 or later.
 
 ## Not yet available
 

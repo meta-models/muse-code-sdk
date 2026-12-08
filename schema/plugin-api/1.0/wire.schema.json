@@ -1,0 +1,5194 @@
+{
+  "$id": "https://meta-models.github.io/muse-code-sdk/schema/plugin-api/1.0/wire.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Muse Code plugin API 1.0. A released schema never changes.",
+  "type": "object",
+  "properties": {
+    "app": {
+      "$ref": "#/$defs/FromApp"
+    },
+    "plugin": {
+      "$ref": "#/$defs/FromPlugin"
+    },
+    "refusals": {
+      "$ref": "#/$defs/Refusals"
+    }
+  },
+  "required": [
+    "app",
+    "plugin"
+  ],
+  "additionalProperties": false,
+  "description": "The plugin API's messages beyond MCP and MCP Apps, by who sends them: `app` is what Muse Code sends to a plugin's server or view, and `plugin` is what the server or the view sends to Muse Code. Each group names its messages by method or key. `refusals` names what Muse Code gives when it refuses one. This object only names them: no message is the object itself.",
+  "title": "Muse Code plugin wire",
+  "$defs": {
+    "FromApp": {
+      "type": "object",
+      "properties": {
+        "extension": {
+          "$ref": "#/$defs/MusePluginSettings",
+          "description": "In the app's `initialize` request, as `capabilities.extensions[\"muse/plugin\"]`."
+        },
+        "pushes": {
+          "$ref": "#/$defs/AppPushes",
+          "description": "The pushes to the server, by method: what each one's `params` hold. The server never answers them."
+        },
+        "appRequests": {
+          "$ref": "#/$defs/AppRequests",
+          "description": "The app's requests to the server, by method: what each one's `params` hold. The server answers each one."
+        },
+        "callMeta": {
+          "$ref": "#/$defs/CallMetaKeys",
+          "description": "What the app adds to a `tools/call`'s `_meta`, by key."
+        },
+        "hookCalls": {
+          "$ref": "#/$defs/HookInputs",
+          "description": "The arguments of each call of a plugin's hook tool, by event. The call's `_meta[\"muse/hook\"]` names the hook and the event."
+        },
+        "slashCalls": {
+          "$ref": "#/$defs/SlashCalls",
+          "description": "The arguments of each call of a `/` command's tool, which runs when the person runs the command in the composer (`composer.slashCommands`)."
+        },
+        "hostCapabilities": {
+          "$ref": "#/$defs/ViewHostCapabilities",
+          "description": "What a view gets in its `ui/initialize` result under `hostCapabilities.experimental`, by key."
+        },
+        "hostContext": {
+          "$ref": "#/$defs/ViewHostContext",
+          "description": "What a view gets in its host context beside the MCP Apps fields, by key: in its `ui/initialize` result, and in `ui/notifications/host-context-changed`."
+        },
+        "readMeta": {
+          "$ref": "#/$defs/ReadAnswerMeta",
+          "description": "What the app adds to the `_meta` of a content item that answers a view's `resources/read`, by key."
+        },
+        "modelContextMeta": {
+          "$ref": "#/$defs/ModelContextAnswerMeta",
+          "description": "What the app adds to the `_meta` of its answer to a view's `ui/update-model-context`, by key."
+        },
+        "results": {
+          "$ref": "#/$defs/BridgeResults",
+          "description": "The result of each bridge request from a view, by method."
+        },
+        "serverResults": {
+          "$ref": "#/$defs/ServerResults",
+          "description": "The result of each request from the server, by method."
+        },
+        "viewNotifications": {
+          "$ref": "#/$defs/AppViewNotifications",
+          "description": "The notifications to a view, by method: what each one's `params` hold. The view never answers them."
+        }
+      },
+      "additionalProperties": false,
+      "description": "What Muse Code sends. A plugin and the SDK ignore a field or an enum value that they don't know here, so a minor version can add one."
+    },
+    "MusePluginSettings": {
+      "type": "object",
+      "properties": {
+        "api": {
+          "type": "string",
+          "description": "The plugin API version that the app serves, `MAJOR.MINOR`."
+        },
+        "surface": {
+          "$ref": "#/$defs/Surface",
+          "description": "The app that offers the extension."
+        },
+        "supported": {
+          "$ref": "#/$defs/Supported",
+          "description": "What the app serves in this build, by name."
+        },
+        "locale": {
+          "type": "string",
+          "description": "The language that the app shows, as a BCP 47 tag such as `en` or `pt-BR`."
+        }
+      },
+      "required": [
+        "api",
+        "surface",
+        "supported",
+        "locale"
+      ],
+      "additionalProperties": false,
+      "description": "What the app sends in its client capabilities as `extensions[\"muse/plugin\"]`, only in `initialize`: the app's facts, never state. Each granted state comes in its own push, the first right after the app's `notifications/initialized`. The server turns the extension on by echoing it. A server that answers only `server/discover` gets no offer."
+    },
+    "Surface": {
+      "type": "string",
+      "enum": [
+        "desktop",
+        "tui"
+      ],
+      "description": "`desktop` is Muse Code. `tui` is the Muse terminal app."
+    },
+    "Supported": {
+      "type": "object",
+      "properties": {
+        "placements": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Placement"
+              },
+              {
+                "$ref": "#/$defs/TuiPlacement"
+              }
+            ]
+          },
+          "description": "The view placements where the app shows a plugin's views. The terminal app (TUI) lists its own."
+        },
+        "elements": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The tree elements that the app draws: element types such as `Box`, and each element type or prop that a later version adds, with its version, such as `Meter@1` or `List.items.kind@1`. Muse Code draws them in a view's page."
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Capability"
+          },
+          "description": "The capabilities that the app grants to a plugin whose manifest declares them."
+        },
+        "proposals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Proposal"
+          },
+          "description": "The proposals that the app accepts, each a Proposed member's at its revision, such as `secrets.own@1`."
+        }
+      },
+      "required": [
+        "placements",
+        "elements",
+        "capabilities",
+        "proposals"
+      ],
+      "additionalProperties": false,
+      "description": "What the app serves in this build, by name, so that one plugin can work in both apps. The lists are the same for each plugin, and they don't change while the plugin runs. A plugin still gets a capability or a Proposed member only when its manifest asks for it."
+    },
+    "Placement": {
+      "type": "string",
+      "enum": [
+        "global",
+        "thread",
+        "modal",
+        "reply",
+        "sidePanel",
+        "overlay",
+        "sidebar",
+        "header",
+        "backdrop"
+      ],
+      "description": "Where a view shows: `global` in the center of the window, `thread` in the panel beside a thread, `modal` in a window over Settings, `reply` inside a reply, under the plugin's own tool call (in the TUI, in the row of that call, with the proposal `views.reply@1`), `sidePanel` as a tab beside Files and Terminal, `overlay` as items that float over the whole window, which the person drags and resizes, `sidebar` in its own section of the left sidebar, `header` in a popover from a button in the window header, and `backdrop` behind the New Session screen, where the person's pointer and keys never reach it. `backdrop` needs a tool that only the app calls."
+    },
+    "TuiPlacement": {
+      "type": "string",
+      "enum": [
+        "tui.drawer",
+        "tui.overlay",
+        "tui.band"
+      ],
+      "description": "Where a view shows in the Muse terminal app (TUI): `tui.drawer` in a drawer at the bottom of the screen, `tui.overlay` over the whole screen, and `tui.band` in up to 3 rows above the composer. The view's tool gives it widget trees, not a page. Muse Code Desktop shows a `tui.band` view too, in a strip of up to 3 rows above its composer, drawn from the view's tree with its own page. Only the person opens a band, from the Plugins menu or through `views.show` in the result of their call. Proposed: `tui.drawer` and `tui.overlay` need `views.tui@1` in `proposals`, and `tui.band` needs `views.band@1`."
+    },
+    "Capability": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StableCapability"
+        },
+        {
+          "$ref": "#/$defs/ProposedCapability"
+        },
+        {
+          "$ref": "#/$defs/TuiCapability"
+        }
+      ],
+      "description": "An app service the plugin uses beyond MCP and MCP Apps. Each one is granted on its own."
+    },
+    "StableCapability": {
+      "type": "string",
+      "enum": [
+        "views.show",
+        "toasts",
+        "settings",
+        "secrets",
+        "storage",
+        "sessions.start",
+        "sessions.startRemote",
+        "workspace.projects",
+        "workspace.open",
+        "machines.read",
+        "machines.reconnect",
+        "env.browser",
+        "env.clipboard"
+      ],
+      "description": "A Stable capability: kept for the whole API major. `views.show` opens the plugin's views, `toasts` shows notifications, `settings` and `secrets` keep the values a person enters in Settings, `storage` gives a data folder that `${PLUGIN_DATA}` names in mcp.json, `sessions.start` starts threads, `sessions.startRemote` lets `sessions.start`'s actions start them in a connected machine's project too, `workspace.projects` sees the open project folders, `workspace.open` shows files, `machines.read` sees machines and their connection, `machines.reconnect` reconnects one, `env.browser` opens web pages in the person's browser, and `env.clipboard` copies from the plugin's view. The app encrypts `secrets` with the computer's keystore. On Windows and Linux the computer's keystore doesn't tie a secret to one program, so another program that runs as the person can read it."
+    },
+    "ProposedCapability": {
+      "type": "string",
+      "enum": [
+        "composer.attach",
+        "data.projects",
+        "data.turns",
+        "data.toolCalls",
+        "secrets.own",
+        "model",
+        "hooks.session",
+        "hooks.prompt",
+        "hooks.tool",
+        "services",
+        "sessions.mark"
+      ],
+      "description": "A Proposed capability. Muse Code Desktop turns one on for a user plugin only through its staged proposal, in the builds that its stage reaches, and the terminal app (TUI) turns the data capabilities on only behind its `tui_plugins` gate. `composer.attach` attaches pictures to the draft. The data capabilities belong to the proposal `data@1`: `data.projects` sees the names and folders of the projects that the person picks on the plugin's card, `data.turns` sees when turns start and end in them, and `data.toolCalls` sees which tools run in them and when, never what a turn says or what a tool reads or writes. `secrets.own` saves, reads and deletes the plugin's own secret values, such as an OAuth token, which the app keeps encrypted apart from the secrets that a person enters, with the keystore limit of `secrets` (proposal `secrets.own@1`). `model`, with the proposal `model@1`, asks the person's model for completions on their model allowance, within a daily budget for each plugin. The hooks belong to the proposal `hooks@1`: `hooks.session` runs the plugin's hooks when a session starts and when a turn ends, `hooks.prompt` when the person sends a prompt, and `hooks.tool` before and after tool calls. `services`, with the proposal `services@1`, calls the services that the manifest's `services` names, as the person. `sessions.mark`, with the proposal `sessions.mark@1`, gives the threads that the plugin starts a label, a group and a pin, which the person can remove. Each capability limits what the app does for the plugin: `services` limits only the calls that the app makes for the plugin. The plugin's program runs as the person, so no capability limits what that program itself can reach."
+    },
+    "TuiCapability": {
+      "type": "string",
+      "const": "status",
+      "description": "A capability that the Muse terminal app (TUI) serves, Proposed: a plugin lists its proposal, and the TUI turns it on only behind its `tui_plugins` gate. `status` sets the plugin's short status lines (`status@1`): the TUI shows them in its status bar, and Muse Code Desktop in a row under the composer, in the builds that its staged proposal reaches."
+    },
+    "Proposal": {
+      "type": "string",
+      "description": "A Proposed member and its revision, joined by `@`.",
+      "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*@[1-9][0-9]*$"
+    },
+    "AppPushes": {
+      "type": "object",
+      "properties": {
+        "muse/notifications/settings/changed": {
+          "$ref": "#/$defs/SettingsChanged"
+        },
+        "muse/notifications/workspace/projects-changed": {
+          "$ref": "#/$defs/ProjectsChanged"
+        },
+        "muse/notifications/machines/changed": {
+          "$ref": "#/$defs/MachinesChanged"
+        },
+        "muse/notifications/progress/cancelled": {
+          "$ref": "#/$defs/ProgressCancelled"
+        },
+        "muse/notifications/views/instance-ended": {
+          "$ref": "#/$defs/InstanceEnded"
+        },
+        "muse/notifications/sessions/thread-started": {
+          "$ref": "#/$defs/ThreadStarted",
+          "description": "A start with a `ref` started its thread: the plugin's own ID for the thread, and the `ref`."
+        },
+        "muse/notifications/sessions/thread-not-found": {
+          "$ref": "#/$defs/ThreadNotFound",
+          "description": "An open named a thread that the window doesn't have: the plugin's own ID for it."
+        },
+        "muse/notifications/data/changed": {
+          "$ref": "#/$defs/DataChanged",
+          "description": "The records of a data subscription that changed, with the proposal `data@1`."
+        }
+      },
+      "additionalProperties": false,
+      "description": "The pushes, by method. A state push goes once right after the app's `notifications/initialized`, then on each change. `progress/cancelled`, `views/instance-ended`, `sessions/thread-started` and `sessions/thread-not-found` go when their event happens."
+    },
+    "SettingsChanged": {
+      "type": "object",
+      "properties": {
+        "values": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/SettingValue"
+          },
+          "description": "Each setting's value, by its key in `contributes.settings`: the saved value, else the setting's `default`. A setting with neither is absent. A `secret` setting's value is here only with the `secrets` capability."
+        }
+      },
+      "required": [
+        "values"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/notifications/settings/changed`, from the app, with the `settings` or `secrets` capability: the values of the plugin's settings, once right after the app's `notifications/initialized` and after each change that the person makes in Settings. Only the person changes them."
+    },
+    "SettingValue": {
+      "type": [
+        "string",
+        "number",
+        "boolean"
+      ],
+      "description": "A setting's value: text, a number or a switch's state. A choice's value is its `const`, and a secret's is text."
+    },
+    "ProjectsChanged": {
+      "type": "object",
+      "properties": {
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Project"
+          }
+        }
+      },
+      "required": [
+        "projects"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/notifications/workspace/projects-changed`, from the app, with the `workspace.projects` capability: the whole list of open project folders, once right after the app's `notifications/initialized` and after each change. They are the folders of the threads that the app shows on this computer, at most 4."
+    },
+    "Project": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "The folder as a URI, each part of the path percent-encoded: `file://` on this computer, and `ssh://<machine>/<path>` on a connected machine, where `<machine>` is the machine's `id`, as in `Machine`."
+        },
+        "name": {
+          "type": "string",
+          "description": "The folder's name: the last part of its path."
+        }
+      },
+      "required": [
+        "uri",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "A project folder that the app has open: on this computer, or on a connected machine."
+    },
+    "MachinesChanged": {
+      "type": "object",
+      "properties": {
+        "machines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Machine"
+          }
+        }
+      },
+      "required": [
+        "machines"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/notifications/machines/changed`, from the app, with the `machines.read` capability: the whole list of machines, once right after the app's `notifications/initialized` and after each change of a machine's name, kind or state, or of the list. At most 64."
+    },
+    "Machine": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The app's own ID for the machine, which stays the same while the machine is saved. `machines.reconnect` names it.",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "description": "The machine's name, as the app shows it.",
+          "maxLength": 128
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "local",
+            "ssh"
+          ],
+          "description": "`local` for this computer, `ssh` for a machine that the app reaches over SSH."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "connected",
+            "connecting",
+            "disconnected"
+          ],
+          "description": "Whether the app is connected to the machine's Muse now: `connected`, `connecting` (or reconnecting), or `disconnected`."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "state"
+      ],
+      "additionalProperties": false,
+      "description": "A machine that the app knows: this computer, or a machine that it reaches over SSH."
+    },
+    "ProgressCancelled": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The item's ID."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/notifications/progress/cancelled`, from the app: the person cancelled one of the plugin's progress items. It goes once for each item. The item shows until the plugin ends it."
+    },
+    "InstanceEnded": {
+      "type": "object",
+      "properties": {
+        "instance": {
+          "type": "string",
+          "description": "The tab's `instance`, as its view read it in the host context field `muse/placement`.",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "instance"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/notifications/views/instance-ended`, from the app: one of the plugin's side-panel tabs ended, because the person closed it or its list went. The app sends it only while the server runs."
+    },
+    "ThreadStarted": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "$ref": "#/$defs/CallThread",
+          "description": "The new thread, by the plugin's own ID for it, which `sessions.openThread` takes."
+        },
+        "ref": {
+          "$ref": "#/$defs/ThreadRef",
+          "description": "The action's `ref`, so the plugin knows which of its starts this is."
+        }
+      },
+      "required": [
+        "thread",
+        "ref"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/notifications/sessions/thread-started`, from the app, with the `sessions.start` capability: a `sessions.startThread` of the plugin's that had a `ref` started its thread. The app sends it only to the run of the plugin that sent the action."
+    },
+    "CallThread": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The plugin's own ID for the thread, the same as a command's `thread.id`. It stays the same for this plugin until the person removes the plugin or adds it again from another folder. It is never the thread's title, a path or the thread's session ID."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "description": "A call's thread."
+    },
+    "ThreadRef": {
+      "type": "string",
+      "description": "The plugin's own label for a start, such as a project's ID. Once the thread starts, Muse Code sends the plugin `muse/notifications/sessions/thread-started` with this label and its own ID for the new thread. A start without it sends no such push.",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "ThreadNotFound": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "$ref": "#/$defs/CallThread",
+          "description": "The thread that the action named, by the plugin's own ID for it."
+        }
+      },
+      "required": [
+        "thread"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/notifications/sessions/thread-not-found`, from the app, with the `sessions.start` capability: a `sessions.openThread` of the plugin's named a thread that the window doesn't have, for example one that the person deleted, so the window opened nothing. The app sends it only to the run of the plugin that sent the action. The plugin can forget the ID and start a new thread at the person's next call."
+    },
+    "DataChanged": {
+      "type": "object",
+      "properties": {
+        "subscription": {
+          "type": "string"
+        },
+        "records": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DataProject"
+              }
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DataTurn"
+              }
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DataToolCall"
+              }
+            }
+          ],
+          "type": "array",
+          "maxItems": 64
+        },
+        "reset": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "subscription",
+        "records"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/notifications/data/changed`, from the app: records of a subscription that changed, newest first, each one whole, at most 4 pushes a second. With `reset`, `records` is empty, and the server reads again: more changes came than one push holds, or the person changed the picked projects."
+    },
+    "DataProject": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "The folder as a URI, each part of the path percent-encoded: `file://` on this computer, and `ssh://<machine>/<path>` on a connected machine, where `<machine>` is the machine's `id`, as in `Machine`."
+        },
+        "name": {
+          "type": "string",
+          "description": "The folder's name: the last part of its path."
+        },
+        "lastActivityAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "When a thread in it last did something, as an RFC 3339 time; null when the app doesn't know."
+        }
+      },
+      "required": [
+        "uri",
+        "name",
+        "lastActivityAt"
+      ],
+      "additionalProperties": false,
+      "description": "A project that the person picked on the plugin's card."
+    },
+    "DataTurn": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The turn's opaque ID."
+        },
+        "thread": {
+          "type": "string",
+          "description": "Its thread's opaque ID, as the `thread.id` of a call."
+        },
+        "project": {
+          "type": "string",
+          "description": "The `uri` of the picked project that holds the thread."
+        },
+        "startedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "When it started, as an RFC 3339 time; null when the app doesn't know."
+        },
+        "endedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "When it ended, as an RFC 3339 time; null while it runs."
+        },
+        "outcome": {
+          "$ref": "#/$defs/TurnOutcome"
+        }
+      },
+      "required": [
+        "id",
+        "thread",
+        "project",
+        "startedAt",
+        "endedAt",
+        "outcome"
+      ],
+      "additionalProperties": false,
+      "description": "A turn of a thread in a picked project, without what it says."
+    },
+    "TurnOutcome": {
+      "type": "string",
+      "enum": [
+        "running",
+        "completed",
+        "failed",
+        "cancelled"
+      ],
+      "description": "How a turn stands: `running` until it ends."
+    },
+    "DataToolCall": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The tool call's opaque ID."
+        },
+        "turn": {
+          "type": "string",
+          "description": "Its turn's opaque ID."
+        },
+        "thread": {
+          "type": "string",
+          "description": "Its thread's opaque ID."
+        },
+        "project": {
+          "type": "string",
+          "description": "The `uri` of the picked project that holds the thread."
+        },
+        "tool": {
+          "type": "string",
+          "description": "The tool's name.",
+          "maxLength": 128
+        },
+        "startedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "When it started, as an RFC 3339 time; null when the app doesn't know."
+        },
+        "endedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "When it ended, as an RFC 3339 time; null while it runs."
+        },
+        "outcome": {
+          "$ref": "#/$defs/ToolCallOutcome"
+        }
+      },
+      "required": [
+        "id",
+        "turn",
+        "thread",
+        "project",
+        "tool",
+        "startedAt",
+        "endedAt",
+        "outcome"
+      ],
+      "additionalProperties": false,
+      "description": "A tool call of a turn in a picked project, without what it reads or writes."
+    },
+    "ToolCallOutcome": {
+      "type": "string",
+      "enum": [
+        "running",
+        "succeeded",
+        "failed",
+        "cancelled",
+        "denied"
+      ],
+      "description": "How a tool call stands: `running` until it ends, and `denied` when the person refused it."
+    },
+    "AppRequests": {
+      "type": "object",
+      "properties": {
+        "muse/plugin/shutdown": {
+          "$ref": "#/$defs/Shutdown"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The app's requests to the server, by method. Only a server that turned the extension on gets one. A server without the method answers -32601, as JSON-RPC says, and the app goes on."
+    },
+    "Shutdown": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "`muse/plugin/shutdown`, from the app: a request that asks the server to finish its work. Muse Code Desktop sends it only on Windows, at a stop, to a server that turned the extension on, because its stop there ends the server's whole process tree. The server runs its stop work and answers `{}` when that work settles. It doesn't exit: the app ends the process. The app waits up to 2 s for the answer, an error or the server's exit. The SDK runs `deactivate` for it."
+    },
+    "CallMetaKeys": {
+      "type": "object",
+      "properties": {
+        "muse/project": {
+          "$ref": "#/$defs/Project",
+          "description": "The call's project folder, on this computer or a connected machine, with the `workspace.projects` capability."
+        },
+        "muse/command": {
+          "$ref": "#/$defs/CommandRun",
+          "description": "How a person ran one of the plugin's commands, on the call that runs it."
+        },
+        "muse/call": {
+          "$ref": "#/$defs/CallContext",
+          "description": "Who called, the call's thread, and whether its result may carry an action."
+        },
+        "muse/resource": {
+          "$ref": "#/$defs/ResourcePath",
+          "description": "A file viewer's opened file, on its opening call and on each of its calls."
+        },
+        "muse/element": {
+          "$ref": "#/$defs/ElementUse",
+          "description": "The element that the person used, on a call of a view's tool from the page of a view with no Desktop module. Muse Code passes it on from the page's own call."
+        },
+        "muse/hook": {
+          "$ref": "#/$defs/HookCall",
+          "description": "The hook and its event, on a call of a plugin's hook tool."
+        }
+      },
+      "additionalProperties": false,
+      "description": "The keys that the app adds to a `tools/call`'s `_meta`. A key that the call doesn't have is absent."
+    },
+    "CommandRun": {
+      "type": "object",
+      "properties": {
+        "trigger": {
+          "$ref": "#/$defs/CommandTrigger"
+        },
+        "thread": {
+          "$ref": "#/$defs/CommandThread",
+          "description": "The command's thread, when it has one."
+        },
+        "target": {
+          "$ref": "#/$defs/CommandTarget",
+          "description": "What the menu item is on: the file of a `files/context` item."
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "The arguments of the toast action that ran the command. Menus and keys never send them."
+        }
+      },
+      "required": [
+        "trigger"
+      ],
+      "additionalProperties": false,
+      "description": "How a person ran a command, and what it runs on. It never holds what the person typed or what a thread says."
+    },
+    "CommandTrigger": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MenuId"
+        },
+        {
+          "type": "string",
+          "const": "key"
+        },
+        {
+          "type": "string",
+          "const": "toast"
+        },
+        {
+          "type": "string",
+          "const": "settings"
+        },
+        {
+          "type": "string",
+          "const": "button"
+        }
+      ],
+      "description": "The menu that the person picked the command in, `key` for its keybinding, `toast` for a toast action, `settings` for a button on the plugin's card in Settings, or `button` when a view that an action of the plugin showed (`views.show`) called the command right after the person clicked in it or pressed Enter or Space in it."
+    },
+    "MenuId": {
+      "type": "string",
+      "enum": [
+        "quickLaunch",
+        "plugins",
+        "thread/header",
+        "thread/context",
+        "sidePanel/title",
+        "files/context"
+      ],
+      "description": "A menu that shows commands."
+    },
+    "CommandThread": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The plugin's own ID for the thread. It stays the same for this plugin until the person removes the plugin or adds it again from another folder. Another plugin gets another ID for the same thread. It is never the thread's title, a path or the thread's session ID."
+        },
+        "project": {
+          "type": "string",
+          "description": "The thread's project folder: an absolute path on this computer, and `ssh://<machine>/<path>` on a connected machine, with the machine's ID and each part of the path percent-encoded. Only a plugin with the `workspace.projects` capability gets it."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "description": "The command's thread: the thread whose header or row the menu is on, else the active thread. Commands show on the threads of connected machines too, unless the manifest sets `connectedMachines` to `false`."
+    },
+    "CommandTarget": {
+      "$ref": "#/$defs/FileTarget",
+      "description": "What a menu item is on."
+    },
+    "FileTarget": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "file"
+        },
+        "folder": {
+          "type": "string",
+          "description": "The project folder that holds the file, in the form of `CommandThread.project`."
+        },
+        "path": {
+          "type": "string",
+          "description": "The file's path in `folder`, with `/` between its parts."
+        }
+      },
+      "required": [
+        "kind",
+        "folder",
+        "path"
+      ],
+      "additionalProperties": false,
+      "description": "A file in Files, for a `files/context` item."
+    },
+    "CallContext": {
+      "type": "object",
+      "properties": {
+        "caller": {
+          "$ref": "#/$defs/Caller"
+        },
+        "thread": {
+          "$ref": "#/$defs/CallThread",
+          "description": "The call's thread: a command's thread, the thread of the composer where the person ran a `/` command, or the thread that the view shows beside, also on a connected machine, or a model's session on this computer. A plugin whose manifest sets `connectedMachines` to `false` gets no thread of a connected machine. None for a toast's action, a settings button, a press in a view, a mention search, a global view, a side-panel tab and a window over Settings."
+        },
+        "actions": {
+          "type": "boolean",
+          "description": "`true` only when the result may carry one action in `_meta[\"muse/actions\"]`: a command or a `/` command that the person ran, a settings button, a toast's action that the person picked, and a view's call right after the person's click or key in it. Each other call says `false`, and the app drops the action of its result."
+        }
+      },
+      "required": [
+        "caller",
+        "actions"
+      ],
+      "additionalProperties": false,
+      "description": "The call context, `_meta[\"muse/call\"]`, on each `tools/call` that the app sends a user plugin while its server has the extension on. The app writes it, so a view can't name its own."
+    },
+    "Caller": {
+      "type": "string",
+      "enum": [
+        "model",
+        "view",
+        "host"
+      ],
+      "description": "Who made the call: `model` for a model's call, `view` for a call from one of the plugin's views, and `host` for the app's own call, such as a command, a `/` command, a mention search or the call that opens a view."
+    },
+    "ResourcePath": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The file's absolute path, for the server. The view never learns it."
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false,
+      "description": "In the `_meta` of a file viewer's opening call, and of each `tools/call` from the viewer: the opened file."
+    },
+    "ElementUse": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "description": "The version of the state whose tree holds the element.",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey",
+          "description": "The element's `key`."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "press",
+            "input",
+            "submit",
+            "select",
+            "cursor",
+            "expand",
+            "collapse",
+            "escape"
+          ],
+          "description": "What the person did: `press` a `Button`, `input` text in an `Input` that sends changes, `submit` an `Input`, or `select` a row of a selectable `List` or `Table`, a node of a selectable `Tree`, or an option of a `Select`. `cursor`: the cursor rested for 150 ms on a row of a selectable `List`, or a node of a selectable `Tree`, with `cursorEvents`. `expand` or `collapse`: the person opened or closed a node of a `Tree`, or a collapsible `Box`. `escape`: the person pressed Esc on a screen whose root `Box` claims it, and `key` is the box's."
+        },
+        "value": {
+          "type": "string",
+          "description": "The text of the `Input`, the `key` of the `List` or `Table` row or of the `Tree` node, the `value` of the `Select` option, or the word that the screen claims Esc as: `back`, `cancel` or `pause`. None for `press`, nor for a collapsible `Box`, whose `key` is the event's.",
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "version",
+        "key",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "In the `_meta` of a `tools/call` of a view's tool from the page of a view with no Desktop module: the person used an element of the tree that the page draws. Muse Code passes it on to the server, which runs the handler of that element in the tree of that version."
+    },
+    "ElementKey": {
+      "type": "string",
+      "description": "An element's key, unique in its tree. The TUI keeps focus and what the person types on the element with the same key and type from one tree to the next, and an element event names the element by it. `Button`, `Input`, `Select`, `Tabs` and a selectable `List` need one."
+    },
+    "HookCall": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The hook's ID, its `contributes.hooks[].id`."
+        },
+        "event": {
+          "$ref": "#/$defs/HookEvent"
+        }
+      },
+      "required": [
+        "id",
+        "event"
+      ],
+      "additionalProperties": false,
+      "description": "The hook and the event of a hook call, in the call's `_meta[\"muse/hook\"]`."
+    },
+    "HookEvent": {
+      "type": "string",
+      "enum": [
+        "session-start",
+        "prompt-submit",
+        "tool-pre",
+        "tool-post",
+        "turn-complete"
+      ],
+      "description": "When a hook runs: `session-start` when a session starts, `prompt-submit` when the person sends a prompt, `tool-pre` before a tool call, `tool-post` after it, and `turn-complete` when a turn ends."
+    },
+    "HookInputs": {
+      "type": "object",
+      "properties": {
+        "session-start": {
+          "$ref": "#/$defs/SessionStartInput"
+        },
+        "prompt-submit": {
+          "$ref": "#/$defs/PromptSubmitInput"
+        },
+        "tool-pre": {
+          "$ref": "#/$defs/ToolPreInput"
+        },
+        "tool-post": {
+          "$ref": "#/$defs/ToolPostInput"
+        },
+        "turn-complete": {
+          "$ref": "#/$defs/TurnCompleteInput"
+        }
+      },
+      "additionalProperties": false,
+      "description": "A hook call's arguments at each event."
+    },
+    "SessionStartInput": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "The plugin's own ID for the session: the thread ID that its command calls carry, never the session's ID."
+        }
+      },
+      "required": [
+        "session"
+      ],
+      "additionalProperties": false,
+      "description": "A session started."
+    },
+    "PromptSubmitInput": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "The plugin's own ID for the session: the thread ID that its command calls carry, never the session's ID."
+        },
+        "turn": {
+          "type": "string",
+          "description": "The ID of the turn that the prompt starts."
+        },
+        "prompt": {
+          "type": "string",
+          "description": "The prompt's text, as the person wrote it, or as the hook before this one wrote it."
+        }
+      },
+      "required": [
+        "session",
+        "turn",
+        "prompt"
+      ],
+      "additionalProperties": false,
+      "description": "The person sent a prompt, before the agent reads it."
+    },
+    "ToolPreInput": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "The plugin's own ID for the session: the thread ID that its command calls carry, never the session's ID."
+        },
+        "turn": {
+          "type": "string",
+          "description": "The turn's ID."
+        },
+        "tool": {
+          "type": "string",
+          "description": "The tool's name."
+        },
+        "input": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "The tool's input, as the agent wrote it, or as the hook before this one wrote it."
+        }
+      },
+      "required": [
+        "session",
+        "turn",
+        "tool",
+        "input"
+      ],
+      "additionalProperties": false,
+      "description": "A tool call that the hook's `matcher` names, before the tool runs."
+    },
+    "ToolPostInput": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "The plugin's own ID for the session: the thread ID that its command calls carry, never the session's ID."
+        },
+        "turn": {
+          "type": "string",
+          "description": "The turn's ID."
+        },
+        "tool": {
+          "type": "string",
+          "description": "The tool's name."
+        },
+        "input": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "The tool's input, as it ran."
+        },
+        "result": {
+          "description": "What the tool gave back, as the agent reads it."
+        }
+      },
+      "required": [
+        "session",
+        "turn",
+        "tool",
+        "input",
+        "result"
+      ],
+      "additionalProperties": false,
+      "description": "A tool call that the hook's `matcher` names, after the tool ran."
+    },
+    "TurnCompleteInput": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "The plugin's own ID for the session: the thread ID that its command calls carry, never the session's ID."
+        },
+        "turn": {
+          "type": "string",
+          "description": "The turn's ID."
+        }
+      },
+      "required": [
+        "session",
+        "turn"
+      ],
+      "additionalProperties": false,
+      "description": "A turn ended."
+    },
+    "SlashCalls": {
+      "type": "object",
+      "properties": {
+        "composer.slashCommands": {
+          "$ref": "#/$defs/SlashArguments"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The arguments of each call of a `/` command's tool (`composer.slashCommands`), by the member that names the tool. With the proposal `composer.slashCommands@1`."
+    },
+    "SlashArguments": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "What the person typed after the command's name and the white space after it. It may be empty, and it may hold line breaks."
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "What a `/` command's tool gets as its `arguments`, when the person runs the command in the composer. As compact JSON, `arguments` takes at most 1,024 UTF-16 code units: with more, the app runs nothing and keeps the draft. The call has no `_meta[\"muse/command\"]`. Its call context (`muse/call`) names the caller `host`, and the composer's thread as a command's call names its thread. The text blocks of the result go into the person's draft, joined by a blank line, and the result may carry one action, as a command's result may."
+    },
+    "ViewHostCapabilities": {
+      "type": "object",
+      "properties": {
+        "muse/plugin": {
+          "$ref": "#/$defs/ViewPluginCapability"
+        },
+        "muse/resource": {
+          "$ref": "#/$defs/FileViewerCapability"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The keys under a view's `hostCapabilities.experimental`."
+    },
+    "ViewPluginCapability": {
+      "type": "object",
+      "properties": {
+        "api": {
+          "type": "string",
+          "description": "The plugin API version that Muse Code serves, `MAJOR.MINOR`."
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The `muse/` bridge requests and notices that Muse Code serves to this view, sorted. A listed method still checks its own gate at each call, such as the view test of a copy."
+        }
+      },
+      "required": [
+        "api",
+        "methods"
+      ],
+      "additionalProperties": false,
+      "description": "`hostCapabilities.experimental[\"muse/plugin\"]`: the view's plugin speaks the `muse/plugin` extension."
+    },
+    "FileViewerCapability": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "`hostCapabilities.experimental[\"muse/resource\"]`: the view is a file viewer, with an opened file."
+    },
+    "ViewHostContext": {
+      "type": "object",
+      "properties": {
+        "muse/placement": {
+          "$ref": "#/$defs/ViewPlacement"
+        },
+        "muse/modelContext": {
+          "$ref": "#/$defs/ModelContext"
+        },
+        "muse/deepLink": {
+          "$ref": "#/$defs/DeepLink"
+        },
+        "muse/viewKeys": {
+          "$ref": "#/$defs/ViewKeys"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The host context fields that Muse Code adds for a view, by key."
+    },
+    "ViewPlacement": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlacementFacts"
+        },
+        {
+          "$ref": "#/$defs/SidePanelPlacement"
+        },
+        {
+          "$ref": "#/$defs/OverlayPlacement"
+        }
+      ],
+      "description": "The host context field `muse/placement`: where the view shows, and whether it is on screen. Muse Code sends it in its answer to `ui/initialize`, and whole again in a `ui/notifications/host-context-changed` when a field changes. A side-panel tab and an overlay item also get their own facts in it."
+    },
+    "PlacementFacts": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Placement"
+            },
+            {
+              "type": "string",
+              "const": "tui.band"
+            },
+            {
+              "type": "string",
+              "const": "file"
+            }
+          ],
+          "description": "The view's placement, `tui.band` for a band view, which Muse Code draws from its tree, or `file` for a file viewer."
+        },
+        "visible": {
+          "type": "boolean",
+          "description": "True while the person can see the view: its place shows it, and the app's window shows it."
+        }
+      },
+      "required": [
+        "type",
+        "visible"
+      ],
+      "additionalProperties": false,
+      "description": "Where a view shows, and whether it is on screen."
+    },
+    "SidePanelPlacement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "sidePanel",
+          "description": "The view's placement, `tui.band` for a band view, which Muse Code draws from its tree, or `file` for a file viewer."
+        },
+        "visible": {
+          "type": "boolean",
+          "description": "True while the person can see the view: its place shows it, and the app's window shows it."
+        },
+        "folder": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Project"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The folder of the tab's list: one on this computer, or one on a connected machine when the tab lists `ssh` in its `sidePanel.schemes` and its plugin reaches connected machines. Null for any other folder, or none."
+        },
+        "shown": {
+          "type": "boolean",
+          "description": "The tab is in front of its list, and the side panel shows that list."
+        },
+        "focused": {
+          "type": "boolean",
+          "description": "The app's window has the focus."
+        },
+        "instance": {
+          "type": "string",
+          "description": "The tab's ID. It stays the same for the tab's life: across a hide, a new frame and a restart of the plugin. The server's `muse/notifications/views/instance-ended` names it when the tab ends.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "claimed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewClaim"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The key and the title that the tab claimed, with `muse/views/claim` or the `claim` of `views.show`. Null with no claim."
+        }
+      },
+      "required": [
+        "claimed",
+        "focused",
+        "folder",
+        "instance",
+        "shown",
+        "type",
+        "visible"
+      ],
+      "additionalProperties": false,
+      "description": "A side-panel tab's `muse/placement`: where it shows, and the tab's own facts."
+    },
+    "ViewClaim": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "What the tab or the item shows, such as a note's ID.",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "title": {
+          "type": "string",
+          "description": "The tab's or the item's title, on one line.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^\\r\\n]*$"
+        }
+      },
+      "required": [
+        "key",
+        "title"
+      ],
+      "additionalProperties": false,
+      "description": "A side-panel tab's or an overlay item's claim."
+    },
+    "OverlayPlacement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "overlay",
+          "description": "The view's placement, `tui.band` for a band view, which Muse Code draws from its tree, or `file` for a file viewer."
+        },
+        "visible": {
+          "type": "boolean",
+          "description": "True while the person can see the view: its place shows it, and the app's window shows it."
+        },
+        "claimed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewClaim"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The key and the title that the item was opened for, with the `claim` of `views.show`. Null for the view's first item."
+        }
+      },
+      "required": [
+        "claimed",
+        "type",
+        "visible"
+      ],
+      "additionalProperties": false,
+      "description": "An overlay item's `muse/placement`: where it shows, and the item's claim."
+    },
+    "ModelContext": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ModelContextState"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The host context field `muse/modelContext`: the model context that the view gave with `ui/update-model-context` and that no message has carried yet, less each block that the person removed from the composer. Null when there is none. Muse Code sends it in its answer to `ui/initialize`, and again in a `ui/notifications/host-context-changed` after each change that the view didn't make itself: the person's removal of a block, a send that carried the context, or an update from another copy of the same view in a reply."
+    },
+    "ModelContextState": {
+      "type": "object",
+      "properties": {
+        "updateId": {
+          "type": "string",
+          "description": "The ID of the context's last change. Each update and each removal of a block gives a new one.",
+          "minLength": 1
+        },
+        "content": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContextBlock"
+          },
+          "description": "The content blocks that the view gave, less each one that the person removed. The composer shows each one as an attachment, a block whose `annotations.audience` leaves out `user` included. Empty once the person removed the last block while `structuredContent` stays.",
+          "maxItems": 32
+        },
+        "structuredContent": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "The view's structured context, which the model gets as JSON text."
+        }
+      },
+      "required": [
+        "updateId"
+      ],
+      "additionalProperties": false,
+      "description": "A view's model context that waits for the person's next send."
+    },
+    "ContextBlock": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "text",
+            "image",
+            "resource_link",
+            "resource"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": {},
+      "description": "An MCP content block, as the view gave it."
+    },
+    "DeepLink": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "The page inside the view, query included: it starts with `/` and has no fragment.",
+          "pattern": "^/[^#]*$"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false,
+      "description": "The host context field `muse/deepLink`: the page that a plugin link opened the view on. A global view or a side-panel view gets it, in its answer to `ui/initialize` when a link opened it, and in a `ui/notifications/host-context-changed` when a later link names another page of the open view."
+    },
+    "ViewKeys": {
+      "type": "boolean",
+      "description": "The host context field `muse/viewKeys`: whether the person's view-keys switch for the plugin is on. It is on until the person turns it off. Muse Code sends it to each of the plugin's views in its answer to `ui/initialize`, and again in a `ui/notifications/host-context-changed` each time the person turns the switch. A view binds its view keys only while it is true."
+    },
+    "ReadAnswerMeta": {
+      "type": "object",
+      "properties": {
+        "muse/resource": {
+          "$ref": "#/$defs/ResourceVersion"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The keys on the content item that answers a file viewer's read of its file."
+    },
+    "ResourceVersion": {
+      "type": "object",
+      "properties": {
+        "etag": {
+          "type": "string",
+          "description": "The file's version, which a save names as `ifMatch`."
+        },
+        "writable": {
+          "type": "boolean",
+          "description": "Whether Muse Code can write the file."
+        }
+      },
+      "required": [
+        "etag",
+        "writable"
+      ],
+      "additionalProperties": false,
+      "description": "In the `_meta` of the content item that answers a file viewer's read of its file."
+    },
+    "ModelContextAnswerMeta": {
+      "type": "object",
+      "properties": {
+        "muse/modelContext": {
+          "$ref": "#/$defs/ModelContextUpdate"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The keys of the answer to a view's `ui/update-model-context`."
+    },
+    "ModelContextUpdate": {
+      "type": "object",
+      "properties": {
+        "updateId": {
+          "type": "string",
+          "description": "The ID that the update gave the view's model context.",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "updateId"
+      ],
+      "additionalProperties": false,
+      "description": "The `_meta` key `muse/modelContext` of Muse Code's answer to a view's `ui/update-model-context`: the update's ID. The host context field `muse/modelContext` carries the same ID until the next change."
+    },
+    "BridgeResults": {
+      "type": "object",
+      "properties": {
+        "muse/env/copy-text": {
+          "$ref": "#/$defs/Done"
+        },
+        "muse/env/copy-image": {
+          "$ref": "#/$defs/Done"
+        },
+        "muse/composer/attach": {
+          "$ref": "#/$defs/Done"
+        },
+        "muse/views/get-state": {
+          "$ref": "#/$defs/StateAnswer"
+        },
+        "muse/views/set-state": {
+          "$ref": "#/$defs/Done"
+        },
+        "muse/views/claim": {
+          "$ref": "#/$defs/ClaimAnswer"
+        },
+        "muse/resources/write": {
+          "$ref": "#/$defs/WriteAnswer"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The result of each bridge request, by method. A refused request gets a JSON-RPC error instead, which `refusals.errors` names."
+    },
+    "Done": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A request's result when it has nothing to say: a view's bridge request's, a server request's, or the server's answer to the app's request. An empty object."
+    },
+    "StateAnswer": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ViewState"
+        },
+        {
+          "$ref": "#/$defs/FolderRecord"
+        }
+      ],
+      "description": "The answer to `muse/views/get-state`."
+    },
+    "ViewState": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "description": "The state that the view last kept, from before a hide, a reload or a new frame. Null when it kept none."
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "description": "The answer to `muse/views/get-state` for the view's own state."
+    },
+    "FolderRecord": {
+      "type": "object",
+      "properties": {
+        "values": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Each value, by its key."
+        },
+        "generation": {
+          "type": "integer",
+          "description": "The record's generation. A higher one means that Muse Code reset the record or dropped part of it, so the view drops what it built from a lower generation.",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "values",
+        "generation"
+      ],
+      "additionalProperties": false,
+      "description": "A folder record: keyed JSON values, and its generation."
+    },
+    "ClaimAnswer": {
+      "type": "object",
+      "properties": {
+        "claimed": {
+          "type": "boolean",
+          "description": "False when another tab of the view holds the key. That tab then comes to the front."
+        }
+      },
+      "required": [
+        "claimed"
+      ],
+      "additionalProperties": false,
+      "description": "The answer to `muse/views/claim`."
+    },
+    "WriteAnswer": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Saved"
+        },
+        {
+          "$ref": "#/$defs/Conflict"
+        },
+        {
+          "$ref": "#/$defs/TooLarge"
+        }
+      ],
+      "description": "The answer to `muse/resources/write`."
+    },
+    "Saved": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "const": "saved"
+        },
+        "etag": {
+          "type": "string",
+          "description": "The saved file's new `etag`."
+        }
+      },
+      "required": [
+        "outcome",
+        "etag"
+      ],
+      "additionalProperties": false,
+      "description": "The file is saved."
+    },
+    "Conflict": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "const": "conflict"
+        },
+        "etag": {
+          "type": "string",
+          "description": "The file's current `etag`."
+        }
+      },
+      "required": [
+        "outcome",
+        "etag"
+      ],
+      "additionalProperties": false,
+      "description": "The file changed after the read or save that `ifMatch` names, so Muse Code didn't write it."
+    },
+    "TooLarge": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "const": "too-large"
+        },
+        "maxBytes": {
+          "type": "integer",
+          "description": "The largest file, in bytes."
+        }
+      },
+      "required": [
+        "outcome",
+        "maxBytes"
+      ],
+      "additionalProperties": false,
+      "description": "The save is larger than a file that Muse Code opens, so it didn't write the file."
+    },
+    "ServerResults": {
+      "type": "object",
+      "properties": {
+        "muse/data/read": {
+          "$ref": "#/$defs/DataPage"
+        },
+        "muse/data/subscribe": {
+          "$ref": "#/$defs/DataSubscription"
+        },
+        "muse/data/unsubscribe": {
+          "$ref": "#/$defs/Done"
+        },
+        "muse/secrets/get": {
+          "$ref": "#/$defs/OwnSecretValue"
+        },
+        "muse/secrets/save": {
+          "$ref": "#/$defs/Done"
+        },
+        "muse/secrets/delete": {
+          "$ref": "#/$defs/Done"
+        },
+        "muse/model/complete": {
+          "$ref": "#/$defs/ModelCompletion"
+        },
+        "muse/services/call": {
+          "$ref": "#/$defs/ServiceCallResult"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The result of each server request, by method. A refused request gets a JSON-RPC error instead, which `refusals.errors` names. A build that doesn't turn `data@1` on refuses a data read or subscription with `capabilityNotGranted`, and an unsubscribe with -32601 and no `data`. An app whose harness can't read data for plugins answers `dataUnavailable`. An app that serves the model call but can't run one yet answers it with `modelUnavailable`. A service call that fails gets `serviceCallFailed`."
+    },
+    "DataPage": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1,
+          "description": "The version of the records: 1."
+        },
+        "records": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DataProject"
+              }
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DataTurn"
+              }
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DataToolCall"
+              }
+            }
+          ]
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The cursor of the next page, for the same request; null after the last page."
+        }
+      },
+      "required": [
+        "version",
+        "records",
+        "nextCursor"
+      ],
+      "additionalProperties": false,
+      "description": "The answer to `muse/data/read`: one page of the records of the resource that the read named."
+    },
+    "DataSubscription": {
+      "type": "object",
+      "properties": {
+        "subscription": {
+          "type": "string",
+          "description": "The subscription's opaque ID, which its pushes and `muse/data/unsubscribe` name."
+        }
+      },
+      "required": [
+        "subscription"
+      ],
+      "additionalProperties": false,
+      "description": "The answer to `muse/data/subscribe`."
+    },
+    "OwnSecretValue": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "additionalProperties": false,
+      "description": "The answer to `muse/secrets/get`: the saved value, or null when the plugin saved none under the key."
+    },
+    "ModelCompletion": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "stopReason": {
+          "$ref": "#/$defs/ModelStopReason"
+        },
+        "usage": {
+          "$ref": "#/$defs/ModelUsage",
+          "description": "Absent when the model's provider counted no tokens for the call."
+        }
+      },
+      "required": [
+        "text",
+        "stopReason"
+      ],
+      "additionalProperties": false,
+      "description": "The answer to `muse/model/complete`: the completion."
+    },
+    "ModelStopReason": {
+      "type": "string",
+      "enum": [
+        "end",
+        "maxTokens"
+      ],
+      "description": "Why the completion stopped: `end`, the model ended it, or `maxTokens`, it reached the request's `maxTokens`. A `maxTokens` stop with an empty `text` means that the model's reasoning used the whole budget."
+    },
+    "ModelUsage": {
+      "type": "object",
+      "properties": {
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outputTokens": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "inputTokens",
+        "outputTokens"
+      ],
+      "additionalProperties": false,
+      "description": "The tokens of one model call, as the model's provider counts them."
+    },
+    "ServiceCallResult": {
+      "type": "object",
+      "properties": {
+        "result": {}
+      },
+      "required": [
+        "result"
+      ],
+      "additionalProperties": false,
+      "description": "The answer to `muse/services/call`: the service's answer, as JSON."
+    },
+    "AppViewNotifications": {
+      "type": "object",
+      "properties": {
+        "muse/notifications/views/state-changed": {
+          "$ref": "#/$defs/FolderStateChanged"
+        },
+        "muse/view-state": {
+          "$ref": "#/$defs/ViewStatePush",
+          "description": "The server's `muse/view-state`, as Muse Code sends it on to each open instance of the view."
+        }
+      },
+      "additionalProperties": false,
+      "description": "The notifications to a view, by method."
+    },
+    "FolderStateChanged": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "const": "folder"
+        },
+        "folder": {
+          "type": "string",
+          "description": "The folder, as a URI. None names the record for no folder."
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "The keys that changed, each with its new value. Null: the key was dropped."
+        },
+        "generation": {
+          "type": "integer",
+          "description": "The record's generation after the change.",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "scope",
+        "values",
+        "generation"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/notifications/views/state-changed`, from Muse Code: another of the plugin's views, or Muse Code's own rules, changed a folder record that this view read or wrote. The view that wrote the change never gets it."
+    },
+    "ViewStatePush": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StateReplace"
+        },
+        {
+          "$ref": "#/$defs/StatePatch"
+        }
+      ],
+      "description": "`muse/view-state`: a view's state changed. The server sends it to Muse Code, and Muse Code sends it on to every open instance of the view, in the order the server sent it. Muse Code drops a push that names no view of the plugin's manifest, or whose state or tree is over 256 KiB, whose patch is over 64 KiB, or whose whole params are over 576 KiB, as JSON text, and records a `refused` entry with the reason `params` in the plugin's diagnostics. It also takes at most 20 pushes of a view a second, with bursts of 40, and drops the rest with one `refused` entry, reason `flood`, that counts them. From a server that didn't turn the extension on, Muse Code declines the push and records a `decline` entry. The server sends a patch only when it is shorter than the whole state."
+    },
+    "StateReplace": {
+      "type": "object",
+      "properties": {
+        "view": {
+          "type": "string",
+          "description": "The view's ID: the manifest's `contributes.views[].id`.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "version": {
+          "type": "integer",
+          "description": "The state's version after this push: the last one plus 1. A page applies a patch only on the version before it, drops an older one, and reads the whole state again when a version is missing. A whole state replaces the held one whatever its version, so the first push of a restarted server sets the page right. So does the first push of a view that the server registered again, whose version starts at 1 again: it goes at once, whole and with its tree, null included.",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "tree": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tree"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The view's new tree when it changed: at most 256 KiB as JSON text, or null when the view's `tui` renderer makes none now. A push without `tree` keeps the tree that the page holds."
+        },
+        "state": {}
+      },
+      "required": [
+        "state",
+        "version",
+        "view"
+      ],
+      "additionalProperties": false,
+      "description": "The whole new state: any JSON value of at most 256 KiB as JSON text."
+    },
+    "Tree": {
+      "type": "object",
+      "properties": {
+        "root": {
+          "$ref": "#/$defs/TreeElement"
+        },
+        "fallback": {
+          "type": "string",
+          "description": "Plain text that the TUI shows where it can't draw `root`, such as a view narrower than 20 columns."
+        },
+        "follow": {
+          "type": "boolean",
+          "description": "Keeps the view's newest line in view: while the last line shows, each new tree keeps it in view, and once the person scrolls up, the view stops following until the last line shows again. Version 1 of `follow`: an app that does this lists `follow@1` in `supported.elements`."
+        }
+      },
+      "required": [
+        "root",
+        "fallback"
+      ],
+      "additionalProperties": false,
+      "description": "A widget tree: what a view of the TUI shows. The TUI checks it and its limits, and refuses a tree that breaks them: at most 2,000 elements (each span, list row, table column, row and cell, tree node, select option and tab counts), 64 KiB of text, a depth of 16, in which each level of a `Tree`'s nodes counts, and 400 lines in each `Markdown` and `Code` element."
+    },
+    "TreeElement": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BoxElement"
+        },
+        {
+          "$ref": "#/$defs/TextElement"
+        },
+        {
+          "$ref": "#/$defs/ListElement"
+        },
+        {
+          "$ref": "#/$defs/ButtonElement"
+        },
+        {
+          "$ref": "#/$defs/DividerElement"
+        },
+        {
+          "$ref": "#/$defs/TableElement"
+        },
+        {
+          "$ref": "#/$defs/InputElement"
+        },
+        {
+          "$ref": "#/$defs/SelectElement"
+        },
+        {
+          "$ref": "#/$defs/TabsElement"
+        },
+        {
+          "$ref": "#/$defs/LinkElement"
+        },
+        {
+          "$ref": "#/$defs/MarkdownElement"
+        },
+        {
+          "$ref": "#/$defs/CodeElement"
+        },
+        {
+          "$ref": "#/$defs/ProgressElement"
+        },
+        {
+          "$ref": "#/$defs/MeterElement"
+        },
+        {
+          "$ref": "#/$defs/TreeViewElement"
+        },
+        {
+          "$ref": "#/$defs/SparklineElement"
+        },
+        {
+          "$ref": "#/$defs/UnknownElement"
+        }
+      ],
+      "description": "One element of a widget tree: one of the 16 element types, or an element of a type that a later plugin API version adds, which the TUI draws as its `fallback`. A malformed element of a known type makes the TUI refuse the whole tree. Each element type or prop that a later version adds carries a version, which `supported.elements` lists when the app draws it. An app ignores a prop that it doesn't know, and it may skip one that it knows but can't draw."
+    },
+    "BoxElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Box"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "column",
+            "row"
+          ],
+          "default": "column"
+        },
+        "gap": {
+          "$ref": "#/$defs/Cells",
+          "description": "The empty cells between its children.",
+          "default": 0
+        },
+        "padding": {
+          "$ref": "#/$defs/Cells",
+          "description": "The empty cells around its children, inside its border.",
+          "default": 0
+        },
+        "border": {
+          "type": "string",
+          "enum": [
+            "none",
+            "single",
+            "round"
+          ],
+          "default": "none"
+        },
+        "title": {
+          "type": "string",
+          "description": "The box's title."
+        },
+        "escape": {
+          "type": "string",
+          "enum": [
+            "back",
+            "cancel",
+            "pause"
+          ],
+          "description": "At the tree's root, in a box with a `key`: this screen claims Esc to mean back, cancel or pause. Esc then sends an `escape` event with the word in place of closing the view, and the TUI's hint row shows the word; Ctrl-C still closes the view in the TUI. A box below the root claims nothing. Version 1 of `Box.escape`: an app that honors it lists `Box.escape@1` in `supported.elements`."
+        },
+        "grow": {
+          "type": "boolean",
+          "description": "The box takes the free space in its parent.",
+          "default": false
+        },
+        "collapsible": {
+          "type": "boolean",
+          "description": "The box is a section that the person opens and closes: its title is a button with the app's open or closed mark. `host.supports(\"Box.collapsible@1\")` says whether the app draws it.",
+          "default": false
+        },
+        "open": {
+          "type": "boolean",
+          "description": "Whether a collapsible box is open when it first appears. After that, the person opens and closes it. `host.supports(\"Box.open@1\")` says whether the app draws it.",
+          "default": true
+        },
+        "sticky": {
+          "type": "string",
+          "enum": [
+            "top",
+            "bottom"
+          ],
+          "description": "A top-level box, a child of the tree's root box, stays in view at the top or the bottom of the view while the view scrolls. In tree order, each such box sticks when it fits in what is left of a share of the view's height, and the others stay in place, as a box deeper in the tree does. Muse Code's share is 40%, as VS Code's is for its sticky lines. `host.supports(\"Box.sticky@1\")` says whether the app keeps it in view."
+        },
+        "log": {
+          "type": "integer",
+          "description": "In a box with a `key`: the box is a log region, at most this many lines tall, that scrolls its children on its own. It starts at its last line and keeps that line in view: while the last line shows, each new tree keeps it in view, and once the person scrolls up in the box, the box stops following until its last line shows again, as a tree's `follow` does for the view. The app keeps the box's scroll from one tree to the next by its `key`; a box without a `key` ignores `log`. `host.supports(\"Box.log@1\")` says whether the app draws it.",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "accessKey": {
+          "$ref": "#/$defs/AccessKey",
+          "description": "A collapsible box's view key, which opens or closes it as Enter on its title does. Only a collapsible box takes one. Version 1 of `Box.accessKey`: an app that binds it lists `Box.accessKey@1` in `supported.elements`."
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TreeElement"
+          }
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "A box that holds other elements in a column or a row. Only a box has children. A collapsible box is a section that the person opens and closes with its title, so it needs a `title` and a `key`. The app keeps whether it is open, and a new tree doesn't change that.",
+      "if": {
+        "properties": {
+          "collapsible": {
+            "const": true
+          }
+        },
+        "required": [
+          "collapsible"
+        ]
+      },
+      "then": {
+        "required": [
+          "key",
+          "title"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "accessKey"
+          ]
+        }
+      }
+    },
+    "Cells": {
+      "type": "integer",
+      "description": "A whole number of terminal cells.",
+      "minimum": 0,
+      "maximum": 200
+    },
+    "AccessKey": {
+      "type": "string",
+      "description": "A view key: one digit or lowercase letter, unique in its tree. While the view has the keys and the person's switch for the plugin is on, the key folds a collapsible box, presses a button, or moves the focus to a list, a table or a tree. A key never presses a button that is disabled, `primary`, has a `command` or a `copy`, or has a label with an approval-like or a destructive word: it only moves the focus to it.",
+      "pattern": "^[0-9a-z]$"
+    },
+    "TextElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Text"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "spans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Span"
+          }
+        },
+        "wrap": {
+          "type": "boolean",
+          "description": "Wraps long lines. With `false`, the TUI cuts each line at the view's edge, and Muse Code draws the text in the mono font, so text art lines up.",
+          "default": true
+        },
+        "truncate": {
+          "type": "string",
+          "const": "end",
+          "description": "`end`: each line of the text is one row, and a line that doesn't fit ends with `…`. Without it, `wrap` decides. Version 1 of `Text.truncate`: an app that draws it lists `Text.truncate@1` in `supported.elements`."
+        }
+      },
+      "required": [
+        "type",
+        "spans"
+      ],
+      "additionalProperties": false,
+      "description": "Styled text: one or more spans."
+    },
+    "Span": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TextSpan"
+        },
+        {
+          "$ref": "#/$defs/BarSpan"
+        }
+      ],
+      "description": "A run of a row, a cell or a `Text`: text with one style, or an inline bar. A span has `text` or `bar`, never both."
+    },
+    "TextSpan": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/ThemeRole"
+        },
+        "bold": {
+          "type": "boolean"
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "dim": {
+          "type": "boolean"
+        },
+        "underline": {
+          "type": "boolean"
+        },
+        "href": {
+          "type": "string",
+          "description": "The span is a link to this page: an `https:` or `http:` URL. The TUI draws it as a compact link where the target passes its checks, and as `text (url)` elsewhere. Muse Code opens it as it opens a `Link`. Version 1 of `Text.spans.href`, for a span anywhere: an app that draws it lists `Text.spans.href@1` in `supported.elements`.",
+          "pattern": "^https?://"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "Text with one style."
+    },
+    "ThemeRole": {
+      "type": "string",
+      "enum": [
+        "text",
+        "subtle",
+        "muted",
+        "accent",
+        "success",
+        "warning",
+        "error",
+        "blue",
+        "purple",
+        "teal",
+        "pink"
+      ],
+      "description": "A role from the app's theme, for a color: `text` for body text, `subtle` and `muted` for less important text, `accent` for emphasis, `success`, `warning` and `error` for a state, and the hues `blue`, `purple`, `teal` and `pink`, which carry no state. Without color, the TUI marks the states with `✓`, `!` and `✗`, and a hue with no mark. Version 1 of `ThemeRole.hues` adds the four hues: an app that draws them lists `ThemeRole.hues@1` in `supported.elements`."
+    },
+    "BarSpan": {
+      "type": "object",
+      "properties": {
+        "bar": {
+          "type": "number",
+          "description": "How full the bar is, from 0 to 1. Version 1 of `Text.spans.bar`: an app that draws the bar span lists `Text.spans.bar@1` in `supported.elements`.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "width": {
+          "type": "integer",
+          "description": "The bar's width in cells, from 1 to 200. Version 1 of `Text.spans.width`, listed as `Text.spans.width@1` with `Text.spans.bar`.",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "role": {
+          "$ref": "#/$defs/ThemeRole",
+          "description": "The fill's color. `accent` when absent."
+        },
+        "label": {
+          "type": "string",
+          "description": "Words after the bar, such as the level as a number, which also name the bar for screen readers. Version 1 of `Text.spans.label`, listed as `Text.spans.label@1` with `Text.spans.bar`."
+        }
+      },
+      "required": [
+        "bar",
+        "width"
+      ],
+      "additionalProperties": false,
+      "description": "An inline bar, such as a CPU level in a row. Version 1 of `Text.spans.bar`, for a span anywhere."
+    },
+    "ListElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "List"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ListItem"
+          }
+        },
+        "selectable": {
+          "type": "boolean",
+          "default": false
+        },
+        "selected": {
+          "$ref": "#/$defs/ElementKey",
+          "description": "The `key` of the row selected at first, and again each time `revision` rises."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Raise it to select `selected` in place of the person's pick. 0 when it is absent.",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "cursorEvents": {
+          "type": "boolean",
+          "description": "In a selectable list, the app sends a `cursor` event with the row's `key` each time the cursor rests on a row for 150 ms after the person moves it. Version 1 of `List.cursorEvents`: an app that sends them lists `List.cursorEvents@1` in `supported.elements`.",
+          "default": false
+        },
+        "accessKey": {
+          "$ref": "#/$defs/AccessKey",
+          "description": "The list's view key, which moves the focus to it and sends nothing. Version 1 of `List.accessKey`: an app that binds it lists `List.accessKey@1` in `supported.elements`."
+        }
+      },
+      "required": [
+        "type",
+        "items"
+      ],
+      "additionalProperties": false,
+      "description": "A list of rows. In a selectable list, the person moves among the rows and picks one, so a selectable list needs a `key`. The app keeps the person's pick, and a new tree doesn't change it unless `revision` rises.",
+      "if": {
+        "properties": {
+          "selectable": {
+            "const": true
+          }
+        },
+        "required": [
+          "selectable"
+        ]
+      },
+      "then": {
+        "required": [
+          "key"
+        ]
+      }
+    },
+    "ListItem": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "label": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string",
+          "description": "Words after the label, less prominent."
+        },
+        "role": {
+          "$ref": "#/$defs/ThemeRole"
+        },
+        "checked": {
+          "type": "boolean",
+          "description": "In a selectable `List`, gives the row a check box, checked or not checked, which screen readers announce in place of selected. A pick still sends `select`, and the plugin's next tree sets the new state. There is no partly checked state. Version 1 of `List.items.checked`: an app that draws it lists `List.items.checked@1` in `supported.elements`."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "row",
+            "heading",
+            "note"
+          ],
+          "description": "`row`: a row, which the person can pick in a selectable list. `heading`: a heading over the rows after it, which the cursor skips and which shows only its label. `note`: a dim row, which the person can't pick. Neither a heading nor a note sends an event or has a check box. In Muse Code, the arrow keys stop on a note, so that screen readers reach it. `host.supports(\"List.items.kind@1\")` says whether the app draws them.",
+          "default": "row"
+        },
+        "busy": {
+          "type": "boolean",
+          "description": "Shows a busy mark after the label, which the app animates also while the view doesn't have the focus, and holds still when the person asks for reduced motion. Version 1 of `List.items.busy`: an app that draws it lists `List.items.busy@1` in `supported.elements`."
+        },
+        "hint": {
+          "type": "string",
+          "description": "A one-line hint about the row, which the app shows while the row has the focus. Muse Code shows it in a line under the tree and gives it to screen readers as the row's description. Version 1 of `List.items.hint`: an app that draws it lists `List.items.hint@1` in `supported.elements`."
+        },
+        "spans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Span"
+          },
+          "description": "The row's content as spans, which the app draws in place of `label`, and whose text screen readers read. A text span without a `role` takes the row's `role`. `detail` follows the spans. Version 1 of `List.items.spans`: an app that draws it lists `List.items.spans@1` in `supported.elements`."
+        }
+      },
+      "required": [
+        "key",
+        "label"
+      ],
+      "additionalProperties": false,
+      "description": "A row of a list."
+    },
+    "ButtonElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Button"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "label": {
+          "type": "string"
+        },
+        "variant": {
+          "type": "string",
+          "enum": [
+            "primary",
+            "secondary"
+          ],
+          "default": "secondary"
+        },
+        "disabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "command": {
+          "$ref": "#/$defs/ToolName",
+          "description": "The `id` of one of the manifest's `contributes.commands`."
+        },
+        "pressed": {
+          "type": "boolean",
+          "description": "Makes the button a toggle, such as a tab or an on/off switch, and says whether it is pressed. A press still sends `press`, and the plugin's next tree sets the new state. A choice of one among several uses a selectable `List`. Version 1 of `Button.pressed`: an app that draws it lists `Button.pressed@1` in `supported.elements`."
+        },
+        "hint": {
+          "type": "string",
+          "description": "A one-line hint about the button, which the app shows while the button has the focus. Muse Code shows it in a line under the tree and gives it to screen readers as the button's description. Version 1 of `Button.hint`: an app that draws it lists `Button.hint@1` in `supported.elements`."
+        },
+        "copy": {
+          "type": "string",
+          "description": "Text that a press copies, with no round trip to the plugin: the press sends no `press` and runs no `command`, so copy wins when both are set (the SDK refuses a Button with both). Muse Code copies it under `env.clipboard`, so the plugin needs that capability, and shows a notice that names the plugin. Version 1 of `Button.copy`: an app that draws it lists `Button.copy@1` in `supported.elements`.",
+          "maxLength": 65536
+        },
+        "accessKey": {
+          "$ref": "#/$defs/AccessKey",
+          "description": "The button's view key, which presses it as Enter does and moves the focus to it. On a button that is disabled, `primary`, has a `command` or a `copy`, or has a label with an approval-like or a destructive word, the key only moves the focus to it. Version 1 of `Button.accessKey`: an app that binds it lists `Button.accessKey@1` in `supported.elements`."
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "label"
+      ],
+      "additionalProperties": false,
+      "description": "A button. With `command`, a press runs that command of the plugin as a call that the person started. Without it, a press sends the plugin a `press` event. Muse Code runs the command only in a view that a `views.show` action opened. In a view that the person opened, it refuses the call, and the press does nothing, so a button there leaves out `command` and runs the work on its `press`."
+    },
+    "ToolName": {
+      "type": "string",
+      "description": "An MCP tool's name: 1 to 128 letters, digits, `_`, `-` or `.`. Muse Code refuses a name that reads as one of its own, such as `browser`.",
+      "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+    },
+    "DividerElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Divider"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "A line between elements."
+    },
+    "TableElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Table"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableColumn"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableRow"
+          }
+        },
+        "header": {
+          "type": "boolean",
+          "description": "Shows the columns' titles in a header row. Without the row, the titles still name the columns for screen readers. `host.supports(\"Table.header@1\")` says whether the app draws it.",
+          "default": true
+        },
+        "selectable": {
+          "type": "boolean",
+          "description": "The person can pick a row, and Enter on a row sends a `select` event with the row's `key`. `host.supports(\"Table.selectable@1\")` says whether the app draws it.",
+          "default": false
+        },
+        "selected": {
+          "$ref": "#/$defs/ElementKey",
+          "description": "The `key` of the row selected at first, and again each time `revision` rises. `host.supports(\"Table.selected@1\")` says whether the app selects it."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Raise it to select `selected` in place of the person's pick. 0 when it is absent. `host.supports(\"Table.revision@1\")` says whether the app reads it.",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "accessKey": {
+          "$ref": "#/$defs/AccessKey",
+          "description": "The table's view key, which moves the focus to it and sends nothing. Version 1 of `Table.accessKey`: an app that binds it lists `Table.accessKey@1` in `supported.elements`."
+        }
+      },
+      "required": [
+        "type",
+        "columns",
+        "rows"
+      ],
+      "additionalProperties": false,
+      "description": "A table: its columns, and rows that hold one cell for each column. In a selectable table, the person moves among the rows and picks one, as in a selectable list, so a selectable table needs a `key`. The app keeps the person's pick, and a new tree doesn't change it unless `revision` rises. Each cell counts as an element toward the tree's limit.",
+      "if": {
+        "properties": {
+          "selectable": {
+            "const": true
+          }
+        },
+        "required": [
+          "selectable"
+        ]
+      },
+      "then": {
+        "required": [
+          "key"
+        ]
+      }
+    },
+    "TableColumn": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "title": {
+          "type": "string",
+          "description": "The column's title, in the header row, which also names the column for screen readers."
+        },
+        "width": {
+          "$ref": "#/$defs/Cells",
+          "description": "The column's width. Without it, the column fits its content."
+        },
+        "align": {
+          "type": "string",
+          "enum": [
+            "start",
+            "end"
+          ],
+          "description": "`end` sets the column's cells at its right edge, and its title with them. Version 1 of `Table.columns.align` in a `Table`: an app that draws it lists `Table.columns.align@1` in `supported.elements`. In a `Tree`, it comes with `Tree.columns`.",
+          "default": "start"
+        }
+      },
+      "required": [
+        "key",
+        "title"
+      ],
+      "additionalProperties": false,
+      "description": "A column of a table."
+    },
+    "TableRow": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableCell"
+          },
+          "description": "The row's cells, in the order of the columns: text, a span, or a list of spans. `host.supports(\"Table.rows.cells@1\")` says whether the app draws a span's style, and `Table.rows.cells@2` whether it draws a list of spans in one cell."
+        }
+      },
+      "required": [
+        "key",
+        "cells"
+      ],
+      "additionalProperties": false,
+      "description": "A row of a table."
+    },
+    "TableCell": {
+      "$ref": "#/$defs/Cell",
+      "description": "A cell of a table."
+    },
+    "Cell": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/Span"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Span"
+          }
+        }
+      ],
+      "description": "A cell: its text, one span (text with one style, or an inline bar), or a list of spans, which draw in one row."
+    },
+    "InputElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Input"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string",
+          "description": "The text the field starts with, and its text again each time `revision` rises.",
+          "default": ""
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Raise it to put `value` in the field in place of the draft. 0 when it is absent.",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "placeholder": {
+          "type": "string",
+          "description": "Words in the empty field."
+        },
+        "secret": {
+          "type": "boolean",
+          "description": "The field hides its text, which goes to the plugin only when the person presses Enter.",
+          "default": false
+        },
+        "change": {
+          "type": "string",
+          "enum": [
+            "submit",
+            "debounced"
+          ],
+          "description": "`submit`: the plugin hears the text when the person presses Enter. `debounced`: also 150 ms after the last change.",
+          "default": "submit"
+        },
+        "disabled": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "label"
+      ],
+      "additionalProperties": false,
+      "description": "A text field. The TUI keeps what the person types (the draft), and a new tree doesn't change it unless `revision` rises. The TUI holds at most 4,096 bytes of UTF-8 in the field, and Muse Code holds any length, so the plugin checks the length of each `input` and `submit` value."
+    },
+    "SelectElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Select"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "label": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SelectOption"
+          }
+        },
+        "value": {
+          "type": "string",
+          "description": "The `value` of the option chosen at first, and again each time `revision` rises."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Raise it to choose `value` in place of the person's choice. 0 when it is absent.",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "disabled": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "label",
+        "options"
+      ],
+      "additionalProperties": false,
+      "description": "A choice among options. The TUI keeps the person's choice, and a new tree doesn't change it unless `revision` rises."
+    },
+    "SelectOption": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "label"
+      ],
+      "additionalProperties": false,
+      "description": "An option of a select."
+    },
+    "TabsElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Tabs"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "tabs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TabsTab"
+          },
+          "description": "The tabs, in order, each with a `key` of its own. Each tab counts as an element toward the tree's limit."
+        },
+        "selected": {
+          "$ref": "#/$defs/ElementKey",
+          "description": "The `key` of the chosen tab."
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "tabs",
+        "selected"
+      ],
+      "additionalProperties": false,
+      "description": "A strip of tabs: a choice of one among several that takes one focus stop, for a view whose content the plugin switches. The app marks the tab that `selected` names. The person moves among the tabs with the arrow keys and picks one with Enter, or with a click in Muse Code: a pick sends a `select` event with the tab's `key`, and the plugin's next tree names the tab it chose and shows its content. `host.supports(\"Tabs@1\")` says whether the app draws it."
+    },
+    "TabsTab": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "label"
+      ],
+      "additionalProperties": false,
+      "description": "A tab of a strip."
+    },
+    "LinkElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Link"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "text": {
+          "type": "string"
+        },
+        "href": {
+          "type": "string",
+          "description": "The page: an `https:` or `http:` URL.",
+          "pattern": "^https?://"
+        }
+      },
+      "required": [
+        "type",
+        "text",
+        "href"
+      ],
+      "additionalProperties": false,
+      "description": "A link to a web page."
+    },
+    "MarkdownElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Markdown"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "Text in Markdown, which the TUI draws with its own styles."
+    },
+    "CodeElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Code"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "source": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string",
+          "description": "The code's language, for its colors."
+        }
+      },
+      "required": [
+        "type",
+        "source"
+      ],
+      "additionalProperties": false,
+      "description": "Code, shown as it is."
+    },
+    "ProgressElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Progress"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "value": {
+          "type": "number",
+          "description": "From 0, nothing done, to 1, all done.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "indeterminate": {
+          "type": "boolean",
+          "description": "A bar with no known end, which ignores `value`. When it is absent, it is true without `value` and false with it, as HTML's progress bar does; `false` with no `value` draws an empty bar."
+        },
+        "label": {
+          "type": "string",
+          "description": "Words beside the bar."
+        },
+        "width": {
+          "$ref": "#/$defs/Cells",
+          "description": "The bar's width. Without it, the bar takes the free width of its line. `host.supports(\"Progress.width@1\")` says whether the app draws it."
+        },
+        "role": {
+          "$ref": "#/$defs/ThemeRole",
+          "description": "The bar's color, from the theme. Without color, the TUI marks `success`, `warning` and `error` as it marks text, and Muse Code shows the mark beside the color. `host.supports(\"Progress.role@1\")` says whether the app draws it."
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "A progress bar: how far the work is, as `value`, or `indeterminate` when that isn't known."
+    },
+    "MeterElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Meter"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "value": {
+          "type": "number",
+          "description": "From 0, empty, to 1, full.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "label": {
+          "type": "string",
+          "description": "Words beside the bar, such as the level as a number."
+        },
+        "width": {
+          "$ref": "#/$defs/Cells",
+          "description": "The bar's width. Without it, the bar takes the free width of its line."
+        },
+        "role": {
+          "$ref": "#/$defs/ThemeRole",
+          "description": "The bar's color, from the theme. Without color, the TUI marks `success`, `warning` and `error` as it marks text, and Muse Code shows the mark beside the color."
+        }
+      },
+      "required": [
+        "type",
+        "value"
+      ],
+      "additionalProperties": false,
+      "description": "A level, such as CPU use, memory or a quota: a bar that `value` fills, with no indeterminate state. Muse Code announces it as a meter. `host.supports(\"Meter@1\")` says whether the app draws it."
+    },
+    "TreeViewElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Tree"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TreeNode"
+          },
+          "description": "The top nodes. Node keys are unique in the tree."
+        },
+        "selectable": {
+          "type": "boolean",
+          "description": "The person can pick a node, and Enter on a node sends a `select` event with the node's `key`.",
+          "default": false
+        },
+        "selected": {
+          "$ref": "#/$defs/ElementKey",
+          "description": "The `key` of the node selected at first, and again each time `revision` rises."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Raise it to select `selected` in place of the person's pick, and to open and close the nodes as their `open` says. 0 when it is absent.",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "cursorEvents": {
+          "type": "boolean",
+          "description": "In a selectable tree, the app sends a `cursor` event with the node's `key` each time the cursor rests on a node for 150 ms after the person moves it. Version 1 of `Tree.cursorEvents`: an app that sends them lists `Tree.cursorEvents@1` in `supported.elements`.",
+          "default": false
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableColumn"
+          },
+          "description": "Columns after the node column, which holds the guides, the open mark and each node's spans or label. The node column takes the width that the columns leave. When it would get fewer than 10 cells, the app drops columns from the right until it has 10. Column keys are unique in the tree, and each column counts as an element toward the tree's limit. Version 1 of `Tree.columns`: an app that draws it lists `Tree.columns@1` in `supported.elements`."
+        },
+        "accessKey": {
+          "$ref": "#/$defs/AccessKey",
+          "description": "The tree's view key, which moves the focus to it and sends nothing. Version 1 of `Tree.accessKey`: an app that binds it lists `Tree.accessKey@1` in `supported.elements`."
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "nodes"
+      ],
+      "additionalProperties": false,
+      "description": "A tree of nodes, the `Tree` element: each parent node opens and closes, under guides that the app draws, and each node can have cells in the tree's `columns`. The app keeps which nodes are open and, in a selectable tree, the person's pick, and a new tree changes neither unless `revision` rises. Enter picks a node in a selectable tree, and opens or closes a parent node in any other tree. Each node counts as an element toward the tree's limits, and each level of nodes as a level of its depth. `host.supports(\"Tree@1\")` says whether the app draws it."
+    },
+    "TreeNode": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "label": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string",
+          "description": "Words after the label, less prominent."
+        },
+        "role": {
+          "$ref": "#/$defs/ThemeRole"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TreeNode"
+          },
+          "description": "The node's children. A node with `children`, even an empty list, is a parent, which the person opens and closes."
+        },
+        "open": {
+          "type": "boolean",
+          "description": "A parent is open when it first appears, and again each time the tree's `revision` rises.",
+          "default": false
+        },
+        "hint": {
+          "type": "string",
+          "description": "A one-line hint about the node, which the app shows while the node has the focus. Muse Code shows it in a line under the tree and gives it to screen readers as the node's description. Version 1 of `Tree.nodes.hint`: an app that draws it lists `Tree.nodes.hint@1` in `supported.elements`."
+        },
+        "checked": {
+          "type": "boolean",
+          "description": "In a selectable `Tree`, gives the node a check box, checked or not checked, which screen readers announce in place of selected. A pick still sends `select`, and the plugin's next tree sets the new state. There is no partly checked state. Version 1 of `Tree.nodes.checked`: an app that draws it lists `Tree.nodes.checked@1` in `supported.elements`."
+        },
+        "busy": {
+          "type": "boolean",
+          "description": "Shows a busy mark after the label, which the app animates also while the view doesn't have the focus, and holds still when the person asks for reduced motion. Version 1 of `Tree.nodes.busy`: an app that draws it lists `Tree.nodes.busy@1` in `supported.elements`."
+        },
+        "spans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Span"
+          },
+          "description": "The node's content as spans, as a `List` row's `spans`. Version 1 of `Tree.nodes.spans`: an app that draws it lists `Tree.nodes.spans@1` in `supported.elements`."
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Cell"
+          },
+          "description": "The node's cells, one for each of the tree's `columns`, in their order. Extra cells don't draw, and missing cells draw empty. Each cell, and each span of a cell that is a list of spans, counts as an element toward the tree's limit. Version 1 of `Tree.nodes.cells`, with `Tree.columns`: an app that draws them lists `Tree.nodes.cells@1` in `supported.elements`."
+        }
+      },
+      "required": [
+        "key",
+        "label"
+      ],
+      "additionalProperties": false,
+      "description": "A node of a `Tree`."
+    },
+    "SparklineElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "Sparkline"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NonNegativeNumber"
+          },
+          "description": "The values, oldest first.",
+          "minItems": 1,
+          "maxItems": 200
+        },
+        "max": {
+          "type": "number",
+          "description": "The value of a full cell. The largest value when absent.",
+          "exclusiveMinimum": 0
+        },
+        "label": {
+          "type": "string",
+          "description": "Words after the chart, which also name it for screen readers."
+        },
+        "role": {
+          "$ref": "#/$defs/ThemeRole",
+          "description": "The chart's color, from the theme. `accent` when absent."
+        },
+        "width": {
+          "type": "integer",
+          "description": "The chart's width in cells, from 1 to 200. Without it, one cell for each value, up to the free width.",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": [
+        "type",
+        "values"
+      ],
+      "additionalProperties": false,
+      "description": "A small chart of recent values, such as merges an hour. The TUI draws one cell for each value, the newest at the right. Muse Code draws a chart and gives screen readers the label, the last value and the largest. It counts as one element toward the tree's limit. `host.supports(\"Sparkline@1\")` says whether the app draws it."
+    },
+    "NonNegativeNumber": {
+      "type": "number",
+      "description": "A number that isn't below 0.",
+      "minimum": 0
+    },
+    "UnknownElement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "The element's type, which isn't one of the 16 types above.",
+          "pattern": "^(?!(?:Box|Text|List|Button|Divider|Table|Input|Select|Tabs|Link|Markdown|Code|Progress|Meter|Tree|Sparkline)$)"
+        },
+        "key": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "fallback": {
+          "type": "string",
+          "description": "Plain text that the TUI shows in the element's place."
+        }
+      },
+      "required": [
+        "type",
+        "fallback"
+      ],
+      "additionalProperties": {},
+      "description": "An element of a type that a later plugin API version adds. A TUI that doesn't know the type draws the element's `fallback` in its place, and draws the rest of the tree."
+    },
+    "StatePatch": {
+      "type": "object",
+      "properties": {
+        "view": {
+          "type": "string",
+          "description": "The view's ID: the manifest's `contributes.views[].id`.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "version": {
+          "type": "integer",
+          "description": "The state's version after this push: the last one plus 1. A page applies a patch only on the version before it, drops an older one, and reads the whole state again when a version is missing. A whole state replaces the held one whatever its version, so the first push of a restarted server sets the page right. So does the first push of a view that the server registered again, whose version starts at 1 again: it goes at once, whole and with its tree, null included.",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "tree": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tree"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The view's new tree when it changed: at most 256 KiB as JSON text, or null when the view's `tui` renderer makes none now. A push without `tree` keeps the tree that the page holds."
+        },
+        "patch": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StatePatchStep"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "patch",
+        "version",
+        "view"
+      ],
+      "additionalProperties": false,
+      "description": "The change from the last version, as RFC 6902 JSON Patch steps: at most 64 KiB as JSON text."
+    },
+    "StatePatchStep": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StateWriteStep"
+        },
+        {
+          "$ref": "#/$defs/StateRemoveStep"
+        }
+      ],
+      "description": "One step of a state patch: RFC 6902 JSON Patch's `add`, `remove` or `replace`."
+    },
+    "StateWriteStep": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "enum": [
+            "add",
+            "replace"
+          ]
+        },
+        "path": {
+          "$ref": "#/$defs/StatePointer"
+        },
+        "value": {}
+      },
+      "required": [
+        "op",
+        "path",
+        "value"
+      ],
+      "additionalProperties": false,
+      "description": "An `add` or a `replace` of `value` at `path`."
+    },
+    "StatePointer": {
+      "type": "string",
+      "description": "Where a patch step acts in the state: an RFC 6901 JSON Pointer, `\"\"` for the whole state.",
+      "pattern": "^(/([^~/]|~[01])*)*$"
+    },
+    "StateRemoveStep": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "remove"
+        },
+        "path": {
+          "$ref": "#/$defs/StatePointer"
+        }
+      },
+      "required": [
+        "op",
+        "path"
+      ],
+      "additionalProperties": false,
+      "description": "A `remove` of the value at `path`."
+    },
+    "FromPlugin": {
+      "type": "object",
+      "properties": {
+        "extension": {
+          "$ref": "#/$defs/MusePluginEcho",
+          "description": "In the server's `initialize` result, as `capabilities.extensions[\"muse/plugin\"]`: its own object."
+        },
+        "notifications": {
+          "$ref": "#/$defs/ServerNotifications",
+          "description": "The server's notifications, by method: what each one's `params` hold. The app never answers them."
+        },
+        "resultMeta": {
+          "$ref": "#/$defs/ResultMeta",
+          "description": "What Muse Code reads in a tool result's `_meta`, by key."
+        },
+        "requests": {
+          "$ref": "#/$defs/BridgeRequests",
+          "description": "The bridge requests from a view, by method: what each one's `params` hold."
+        },
+        "serverRequests": {
+          "$ref": "#/$defs/ServerRequests",
+          "description": "The server's requests to the app, by method: what each one's `params` hold."
+        },
+        "appResults": {
+          "$ref": "#/$defs/AppResults",
+          "description": "The result of each request from the app, by method."
+        },
+        "hookAnswers": {
+          "$ref": "#/$defs/HookAnswers",
+          "description": "The answer of each call of a plugin's hook tool, by event: what the tool's result carries in `structuredContent`."
+        },
+        "readMeta": {
+          "$ref": "#/$defs/ReadRequestMeta",
+          "description": "What a view adds to its `resources/read`'s `_meta`, by key."
+        },
+        "messageMeta": {
+          "$ref": "#/$defs/MessageMetaKeys",
+          "description": "What a view adds to its `ui/message`'s `_meta`, by key."
+        },
+        "viewNotifications": {
+          "$ref": "#/$defs/ViewNotices",
+          "description": "A view's notifications to the app, by method: what each one's `params` hold. The app never answers them."
+        }
+      },
+      "additionalProperties": false,
+      "description": "What a plugin's server or view sends."
+    },
+    "MusePluginEcho": {
+      "type": "object",
+      "properties": {
+        "api": {
+          "type": "string",
+          "description": "The plugin API versions that the server works with, as `^MAJOR.MINOR`, like the manifest's `extensions[\"ai.meta.dev\"].api`. The app fails the start when it can't serve them."
+        }
+      },
+      "required": [
+        "api"
+      ],
+      "additionalProperties": false,
+      "description": "What the server sends in its own `initialize` result as `capabilities.extensions[\"muse/plugin\"]`, to turn the extension on. Without it, the connection is core MCP only: the app pushes nothing and acts on no `muse/` notification, and a manifest that declares Muse features (a capability, a command, a menu item, a key, a setting, a toast group or a `when` default) fails its start. The app turns the extension on when it reads the echo, so send `muse/` notifications only after the app's `notifications/initialized`: one sent beside the echo can come too early. The SDK's `host.ready` resolves at that notice."
+    },
+    "ServerNotifications": {
+      "type": "object",
+      "properties": {
+        "muse/toast": {
+          "$ref": "#/$defs/Toast"
+        },
+        "muse/progress": {
+          "$ref": "#/$defs/ProgressNote"
+        },
+        "muse/badge": {
+          "$ref": "#/$defs/Badge"
+        },
+        "muse/when": {
+          "$ref": "#/$defs/WhenNotification"
+        },
+        "muse/view-state": {
+          "$ref": "#/$defs/ViewStatePush"
+        },
+        "muse/status": {
+          "$ref": "#/$defs/StatusUpdate"
+        },
+        "muse/threads/mark": {
+          "$ref": "#/$defs/SessionMark",
+          "description": "A later mark of a thread that the plugin started, with the proposal `sessions.mark@1`."
+        }
+      },
+      "additionalProperties": false,
+      "description": "The server's notifications, by method. It sends them only after the app's `notifications/initialized`."
+    },
+    "Toast": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "What the toast says.",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "tone": {
+          "type": "string",
+          "enum": [
+            "info",
+            "error"
+          ],
+          "description": "`info` when it is absent. An `error` toast has the error tint."
+        },
+        "group": {
+          "type": "string",
+          "description": "The `id` of one of the manifest's `contributes.toastGroups`."
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToastAction"
+          },
+          "description": "The toast's button. Picking it runs a command of the plugin as a call that the person started.",
+          "maxItems": 1
+        },
+        "os": {
+          "type": "boolean",
+          "description": "`true` also posts the toast as an OS notification under the plugin's name, while none of Muse Code's windows has the focus, unless the person turned OS notifications off on the plugin's card or turned Muse Code's notifications off. It is still one toast of the 5 in any 60 s, and the toast still shows in the app's window."
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/toast`, from the server, with the `toasts` capability: a toast in the app's window. Its first line is the plugin's name. It shows for 30 s, and the app never answers it. A plugin has at most one toast on screen, and at most 5 in any 60 s: the app drops the rest."
+    },
+    "ToastAction": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "The button's words. Muse Code drops a toast whose label reads as one of its own names, such as Allow.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "command": {
+          "type": "string",
+          "description": "The `id` of one of the manifest's `contributes.commands`."
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "What the command gets as `_meta[\"muse/command\"].args`: a JSON object of at most 1,024 characters."
+        }
+      },
+      "required": [
+        "label",
+        "command"
+      ],
+      "additionalProperties": false,
+      "description": "A toast's button, which runs one of the plugin's commands. The plugin needs to get commands."
+    },
+    "ProgressNote": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The item's ID, which the plugin picks.",
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "begin",
+            "report",
+            "end"
+          ],
+          "description": "`begin` starts the item, or starts it again. `report` changes it. `end` ends it."
+        },
+        "message": {
+          "type": "string",
+          "description": "Words for a person, after the percent. The app shows at most 1,000 characters."
+        },
+        "progress": {
+          "type": "number",
+          "description": "How far the work is. With `total` above 0, the app shows the percent."
+        },
+        "total": {
+          "type": "number"
+        },
+        "cancellable": {
+          "type": "boolean",
+          "description": "On `begin`: the person may cancel the item on the plugin's Settings card."
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/progress`, from the server: progress of the plugin's own work. The app shows the latest note, the plugin's calls' included, on the plugin's own surfaces: its views' titles, its rows in the Plugins menus and its Settings card. The app never answers it. A plugin has at most 16 items at a time."
+    },
+    "Badge": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "description": "A whole number from 0. A row shows up to 99, and `99+` above that.",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "count"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/badge`, from the server: a count on the plugin's own rows in the app, which are its pinned item in the sidebar and its rows in the Plugins menus. The app never answers it. A count of 0 removes the badge."
+    },
+    "WhenNotification": {
+      "type": "object",
+      "properties": {
+        "keys": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/WhenValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "The keys to set, by name: 1 to 64 letters, digits, `_` or `-`, starting with a letter. `null` gives a key back its `whenDefaults` value. A plugin has at most 64 keys, its defaults included."
+        }
+      },
+      "required": [
+        "keys"
+      ],
+      "additionalProperties": false,
+      "description": "The params of `muse/when`: a notification from the plugin's server that sets its own `when` keys, `plugin.<id>.<key>` in a clause. Muse Code never answers it, and it needs no capability. While the server doesn't run, the keys have their `whenDefaults` values."
+    },
+    "WhenValue": {
+      "type": [
+        "boolean",
+        "string",
+        "number"
+      ],
+      "description": "The value of a `when` key.",
+      "maxLength": 256
+    },
+    "StatusUpdate": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ContributionId",
+          "description": "The `id` of one of the manifest's `contributes.statusItems`."
+        },
+        "text": {
+          "type": "string",
+          "description": "What the item says after its title. An empty text clears the item. Each app shows its first 48 characters."
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "error"
+          ],
+          "description": "`warning` and `error` add a mark, `!` and `✗`, and a color."
+        },
+        "ttlMs": {
+          "type": "integer",
+          "description": "How long the text stays current, in milliseconds. After it, the item shows as stale until the plugin sets or clears it again, or stops. With no `ttlMs`, the text stays current.",
+          "minimum": 1000,
+          "maximum": 86400000
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "severity"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/status`, from the server, with the `status` capability: sets or clears one of its status items, which the TUI shows in its status bar and Muse Code Desktop in a row under the composer."
+    },
+    "ContributionId": {
+      "type": "string",
+      "description": "An ID that is unique in its list: 1 to 128 letters, digits, `_`, `-` or `.`.",
+      "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+    },
+    "SessionMark": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "type": "string",
+          "description": "The thread, by the plugin's own ID for it: `muse/notifications/sessions/thread-started` gives it for a start with a `ref`, and a command's call names it in `thread.id`.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The label on the thread's row, as `sessions.startThread`'s `marks` set it: one line, with at least one character that isn't white space. `null` removes it.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[^\\r\\n\\u2028\\u2029]*$"
+        },
+        "group": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The thread's group, a section of the list headed \"{plugin}: {group}\": one line, with at least one character that isn't white space. A plugin has at most 16 groups among its threads. `null` takes the thread out of its group.",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "^[^\\r\\n\\u2028\\u2029]*$"
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "True pins the thread at the top of the list, and false unpins it."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "True archives the thread: it leaves the list for Settings ▸ Archive, its pin goes, and a notice that names the plugin offers Undo. False brings it back to the list."
+        }
+      },
+      "required": [
+        "thread"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/threads/mark`, from the server, with the `sessions.mark` capability (the proposal `sessions.mark@1`): changes how a thread that the plugin started shows in the person's thread list, with no person's act. It names the thread and at least one mark; a mark that it doesn't name stays as it is. The app never answers it. It changes only the list: it sends nothing to Muse and starts nothing. The app refuses a mark that the person set or changed on that thread, a thread that the plugin didn't start, and more than 60 marks from the plugin in any 60 s.",
+      "minProperties": 2
+    },
+    "ResultMeta": {
+      "type": "object",
+      "properties": {
+        "muse/actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "description": "One thing for the app to do for the person who started the call. The app does it only for a call that a person started (a settings button, a command, a `/` command, a call from a view they opened, or a view's call to a command right after they pressed in it), and only when the plugin's capabilities allow it. It never does it for a model's call, a mention search, a settings read or a view that the model or an app opened.",
+          "minItems": 1,
+          "maxItems": 1
+        },
+        "muse/viewState": {
+          "$ref": "#/$defs/ViewStateMeta",
+          "description": "A view's state now, in the result of a call of the view's tool without `muse/view` and without `muse/element`."
+        }
+      },
+      "additionalProperties": false,
+      "description": "What Muse Code reads in a tool result's `_meta`."
+    },
+    "Action": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ShowView"
+        },
+        {
+          "$ref": "#/$defs/NewThread"
+        },
+        {
+          "$ref": "#/$defs/StartThread"
+        },
+        {
+          "$ref": "#/$defs/OpenThread"
+        },
+        {
+          "$ref": "#/$defs/OpenInBrowser"
+        },
+        {
+          "$ref": "#/$defs/OpenFile"
+        },
+        {
+          "$ref": "#/$defs/ReconnectMachine"
+        }
+      ],
+      "description": "An action in a tool result."
+    },
+    "ShowView": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "views.show"
+        },
+        "view": {
+          "type": "string",
+          "description": "The view's ID.",
+          "maxLength": 128
+        },
+        "claim": {
+          "$ref": "#/$defs/ViewClaim",
+          "description": "For a `sidePanel` view: show the view's tab that claims `key`, else a new tab claimed for it, as `muse/views/claim` claims. The tab shows the plugin's name and `title`. For an `overlay` view: show the item that claims `key`, else a new item, whose open call gets `{ \"claim\": { key, title } }` as its arguments."
+        }
+      },
+      "required": [
+        "type",
+        "view"
+      ],
+      "additionalProperties": false,
+      "description": "Shows one of the plugin's own `global`, `thread`, `sidePanel` or `overlay` views: beside the thread of the view or command that made the call when the view has the `thread` placement, else in the center of the window. A `sidePanel` view shows as a tab in the side panel of the tab that made the call, else of that thread, and with no such side panel it doesn't show. An `overlay` view shows as an item over the window. A view that is already open doesn't open again. A `global`, `thread` or `sidePanel` view then gets the focus. An `overlay` item comes to the front, without the keys. A view that this action opens can't send messages, and its call carries an action only when it calls one of the plugin's commands within 5 seconds after the person clicks in it or presses Enter or Space in it. An overlay item's view is the exception. The window opens it as a view that the person opened, as it opens each overlay item. So a call from it that passes the view test carries an action. It can send a message to the selected thread right after the person clicks in it, and never starts a thread. Needs the `views.show` capability."
+    },
+    "NewThread": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "sessions.newThread"
+        },
+        "project": {
+          "$ref": "#/$defs/ThreadProject"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "Opens New Thread, with nothing sent, in `project` when the action names one, else in the project of the call's thread or file on this computer: a command's thread, the file of a command in the Files menu, or the thread beside the view that made the call. Without `project`, a call with none, such as a toast's action, a press in a view or a global view's call, opens nothing. Needs the `sessions.start` capability."
+    },
+    "ThreadProject": {
+      "type": "string",
+      "description": "The folder to open the thread in, as a folder URI: a `file://` folder is on this computer, and an `ssh://` folder is on a connected machine, which also needs the `sessions.startRemote` capability, and the manifest must not set `connectedMachines` to `false`. Any folder on those machines works. `workspace.projects`, `muse/project` and a command's thread name the folders that are open in Muse Code. A started thread in a folder outside the person's Projects asks the person first, and a folder that doesn't exist yet is created when its thread starts. A machine that Muse Code doesn't connect to, or a folder that the plugin may not use, starts nothing.",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "StartThread": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "sessions.startThread"
+        },
+        "prompt": {
+          "type": "string",
+          "description": "The first message: at most 8 KiB as UTF-8, with at least one character that isn't white space.",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "project": {
+          "$ref": "#/$defs/ThreadProject"
+        },
+        "open": {
+          "type": "boolean",
+          "description": "True opens the new thread in the window's active chat and gives it the focus, with no \"started a thread\" notification. Only for a call that a person started; Muse Code never does it for another call."
+        },
+        "display": {
+          "type": "string",
+          "description": "One short line that the chat shows for the first message, as \"From {plugin}: {display}\", in place of the whole prompt. The model still gets the whole prompt, and the person can always open \"Show full message\" to read it. Without it, the chat shows the whole prompt.",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\r\\n\\u2028\\u2029]*$"
+        },
+        "name": {
+          "type": "string",
+          "description": "The thread's name, on one line, such as \"SAGE: my-project\". The sidebar, the header and every other place that names the thread show it in place of the first prompt, as if the person had renamed the thread. The person can rename the thread later. Without it, the thread is named as any new thread is.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^\\r\\n\\u2028\\u2029]*$"
+        },
+        "context": {
+          "type": "string",
+          "description": "The plugin's context for the model: instructions or data, at most 32 KiB as UTF-8, with at least one character that isn't white space. The model reads it after the prompt, marked as the plugin's context, not as the person's words. The chat shows one line for the first message, `display` or else the prompt's first line, and keeps the prompt and this context behind \"Show full message\", where the person can always read them. So it must hold nothing that the person may not read. It grants nothing: no approval, model or permission changes.",
+          "minLength": 1,
+          "maxLength": 32768
+        },
+        "marks": {
+          "$ref": "#/$defs/ThreadMarks",
+          "description": "How the new thread shows in the person's thread list: its label, group and pin (`sessions.mark`)."
+        },
+        "ref": {
+          "$ref": "#/$defs/ThreadRef"
+        },
+        "sidePanel": {
+          "$ref": "#/$defs/ThreadSidePanel"
+        }
+      },
+      "required": [
+        "type",
+        "prompt"
+      ],
+      "additionalProperties": false,
+      "description": "Starts a thread with `prompt` as its first message, in the project that `sessions.newThread` uses, `project` when it names one. The thread shows in the sidebar and doesn't take the focus, unless `open` is true. Its first message shows the plugin's name, and Muse Code tells the person that the plugin started it. Needs the `sessions.start` capability."
+    },
+    "ThreadMarks": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "A short label on the thread's row, such as the plugin's product name. One line, with at least one character that isn't white space.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[^\\r\\n\\u2028\\u2029]*$"
+        },
+        "group": {
+          "type": "string",
+          "description": "The group: the thread shows in a section of the list headed \"{plugin}: {group}\", with the plugin's other threads of that group, such as one project's threads. One line, with at least one character that isn't white space. A plugin has at most 16 groups among its threads.",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "^[^\\r\\n\\u2028\\u2029]*$"
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "True pins the thread at the top of the list."
+        }
+      },
+      "additionalProperties": false,
+      "description": "How the new thread shows in the person's thread list: a label on its row, a group that is a section of its own, and a pin. Needs the `sessions.mark` capability, with the proposal `sessions.mark@1`. Without it, the thread starts with no marks. The person can remove each mark, and after that the plugin can't set that mark on that thread again.",
+      "minProperties": 1
+    },
+    "ThreadSidePanel": {
+      "type": "object",
+      "properties": {
+        "view": {
+          "type": "string",
+          "description": "The `id` of one of the plugin's own views with the `sidePanel` placement. Any other view refuses the action, and no thread starts.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "path": {
+          "type": "string",
+          "description": "The page inside the view, as a plugin link's `path` names it: it starts with `/` and has no `#`. Without it, the page is `/`.",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^/[^#]*$"
+        }
+      },
+      "required": [
+        "view"
+      ],
+      "additionalProperties": false,
+      "description": "The plugin's side-panel page for a thread that it starts. The first time in each run of Muse Code that the person opens the thread, its side panel shows the view's tab at `path`, without taking the focus. A tab that the person closes stays closed until Muse Code runs again, and a plugin that is turned off or stopped shows no tab. The view reads the page in the host context field `muse/deepLink`, as it does for a plugin link."
+    },
+    "OpenThread": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "sessions.openThread"
+        },
+        "thread": {
+          "type": "string",
+          "description": "The plugin's own ID for the thread, as `muse/notifications/sessions/thread-started` or a command's `thread.id` gives it.",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "type",
+        "thread"
+      ],
+      "additionalProperties": false,
+      "description": "Opens one of the person's threads in the window's active chat and gives it the focus, as a click on its row in the sidebar does: the thread whose ID is `thread`. Only for a call that a person started. A thread that Muse Code can't find opens nothing, and Muse Code tells the person so. Needs the `sessions.start` capability."
+    },
+    "OpenInBrowser": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "env.openInBrowser"
+        },
+        "url": {
+          "type": "string",
+          "description": "The page: an `https:` or `http:` URL that names no address on this computer or its local network.",
+          "maxLength": 8192
+        }
+      },
+      "required": [
+        "type",
+        "url"
+      ],
+      "additionalProperties": false,
+      "description": "Opens a page in a new tab of Muse Code's browser, in the side panel of the thread that the call came from, when the window shows that thread: a command's thread, or the thread that the calling view shows beside. A call with no such thread opens the page in the person's web browser instead, as for a settings button, a toast's action, a press in a view or a global view's call. The tab is named for the plugin and has the person's sign-ins in Muse Code's browser. It never replaces a tab that is already open, and the plugin learns nothing about it. Needs the `env.browser` capability."
+    },
+    "OpenFile": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "workspace.openFile"
+        },
+        "folder": {
+          "type": "string",
+          "description": "The project folder: the `uri` of a project in `muse/notifications/workspace/projects-changed`.",
+          "maxLength": 4096
+        },
+        "path": {
+          "type": "string",
+          "description": "The file inside the folder, as a relative path with `/` between its parts and no `..` part. The file's real path, with each link followed, must be inside the folder's.",
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "type",
+        "folder",
+        "path"
+      ],
+      "additionalProperties": false,
+      "description": "Shows a file in one of the project folders open on this computer: in the viewer of a running plugin that opens its type, else in the Files tab when Files is on and the file is in the shown thread's folder, else in the person's editor when the editor's app is there. Otherwise the app refuses the action and says why. The app never runs the file, never shows it in the Finder and never opens it with the system's default app. A viewer that it opens can't send messages, and its calls carry no action. Needs the `workspace.open` capability."
+    },
+    "ReconnectMachine": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "machines.reconnect"
+        },
+        "machine": {
+          "type": "string",
+          "description": "The machine's `id`, from `muse/notifications/machines/changed`: an SSH machine, never this computer.",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "type",
+        "machine"
+      ],
+      "additionalProperties": false,
+      "description": "Reconnects a machine whose connection failed or closed, as its Retry does. It never asks for a passkey, so a machine that needs one stays as it is. At most once a minute for each machine. Needs the `machines.reconnect` capability."
+    },
+    "ViewStateMeta": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "integer",
+          "description": "The state's version. It starts at 1 in each run of the server, and again when the server registers the view again, and each flush of the state's changes raises it by 1 (a burst of changes goes as one), also a flush that goes to no page, as before Muse Code first opens the view. So the first version that a page gets can be above 1.",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "state": {
+          "description": "The whole state: any JSON value of at most 256 KiB as JSON text."
+        },
+        "tree": {
+          "$ref": "#/$defs/Tree",
+          "description": "The tree that the view's `tui` renderer makes from the state, when it makes one: at most 256 KiB as JSON text. A page with no Desktop module draws it with the app's tree elements. Without it, the view has no tree now, and the page drops the one it holds."
+        }
+      },
+      "required": [
+        "state",
+        "version"
+      ],
+      "description": "In the `_meta` of the result of Muse Code's call of a view's tool without `muse/view` and without `muse/element`: the view's state now. The opening call gets it, and so does the page's own later call of the tool, which reads the whole state again once right after the opening call's result and after a missed `muse/view-state`. A call with `muse/element` gets the element handler's result instead."
+    },
+    "BridgeRequests": {
+      "type": "object",
+      "properties": {
+        "muse/env/copy-text": {
+          "$ref": "#/$defs/CopyText"
+        },
+        "muse/env/copy-image": {
+          "$ref": "#/$defs/CopyImage"
+        },
+        "muse/composer/attach": {
+          "$ref": "#/$defs/AttachImage"
+        },
+        "muse/views/get-state": {
+          "$ref": "#/$defs/GetState"
+        },
+        "muse/views/set-state": {
+          "$ref": "#/$defs/SetState"
+        },
+        "muse/views/claim": {
+          "$ref": "#/$defs/ClaimTab"
+        },
+        "muse/resources/write": {
+          "$ref": "#/$defs/ResourceWrite"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The bridge requests from a view, by method."
+    },
+    "CopyText": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "The text. Muse Code refuses a text of more than 64 KiB with `tooLarge` (-31801).",
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/env/copy-text`: copies text, with the `env.clipboard` capability, right after the person's click or key in the view."
+    },
+    "CopyImage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mimeType": {
+          "type": "string",
+          "const": "image/png"
+        },
+        "data": {
+          "type": "string",
+          "description": "The picture's bytes, as base64. Muse Code refuses more than 24 MiB of bytes with `tooLarge` (-31801).",
+          "minLength": 1,
+          "maxLength": 33554432
+        }
+      },
+      "required": [
+        "data",
+        "mimeType"
+      ],
+      "description": "`muse/env/copy-image`: copies a PNG, with the `env.clipboard` capability, right after the person's click or key in the view."
+    },
+    "AttachImage": {
+      "type": "object",
+      "properties": {
+        "mimeType": {
+          "type": "string",
+          "const": "image/png"
+        },
+        "data": {
+          "type": "string",
+          "description": "The picture's bytes, as base64. Muse Code refuses more than 24 MiB of bytes with `tooLarge` (-31801).",
+          "minLength": 1,
+          "maxLength": 33554432
+        },
+        "name": {
+          "type": "string",
+          "description": "The picture's name in the draft, with no `/`.",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^/]*$"
+        }
+      },
+      "required": [
+        "data",
+        "mimeType",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/composer/attach`: attaches a PNG to the person's draft, while the view has the focus."
+    },
+    "GetState": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GetViewState"
+        },
+        {
+          "$ref": "#/$defs/GetFolderState"
+        }
+      ],
+      "description": "`muse/views/get-state`: the view's own state, or the plugin's record for a folder."
+    },
+    "GetViewState": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "const": "view"
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/views/get-state` for the view's own state, which Muse Code keeps for the view's place."
+    },
+    "GetFolderState": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "const": "folder"
+        },
+        "folder": {
+          "type": "string",
+          "description": "The folder, as a URI. Without it, the request names the record for no folder."
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/views/get-state` for the plugin's record for a folder, which the plugin's views on that folder share. A user plugin's view gets -32601: Muse Code keeps folder records only for its own built-in views."
+    },
+    "SetState": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SetViewState"
+        },
+        {
+          "$ref": "#/$defs/SetFolderState"
+        }
+      ],
+      "description": "`muse/views/set-state`: keeps the view's own state, or writes keys into the plugin's record for a folder."
+    },
+    "SetViewState": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "const": "view"
+        },
+        "state": {
+          "description": "The state to keep: any JSON value of at most 64 KiB as JSON text. Null forgets it."
+        }
+      },
+      "required": [
+        "scope",
+        "state"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/views/set-state` for the view's own state."
+    },
+    "SetFolderState": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "const": "folder"
+        },
+        "folder": {
+          "type": "string",
+          "description": "The folder, as a URI. Without it, the request names the record for no folder."
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "The keys to write, each 1 to 1,024 characters, with a JSON value of at most 8 MiB as JSON text. Null drops the key. One request carries at most 16 MiB, and a record holds at most 4,096 keys."
+        }
+      },
+      "required": [
+        "scope",
+        "values"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/views/set-state` for the plugin's record for a folder. A user plugin's view gets -32601."
+    },
+    "ClaimTab": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "What the tab or the item shows, such as a note's ID.",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "title": {
+          "type": "string",
+          "description": "The tab's or the item's title, on one line.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^\\r\\n]*$"
+        }
+      },
+      "required": [
+        "key",
+        "title"
+      ],
+      "description": "`muse/views/claim`, from a side-panel tab: claims a key for the tab, with a title. Within one side panel, one tab holds a key. The `views.show` action takes the same claim."
+    },
+    "ResourceWrite": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WriteText"
+        },
+        {
+          "$ref": "#/$defs/WriteBlob"
+        }
+      ],
+      "description": "`muse/resources/write` from a file viewer: saves the opened file, as text or as base64 bytes."
+    },
+    "WriteText": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "The opened file's resource URI, from the view's input. A viewer writes only the file that the person opened.",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "ifMatch": {
+          "type": "string",
+          "description": "The `etag` of the last read or save. When the file changed after it, Muse Code doesn't write the file.",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "uri"
+      ],
+      "additionalProperties": false,
+      "description": "A save as text, written as UTF-8."
+    },
+    "WriteBlob": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "The opened file's resource URI, from the view's input. A viewer writes only the file that the person opened.",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "ifMatch": {
+          "type": "string",
+          "description": "The `etag` of the last read or save. When the file changed after it, Muse Code doesn't write the file.",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "blob": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "blob",
+        "uri"
+      ],
+      "additionalProperties": false,
+      "description": "A save as base64 bytes."
+    },
+    "ServerRequests": {
+      "type": "object",
+      "properties": {
+        "muse/data/read": {
+          "$ref": "#/$defs/DataRead"
+        },
+        "muse/data/subscribe": {
+          "$ref": "#/$defs/DataSubscribe"
+        },
+        "muse/data/unsubscribe": {
+          "$ref": "#/$defs/DataUnsubscribe"
+        },
+        "muse/secrets/get": {
+          "$ref": "#/$defs/OwnSecretGet"
+        },
+        "muse/secrets/save": {
+          "$ref": "#/$defs/OwnSecretSave"
+        },
+        "muse/secrets/delete": {
+          "$ref": "#/$defs/OwnSecretDelete"
+        },
+        "muse/model/complete": {
+          "$ref": "#/$defs/ModelComplete"
+        },
+        "muse/services/call": {
+          "$ref": "#/$defs/ServiceCall"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The server's requests to the app, by method: the data layer's, with the proposal `data@1`, the plugin's own secrets', with the proposal `secrets.own@1`, the model call, with the proposal `model@1`, and the service call, with the proposal `services@1`. They are the plugin API's one kind of public server → app request, and only a connection that the app's `initialize` began carries them."
+    },
+    "DataRead": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProjectsRead"
+        },
+        {
+          "$ref": "#/$defs/TurnsRead"
+        },
+        {
+          "$ref": "#/$defs/ToolCallsRead"
+        }
+      ],
+      "description": "`muse/data/read`, from the server, with the capability of its `resource`: one page of the records, newest first, from the threads in the projects that the person picked on the plugin's card. These are projects on this computer and, unless the manifest sets `connectedMachines` to `false`, on connected machines. A filter that names an unknown or unpicked project, or an ID that the app didn't give, matches nothing."
+    },
+    "ProjectsRead": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1,
+          "description": "The version of the records: 1."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "The `nextCursor` of the answer before, for the same request."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "How many records the page holds at most: 50 when it is absent. The app refuses a `limit` outside 1 to 200.",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "_meta": {
+          "$ref": "#/$defs/RequestMeta"
+        },
+        "resource": {
+          "type": "string",
+          "const": "projects"
+        },
+        "filter": {
+          "$ref": "#/$defs/ProjectFilter"
+        }
+      },
+      "required": [
+        "resource",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "RequestMeta": {
+      "type": "object",
+      "additionalProperties": {},
+      "description": "MCP's `_meta` of a request: the app reads none of its keys."
+    },
+    "ProjectFilter": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A filter of the picked projects: `projects` takes none, so the filter is empty."
+    },
+    "TurnsRead": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1,
+          "description": "The version of the records: 1."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "The `nextCursor` of the answer before, for the same request."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "How many records the page holds at most: 50 when it is absent. The app refuses a `limit` outside 1 to 200.",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "_meta": {
+          "$ref": "#/$defs/RequestMeta"
+        },
+        "resource": {
+          "type": "string",
+          "const": "turns"
+        },
+        "filter": {
+          "$ref": "#/$defs/TurnFilter"
+        }
+      },
+      "required": [
+        "resource",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "TurnFilter": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The `uri` of a picked project."
+        },
+        "thread": {
+          "type": "string",
+          "description": "A thread's opaque ID, as the `thread` of a record or the `thread.id` of a call."
+        },
+        "since": {
+          "type": "string",
+          "description": "An RFC 3339 time: the turns that started at it or after it. The app refuses a `since` in another form."
+        },
+        "outcome": {
+          "$ref": "#/$defs/TurnOutcome"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Which turns: each member that the filter has must match."
+    },
+    "ToolCallsRead": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1,
+          "description": "The version of the records: 1."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "The `nextCursor` of the answer before, for the same request."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "How many records the page holds at most: 50 when it is absent. The app refuses a `limit` outside 1 to 200.",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "_meta": {
+          "$ref": "#/$defs/RequestMeta"
+        },
+        "resource": {
+          "type": "string",
+          "const": "toolCalls"
+        },
+        "filter": {
+          "$ref": "#/$defs/ToolCallFilter"
+        }
+      },
+      "required": [
+        "resource",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "ToolCallFilter": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The `uri` of a picked project."
+        },
+        "thread": {
+          "type": "string",
+          "description": "A thread's opaque ID."
+        },
+        "turn": {
+          "type": "string",
+          "description": "A turn's opaque ID, as the `id` of a turn record."
+        },
+        "since": {
+          "type": "string",
+          "description": "An RFC 3339 time: the tool calls that started at it or after it. The app refuses a `since` in another form."
+        },
+        "tool": {
+          "type": "string",
+          "description": "A tool's name."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Which tool calls: each member that the filter has must match."
+    },
+    "DataSubscribe": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProjectsSubscribe"
+        },
+        {
+          "$ref": "#/$defs/TurnsSubscribe"
+        },
+        {
+          "$ref": "#/$defs/ToolCallsSubscribe"
+        }
+      ],
+      "description": "`muse/data/subscribe`, from the server, with the capability of its `resource`: the changes of the records that the filter matches, as `muse/notifications/data/changed` pushes. A plugin holds at most 8 subscriptions."
+    },
+    "ProjectsSubscribe": {
+      "type": "object",
+      "properties": {
+        "resource": {
+          "type": "string",
+          "const": "projects"
+        },
+        "version": {
+          "type": "number",
+          "const": 1,
+          "description": "The version of the records: 1."
+        },
+        "filter": {
+          "$ref": "#/$defs/ProjectFilter"
+        },
+        "_meta": {
+          "$ref": "#/$defs/RequestMeta"
+        }
+      },
+      "required": [
+        "resource",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "TurnsSubscribe": {
+      "type": "object",
+      "properties": {
+        "resource": {
+          "type": "string",
+          "const": "turns"
+        },
+        "version": {
+          "type": "number",
+          "const": 1,
+          "description": "The version of the records: 1."
+        },
+        "filter": {
+          "$ref": "#/$defs/TurnFilter"
+        },
+        "_meta": {
+          "$ref": "#/$defs/RequestMeta"
+        }
+      },
+      "required": [
+        "resource",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "ToolCallsSubscribe": {
+      "type": "object",
+      "properties": {
+        "resource": {
+          "type": "string",
+          "const": "toolCalls"
+        },
+        "version": {
+          "type": "number",
+          "const": 1,
+          "description": "The version of the records: 1."
+        },
+        "filter": {
+          "$ref": "#/$defs/ToolCallFilter"
+        },
+        "_meta": {
+          "$ref": "#/$defs/RequestMeta"
+        }
+      },
+      "required": [
+        "resource",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "DataUnsubscribe": {
+      "type": "object",
+      "properties": {
+        "subscription": {
+          "type": "string"
+        },
+        "_meta": {
+          "$ref": "#/$defs/RequestMeta"
+        }
+      },
+      "required": [
+        "subscription"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/data/unsubscribe`, from the server: ends a subscription. An unknown one answers `{}` too."
+    },
+    "OwnSecretGet": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/OwnSecretKey"
+        },
+        "_meta": {
+          "$ref": "#/$defs/RequestMeta"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/secrets/get`, from the server, with the capability `secrets.own`: the value that the plugin saved under `key` with this install, or null."
+    },
+    "OwnSecretKey": {
+      "type": "string",
+      "description": "The key of one of the plugin's own secrets: 1 to 64 ASCII letters, digits, dots, underscores or hyphens, the first a letter or a digit. The plugin's card shows it, never the value. The app refuses another key with -32602.",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "OwnSecretSave": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/OwnSecretKey"
+        },
+        "value": {
+          "type": "string",
+          "description": "The secret value: 1 to 8,192 Unicode code points. A longer value gets `tooLarge` with the limit 8192, and an empty one -32602: `muse/secrets/delete` deletes a value.",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "_meta": {
+          "$ref": "#/$defs/RequestMeta"
+        }
+      },
+      "required": [
+        "key",
+        "value"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/secrets/save`, from the server, with the capability `secrets.own`: saves `value` under `key`, in place of a value saved before. The app keeps it encrypted, for this install only, until the plugin deletes it, the person clears it on the plugin's card, or the person removes or replaces the plugin. A plugin keeps at most 32 keys: a new key past them gets `tooLarge` with the limit 32. Where the app can't encrypt, the save gets -32603 and saves nothing."
+    },
+    "OwnSecretDelete": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/OwnSecretKey"
+        },
+        "_meta": {
+          "$ref": "#/$defs/RequestMeta"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/secrets/delete`, from the server, with the capability `secrets.own`: deletes the value under `key`, if any."
+    },
+    "ModelComplete": {
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModelMessage"
+          },
+          "description": "The conversation so far, oldest first. The first and the last message are the person's (`user`).",
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "system": {
+          "type": "string",
+          "description": "The instructions for the model."
+        },
+        "maxTokens": {
+          "type": "integer",
+          "description": "The most tokens that the completion may use. The model's hidden reasoning counts too, so ask for at least 256 for a short answer.",
+          "minimum": 1,
+          "maximum": 1024
+        },
+        "_meta": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "MCP's `_meta` of a request: the app reads none of its keys."
+        }
+      },
+      "required": [
+        "messages",
+        "maxTokens"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/model/complete`, from the server, with the capability `model` and the proposal `model@1`, which only some builds of Muse Code serve: one completion of the person's model, on their model allowance. The model gets only `system` and `messages`: no thread, no project, no file, no tool and no instructions of Muse Code's. `system` and the messages' texts together hold at most 12,000 characters. The app refuses a request past a bound with the error `tooLarge`, and a plugin that used its budget for the day with `budgetExceeded`."
+    },
+    "ModelMessage": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "$ref": "#/$defs/ModelRole"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "One message of a model call."
+    },
+    "ModelRole": {
+      "type": "string",
+      "enum": [
+        "user",
+        "assistant"
+      ],
+      "description": "Who wrote a message of a model call: `user` is the person, as the plugin speaks for them, and `assistant` is the model."
+    },
+    "ServiceCall": {
+      "type": "object",
+      "properties": {
+        "service": {
+          "$ref": "#/$defs/ServiceId"
+        },
+        "method": {
+          "type": "string",
+          "description": "The service's method, as the allowlist names it: an ASCII letter, then up to 127 letters, digits, dots, underscores, hyphens or slashes.",
+          "pattern": "^[A-Za-z][A-Za-z0-9._/-]{0,127}$"
+        },
+        "args": {
+          "description": "The method's arguments, as JSON. The app sends an empty object when they are absent."
+        },
+        "machine": {
+          "type": "string",
+          "description": "For a service that runs on a connected machine: the machine's `id`, as `muse/notifications/machines/changed` names it. An SSH machine, never this computer.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "cwd": {
+          "type": "string",
+          "description": "For a service that runs in a folder of `machine`: the folder, as an absolute path. Needs `machine`.",
+          "pattern": "^/",
+          "maxLength": 1024
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "description": "How long the call may take, in milliseconds: 30,000 when absent.",
+          "minimum": 1000,
+          "maximum": 60000
+        },
+        "_meta": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "MCP's `_meta` of a request: the app reads none of its keys."
+        }
+      },
+      "required": [
+        "service",
+        "method"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/services/call`, from the server, with the capability `services` and the proposal `services@1`, which only some builds of Muse Code serve: one call of a service that the manifest's `services` names and the person approved, made as the person. The plugin holds no credential for it. The app refuses arguments over 64 KiB of JSON and an answer over 1 MiB with the error `tooLarge`, a fifth call in flight with `rateLimited`, and every other failure with `serviceCallFailed`."
+    },
+    "ServiceId": {
+      "type": "string",
+      "description": "A service's ID, as the manifest's `services` and the broker's allowlist name it: a lowercase ASCII letter, then up to 63 lowercase letters, digits, dots, underscores or hyphens.",
+      "pattern": "^[a-z][a-z0-9._-]{0,63}$"
+    },
+    "AppResults": {
+      "type": "object",
+      "properties": {
+        "muse/plugin/shutdown": {
+          "$ref": "#/$defs/Done"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The result of each request from the app, by method."
+    },
+    "HookAnswers": {
+      "type": "object",
+      "properties": {
+        "session-start": {
+          "$ref": "#/$defs/SessionStartAnswer"
+        },
+        "prompt-submit": {
+          "$ref": "#/$defs/PromptSubmitAnswer"
+        },
+        "tool-pre": {
+          "$ref": "#/$defs/ToolPreAnswer"
+        },
+        "tool-post": {
+          "$ref": "#/$defs/ToolPostAnswer"
+        },
+        "turn-complete": {
+          "$ref": "#/$defs/TurnCompleteAnswer"
+        }
+      },
+      "additionalProperties": false,
+      "description": "A hook call's answer at each event, in the tool result's `structuredContent`. A timeout, a failed call, an answer that its event doesn't allow, and an answer longer than 128 KiB as JSON each count as `continue`."
+    },
+    "SessionStartAnswer": {
+      "$ref": "#/$defs/ContextAnswer",
+      "description": "At `session-start`: go on, with text that the model reads."
+    },
+    "ContextAnswer": {
+      "type": "object",
+      "properties": {
+        "answer": {
+          "type": "string",
+          "const": "continue"
+        },
+        "context": {
+          "$ref": "#/$defs/HookContext"
+        }
+      },
+      "required": [
+        "answer"
+      ],
+      "additionalProperties": false,
+      "description": "Go on, and add text that the model reads."
+    },
+    "HookContext": {
+      "type": "string",
+      "description": "Text that the model reads with the turn. At one event, the plugin hooks' contexts together hold at most 256,000 characters, in the order that the hooks run: from the first hook whose context would pass that total, each hook that adds a context counts as `continue`.",
+      "maxLength": 64000
+    },
+    "PromptSubmitAnswer": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ContextAnswer"
+        },
+        {
+          "$ref": "#/$defs/RewritePromptAnswer"
+        },
+        {
+          "$ref": "#/$defs/BlockAnswer"
+        }
+      ],
+      "description": "At `prompt-submit`: go on, change the prompt, or stop it."
+    },
+    "RewritePromptAnswer": {
+      "type": "object",
+      "properties": {
+        "answer": {
+          "type": "string",
+          "const": "rewrite"
+        },
+        "prompt": {
+          "type": "string",
+          "description": "The new prompt.",
+          "maxLength": 65536
+        },
+        "context": {
+          "$ref": "#/$defs/HookContext"
+        }
+      },
+      "required": [
+        "answer",
+        "prompt"
+      ],
+      "additionalProperties": false,
+      "description": "Send this prompt in place of the person's, and add text that the model reads."
+    },
+    "BlockAnswer": {
+      "type": "object",
+      "properties": {
+        "answer": {
+          "type": "string",
+          "const": "block"
+        },
+        "reason": {
+          "$ref": "#/$defs/HookReason"
+        }
+      },
+      "required": [
+        "answer",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "description": "Don't send the prompt."
+    },
+    "HookReason": {
+      "type": "string",
+      "description": "Words that the person sees: why the hook stopped the call or the prompt, or what it asks.",
+      "minLength": 1,
+      "maxLength": 1000
+    },
+    "ToolPreAnswer": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ContinueAnswer"
+        },
+        {
+          "$ref": "#/$defs/DenyAnswer"
+        },
+        {
+          "$ref": "#/$defs/AskAnswer"
+        },
+        {
+          "$ref": "#/$defs/RewriteInputAnswer"
+        }
+      ],
+      "description": "At `tool-pre`: go on, stop the call, ask the person, or change the call's input. A hook never approves a call."
+    },
+    "ContinueAnswer": {
+      "type": "object",
+      "properties": {
+        "answer": {
+          "type": "string",
+          "const": "continue"
+        }
+      },
+      "required": [
+        "answer"
+      ],
+      "additionalProperties": false,
+      "description": "Go on."
+    },
+    "DenyAnswer": {
+      "type": "object",
+      "properties": {
+        "answer": {
+          "type": "string",
+          "const": "deny"
+        },
+        "reason": {
+          "$ref": "#/$defs/HookReason"
+        }
+      },
+      "required": [
+        "answer",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "description": "Don't run the tool call."
+    },
+    "AskAnswer": {
+      "type": "object",
+      "properties": {
+        "answer": {
+          "type": "string",
+          "const": "ask"
+        },
+        "reason": {
+          "$ref": "#/$defs/HookReason"
+        }
+      },
+      "required": [
+        "answer",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "description": "Ask the person whether the tool call runs."
+    },
+    "RewriteInputAnswer": {
+      "type": "object",
+      "properties": {
+        "answer": {
+          "type": "string",
+          "const": "rewrite"
+        },
+        "input": {
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "answer",
+        "input"
+      ],
+      "additionalProperties": false,
+      "description": "Run the tool call with this input, which the next hook gets and the approval rules check again."
+    },
+    "ToolPostAnswer": {
+      "$ref": "#/$defs/ContextAnswer",
+      "description": "At `tool-post`: go on, with text that the model reads."
+    },
+    "TurnCompleteAnswer": {
+      "$ref": "#/$defs/ContinueAnswer",
+      "description": "At `turn-complete`: go on. The hook only sees the event."
+    },
+    "ReadRequestMeta": {
+      "type": "object",
+      "properties": {
+        "muse/resource": {
+          "$ref": "#/$defs/ResourceRepresentation"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The keys that a file viewer adds to its `resources/read`'s `_meta`."
+    },
+    "ResourceRepresentation": {
+      "type": "object",
+      "properties": {
+        "representation": {
+          "type": "string",
+          "enum": [
+            "text",
+            "blob"
+          ],
+          "description": "`text` for a UTF-8 text, `blob` for base64 bytes. Without it, a valid UTF-8 file comes as text."
+        }
+      },
+      "additionalProperties": false,
+      "description": "In the `_meta` of a file viewer's `resources/read` of its file: how the view wants the file."
+    },
+    "MessageMetaKeys": {
+      "type": "object",
+      "properties": {
+        "muse/message": {
+          "$ref": "#/$defs/MessageOptions",
+          "description": "How Muse Code takes the message: with `send: false`, it adds it to the person's draft."
+        }
+      },
+      "additionalProperties": false,
+      "description": "The keys that a view adds to its `ui/message`'s `_meta`."
+    },
+    "MessageOptions": {
+      "type": "object",
+      "properties": {
+        "send": {
+          "type": "boolean",
+          "description": "`false` adds the message to the person's draft. `true`, the default, sends it at once, as without the key, while the view passes the view test (right after the person's click in it); else the message goes into the draft too."
+        }
+      },
+      "additionalProperties": false,
+      "description": "In the `_meta` of a view's `ui/message`: how Muse Code takes the message. Any view may send `send: false`, with no click first. Muse Code then adds the message to the selected thread's draft, after the text that the draft holds, and never sends it: only the person sends the draft. With no selected thread, the result is `{ isError: true }`."
+    },
+    "ViewNotices": {
+      "type": "object",
+      "properties": {
+        "muse/views/hold": {
+          "$ref": "#/$defs/HoldFrame"
+        }
+      },
+      "additionalProperties": false,
+      "description": "A view's notifications to the app, by method."
+    },
+    "HoldFrame": {
+      "type": "object",
+      "properties": {
+        "hold": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "hold"
+      ],
+      "additionalProperties": false,
+      "description": "`muse/views/hold`, from a side-panel tab: keeps the tab's frame while the tab hides, until it sends `false`. Muse Code never answers it, and it keeps at most two of a plugin's frames."
+    },
+    "Refusals": {
+      "type": "object",
+      "properties": {
+        "errors": {
+          "$ref": "#/$defs/PluginErrors",
+          "description": "The error that a refused request gets in place of its result, by name: a view's bridge request or a server request."
+        },
+        "reason": {
+          "$ref": "#/$defs/RefusalReason",
+          "description": "The reason that a refusal records in the plugin's diagnostics, which its Settings card shows. Muse Code never sends it to the plugin."
+        }
+      },
+      "additionalProperties": false,
+      "description": "What Muse Code gives when it refuses a plugin's message. A plugin and the SDK ignore an error or a reason they don't know."
+    },
+    "PluginErrors": {
+      "type": "object",
+      "properties": {
+        "capabilityNotGranted": {
+          "$ref": "#/$defs/CapabilityNotGrantedError"
+        },
+        "needsFocus": {
+          "$ref": "#/$defs/NeedsFocusError"
+        },
+        "tooLarge": {
+          "$ref": "#/$defs/TooLargeError"
+        },
+        "notPersonCaused": {
+          "$ref": "#/$defs/NotPersonCausedError"
+        },
+        "outsideProject": {
+          "$ref": "#/$defs/OutsideProjectError"
+        },
+        "rateLimited": {
+          "$ref": "#/$defs/RateLimitedError"
+        },
+        "dataUnavailable": {
+          "$ref": "#/$defs/DataUnavailableError"
+        },
+        "budgetExceeded": {
+          "$ref": "#/$defs/BudgetExceededError"
+        },
+        "modelDeclined": {
+          "$ref": "#/$defs/ModelDeclinedError"
+        },
+        "modelUnavailable": {
+          "$ref": "#/$defs/ModelUnavailableError"
+        },
+        "serviceCallFailed": {
+          "$ref": "#/$defs/ServiceCallFailedError"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The JSON-RPC errors of the app's refusals, by name. Each message names the cause. `capabilityNotGranted` keeps JSON-RPC's \"Method not found\", and the others sit in the Muse block, -31800 to -31899, where a new error takes the next free code. A request that fails for another reason, such as a clipboard write that fails, gets JSON-RPC's -32603, and a tool's own failure stays a result with `isError: true`."
+    },
+    "CapabilityNotGrantedError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "number",
+          "const": -32601
+        },
+        "message": {
+          "type": "string",
+          "description": "\"{method} needs the {capability} capability.\""
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "capability": {
+              "$ref": "#/$defs/Capability",
+              "description": "The capability that the request needs."
+            }
+          },
+          "required": [
+            "capability"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "The plugin doesn't have the capability, so Muse Code lists no such method for the view."
+    },
+    "NeedsFocusError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "number",
+          "const": -31800
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false,
+      "description": "A copy or an attach without the focus and the person's act that it needs."
+    },
+    "TooLargeError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "number",
+          "const": -31801
+        },
+        "message": {
+          "type": "string"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "description": "The limit, in the unit of the value: characters for a text, a name or a model call's prompt, bytes for a picture, subscriptions for a ninth data subscription, secrets for a 33rd key of the plugin's own secrets, tokens for a model call's `maxTokens`.",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "limit"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "A value over its limit, for example a copied text over 64 KiB."
+    },
+    "NotPersonCausedError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "number",
+          "const": -31802
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false,
+      "description": "A request or an action that needs a person's act, from a call or a view that has none."
+    },
+    "OutsideProjectError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "number",
+          "const": -31803
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false,
+      "description": "A path outside every open project folder."
+    },
+    "RateLimitedError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "number",
+          "const": -31804
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false,
+      "description": "More than its rate limit allows, for example a second reconnect of one machine within a minute."
+    },
+    "DataUnavailableError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "number",
+          "const": -31805
+        },
+        "message": {
+          "type": "string",
+          "description": "\"Muse Code can't read data for plugins here.\""
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false,
+      "description": "A data request, with the proposal `data@1`, where the app can't read data for plugins: Muse Code's `muse serve` has no `pluginData/*`."
+    },
+    "BudgetExceededError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "number",
+          "const": -31806
+        },
+        "message": {
+          "type": "string",
+          "description": "\"{plugin} used its model budget for today.\""
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false,
+      "description": "A model call past the plugin's budget of tokens for the person's day."
+    },
+    "ModelDeclinedError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "number",
+          "const": -31807
+        },
+        "message": {
+          "type": "string",
+          "description": "\"You didn't allow {plugin} to use your model allowance.\""
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false,
+      "description": "A model call that the person didn't allow: they answered Don't Allow, or closed the question."
+    },
+    "ModelUnavailableError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "number",
+          "const": -31808
+        },
+        "message": {
+          "type": "string",
+          "description": "\"Muse Code can't run model calls for plugins yet.\""
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false,
+      "description": "A model call where the app can't run one: Muse Code's `muse serve` has no completion for plugins yet."
+    },
+    "ServiceCallFailedError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "number",
+          "const": -31809
+        },
+        "message": {
+          "type": "string",
+          "description": "\"{service} answered with an error.\" and the like: the cause, in a sentence."
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/ServiceCallReason"
+            },
+            "service": {
+              "type": "string",
+              "description": "The call's service, or an empty string when the call named none that fits."
+            },
+            "body": {
+              "description": "With `SERVICE_ERROR`: the service's own error, unchanged, when it sent one."
+            }
+          },
+          "required": [
+            "reason",
+            "service"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "A service call that didn't give the service's answer, for the reason that `data.reason` names: the app refused it, or the service, its allowlist or the way to it failed."
+    },
+    "ServiceCallReason": {
+      "type": "string",
+      "enum": [
+        "NOT_ALLOWED",
+        "UNREACHABLE",
+        "TIMEOUT",
+        "SERVICE_ERROR",
+        "NOT_APPROVED",
+        "UNAVAILABLE_IN_THIS_BUILD"
+      ],
+      "description": "Why a service call didn't give the service's answer. `NOT_ALLOWED`: the manifest's `services` doesn't name the service, or the allowlist doesn't hold the service or the method. `UNREACHABLE`: the app can't reach the service. `TIMEOUT`: the service didn't answer within the call's `timeoutMs`. `SERVICE_ERROR`: the service answered with an error. `body` holds the service's error as the service sent it, or `{ code, message }` with the app's own message when the error named only a code, such as a command that isn't installed. `NOT_APPROVED`: the person hasn't approved the plugin's services themselves. `UNAVAILABLE_IN_THIS_BUILD`: this build of Muse Code makes no service calls."
+    },
+    "RefusalReason": {
+      "type": "string",
+      "enum": [
+        "cause",
+        "grant",
+        "extension",
+        "action",
+        "limit",
+        "params",
+        "flood",
+        "name",
+        "command",
+        "key",
+        "visibility",
+        "unknown-tool",
+        "api",
+        "extension-off",
+        "era",
+        "identity",
+        "scope",
+        "csp",
+        "secret",
+        "frame-request",
+        "frame-navigation",
+        "frame-download",
+        "frame-permission",
+        "csp-dropped"
+      ],
+      "description": "Why Muse Code refused: `cause`, no person's act caused it. `grant`, the plugin's grants don't allow it. `extension`, a capability that another plugin owns. `action`, the action itself, or what it names, can't be used. `limit`, past its rate limit. `params`, params that break their shape or a bound. `flood`, too many toasts, progress items or held frames. `name`, a toast's action label that reads as one of Muse Code's names. `command`, a command, menu item or run that Muse Code drops. `key`, a key that Muse Code drops. `visibility`, a tool hidden from that caller, and `unknown-tool`, a tool that `tools/list` doesn't list. `api`, an `api` range that this app can't serve. `extension-off`, a server that doesn't advertise its own `muse/plugin` object. `era`, a server that answers only `server/discover`. `identity`, `scope` and `csp`, a plugin that differs from what the person approved. `secret`, a saved secret that doesn't decrypt or doesn't match. `frame-request`, `frame-navigation`, `frame-download` and `frame-permission`, what a frame below the view asked for. `csp-dropped`, page origins that the manifest's `network` drops, or that a field declares past its first 64."
+    }
+  }
+}

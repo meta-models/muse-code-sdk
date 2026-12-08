@@ -1,0 +1,68 @@
+{
+  "kind": "mspTranscript",
+  "schemaVersion": 1,
+  "scenario": "reasoning-committed-stream",
+  "provenance": "hand-authored",
+  "regenerationJustification": {
+    "cite": "tdd SS4.5.3 (the streamed item lifecycle: ephemeral item/started, item/delta appends, durable item/completed) with the view-fold revision and delta-append rules (spec 14653 INV-004/INV-005) and the commentary member rule (FR-50254-2, messagePhase on completed agentMessage items only); the recipe charter is #22934 (streaming: committed reasoning rendering)",
+    "rationale": "#22934's streaming charter names the committed-reasoning arm. This fixture is the committed text-run-single-turn exchange up to the echoed user message, then a reasoning item opened empty on item/started with kind reasoning, revision 1 and no messagePhase, two text deltas whose concatenation equals the committed text, and an item/completed at revision 2 carrying that whole text, followed by the same agentMessage answer and turn/completed with numeric usage including reasoningTokens. The reasoning frames are hand-authored from the streamed-lifecycle wire shape: the item opens empty and in progress, deltas name the item and the text field, and the commit carries the full item at a higher revision with the durable citation. No frame before the reasoning item differs from text-run-single-turn, and the answer and settle frames differ only in their viewCursor ordinals.",
+    "trackingIssue": "#22934"
+  },
+  "viewSchemaVersion": 1,
+  "serverConfig": {
+    "frameLimitBytes": 10485760
+  },
+  "transports": [
+    "stdio",
+    "in-process"
+  ],
+  "normalize": [
+    "id",
+    "params.commandId",
+    "params.turnId",
+    "params.itemId",
+    "result.session.sessionId"
+  ],
+  "seeds": {
+    "idSeed": 7,
+    "clockStartMs": 1754590931000
+  },
+  "source": [
+    {
+      "lines": "1-3",
+      "cite": "tdd SS1.4.1-SS1.4.2 handshake"
+    },
+    {
+      "lines": "4-6",
+      "cite": "tdd SS2.5.1 wire example"
+    },
+    {
+      "lines": "7-8",
+      "cite": "tdd SS3.10 model/list request/result (spec 211 T041 catalog discovery at session acquisition; a sessionful list flags the session's effective model isActive)"
+    },
+    {
+      "lines": "9-10",
+      "cite": "tdd SS3.2 wire example: turn/start ack (turnId == commandId per SS3.1.4)"
+    },
+    {
+      "lines": "11",
+      "cite": "tdd SS4.5.1 turn/started example (run-stream sourceRange, seq 1)"
+    },
+    {
+      "lines": "12",
+      "cite": "tdd SS4.5.2 userMessage single-shot item/completed example"
+    },
+    {
+      "lines": "13-16",
+      "cite": "tdd SS4.5.4 reasoning item, streamed as the live fold streams raw ReasoningDelta since #50051 (SS4.5.4's text row still says raw text is never streamed in v1; owner decision on #124038): ephemeral item/started with no sourceRange opening the item empty at revision 1 (no messagePhase: that member belongs to completed agentMessage items, FR-50254-2), item/delta appends whose concatenation equals the final committed text (spec 14653 INV-005), durable item/completed at revision 2 (spec 14653 INV-004)"
+    },
+    {
+      "lines": "17-20",
+      "cite": "tdd SS4.5.3 agentMessage lifecycle: ephemeral item/started (no sourceRange, SS4.2), item/delta appends whose concatenation equals the final committed text (SS4.3.1), durable item/completed"
+    },
+    {
+      "lines": "21",
+      "cite": "tdd SS4.5.1 turn/completed field table (terminal, durationMs, timeToFirstTokenMs, usage including reasoningTokens)"
+    }
+  ]
+}

@@ -68,6 +68,15 @@ pub struct TurnInputPart {
     /// (`TurnInputPart.clientRef`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_ref: Option<crate::msp::method::lifecycle::ClientRef>,
+    /// The path, on the host's machine, of the local file the client read this
+    /// image or video from, optional on an `image` or `video` part: an absolute
+    /// path of 1 to 4096 bytes of UTF-8; an empty, relative, longer or explicit
+    /// `null` value is invalid params. Label metadata only: the model sees it
+    /// in the part's wrapper, and the host never opens it. Text and skill parts
+    /// ignore it. A client sends it only for a file it read at that path on the
+    /// host's machine. **Experimental** (`TurnInputPart.sourcePath`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
 }
 
 /// The `type` discriminator of a turn input part. Closed: an unknown part type

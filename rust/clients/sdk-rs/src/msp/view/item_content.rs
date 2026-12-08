@@ -11,8 +11,7 @@ pub use super::item_peer_message::PeerMessage;
 pub use super::item_subagent_workflow::SubagentControlStatus;
 pub use super::item_subagent_workflow::SubagentResult;
 pub use super::item_subagent_workflow::WorkflowChild;
-pub use super::item_subagent_workflow::WorkflowPhasePlanEntry;
-pub use super::item_subagent_workflow::WorkflowPhasePlanUnreadable;
+pub use super::item_subagent_workflow::WorkflowScriptFacts;
 pub use super::item_subagent_workflow::WorkflowTokenBudget;
 pub use super::item_subagent_workflow::WorkspacePlacement;
 pub use crate::msp::view::subagent_input_phase::SubagentInputPhase;
@@ -136,6 +135,10 @@ pub struct ModelVisibleContent {
     /// Pixel height, when known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// Image entries only: the `tool_image` ref whose bytes
+    /// `item/readOutput` serves.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_ref: Option<OutputRef>,
 }
 
 /// Compaction outcome. Open.

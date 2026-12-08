@@ -5,6 +5,7 @@ use std::io;
 
 use thiserror::Error;
 
+use crate::fingerprint::SchemaMismatch;
 use crate::msp::{ErrorData, ErrorKind, ErrorObject};
 use crate::spawn::SpawnError;
 
@@ -177,6 +178,11 @@ pub enum MuseError {
     /// The host process could not be started.
     #[error(transparent)]
     Spawn(#[from] SpawnError),
+    /// The host's schema is a declared breaking change from this SDK's and
+    /// [`SpawnOptions::refuse_declared_breaking_schema`](crate::spawn::SpawnOptions::refuse_declared_breaking_schema)
+    /// is on: the spawned host was closed and `initialized` was never sent.
+    #[error(transparent)]
+    SchemaCompatibility(SchemaMismatch),
     /// The server refused the request with a typed MSP error.
     #[error(transparent)]
     Msp(#[from] MspError),

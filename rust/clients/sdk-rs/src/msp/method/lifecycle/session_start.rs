@@ -180,27 +180,19 @@ pub struct SessionStartParams {
         skip_serializing_if = "Option::is_none"
     )]
     pub switch_policy: Option<SwitchPolicy>,
-    /// The nodes this session's tool calls run on, in the order that sets the
-    /// default. **Experimental** (`session/start.nodes`; unopted callers are
-    /// refused `-32602`). Each is attached before the start answers; a start in
-    /// which one fails to attach is refused `commandRejected`
-    /// (`node_attach_refused`) and leaves no session. A host with the nodes
-    /// feature off refuses the member (`nodes_feature_off`), and so does a host
-    /// that does not offer nodes (`nodes_not_offered`). Omitted means the
-    /// session runs on the host's own machine, exactly as today. Explicit
-    /// `null` is invalid params.
+    /// Retired: a host refuses any value, `null` included, as invalid params
+    /// (`-32602`) and leaves no session. **Experimental**
+    /// (`session/start.nodes`). Omitted means the session runs on the host's
+    /// own machine.
     #[serde(
         default,
         deserialize_with = "super::deserialize_non_null_optional",
         skip_serializing_if = "Option::is_none"
     )]
     pub nodes: Option<Vec<SessionStartNode>>,
-    /// The name of the default node, one of `nodes`. **Experimental**
-    /// (`session/start.defaultNode`; unopted callers are refused `-32602`).
-    /// Omitted means the first node. Without `nodes`, a host that would refuse
-    /// `nodes` refuses it the same way (`nodes_feature_off`,
-    /// `nodes_not_offered`) and a host that attaches nodes answers invalid
-    /// params. Explicit `null` is invalid params.
+    /// Retired: a host refuses any value, `null` included, as invalid params
+    /// (`-32602`) and leaves no session. **Experimental**
+    /// (`session/start.defaultNode`).
     #[serde(
         default,
         deserialize_with = "super::deserialize_non_null_optional",
@@ -225,12 +217,9 @@ pub struct SessionStartResult {
     /// never an empty array.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warnings: Option<Vec<SessionLoadWarning>>,
-    /// The roster the session started with. **Experimental**
-    /// (`session/start.nodeRoster`; stripped per-connection for unopted
-    /// callers). Present when the start named nodes, the host attached them and
-    /// the session is still loaded with that roster; a retry answered after
-    /// that omits it. A client that named nodes and reads no echo sends no turn
-    /// to the session.
+    /// Retired: never present; a start that names nodes is refused as invalid
+    /// params and leaves no session. **Experimental**
+    /// (`session/start.nodeRoster`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_roster: Option<SessionStartNodeRoster>,
     /// The built-in tool set this start runs with, when the request
@@ -261,8 +250,12 @@ pub struct SessionStartResult {
 pub struct SessionLoadWarning {
     /// Machine code. `setting_ignored`: this host composes no
     /// `config.settingsOverrides`, so the named keys were ignored.
-    /// `selection_unavailable`: the session's selection names items it
-    /// cannot have; the session started without them (`items`).
+    /// `selection_unavailable`: the session's selection names items it cannot
+    /// have; the session started without them (`items`).
+    /// `mcp_automatic_yield_config_ignored`: a session MCP server spells
+    /// `automaticYieldAfterSec` where automatic yield is off, so the time is
+    /// ignored; value-free, at most one per load, only with
+    /// `sessionMcpCallPolicy` granted.
     pub code: String,
     /// Human-readable text.
     pub message: String,
@@ -281,7 +274,8 @@ pub struct SessionLoadWarning {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct SessionLoadWarningItem {
-    /// The selected item: `plugin:<plugin id>`.
+    /// The selected item: `plugin:<plugin id>`, or `tool:<tool name>` for a
+    /// tool dropped from a named toolset.
     pub id: String,
     /// `not_installed`, `host_disabled`, `enterprise_refused`, or
     /// `managed_disabled`.

@@ -94,8 +94,12 @@ readonly KEYCHAIN_ITEM="npm-muse-code-publish"
 # The whitelist the tarball is audited against. Anything outside these prefixes
 # in the packed tarball fails the run: `dist/qa` and `dist/test` are built
 # beside `dist/src` and carry the conformance oracle, the wire taps and the
-# fixture-host driver.
-readonly ALLOWED_PREFIXES=("package/dist/src/" "package/package.json" "package/README.md" "package/LICENSE")
+# fixture-host driver. `dist/plugin` is the plugin part, which `prepack` compiles
+# from `clients/plugin-ts`.
+readonly ALLOWED_PREFIXES=("package/dist/src/" "package/dist/plugin/" "package/package.json" "package/README.md" "package/LICENSE")
+# The only runtime dependency the owner granted: the plugin build command
+# bundles with it.
+readonly GRANTED_RUNTIME_DEPS="esbuild"
 
 repo_root() {
   cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd
@@ -378,11 +382,14 @@ ACCESS="$(field publishConfig.access)"
   die "publishConfig.access is '$ACCESS', expected 'public' — npm defaults a scoped package to restricted"
 ok "publishConfig.access public"
 
-RUNTIME_DEPS="$(node -e 'process.stdout.write(Object.keys(require(process.argv[1]).dependencies||{}).join(","))' "$MANIFEST")"
-if [[ -n "$RUNTIME_DEPS" ]]; then
-  die "runtime dependencies declared ($RUNTIME_DEPS) — that is an owner escalation, not a packaging decision"
+RUNTIME_DEPS="$(node -e 'process.stdout.write(Object.keys(require(process.argv[1]).dependencies||{}).sort().join(","))' "$MANIFEST")"
+if [[ "$RUNTIME_DEPS" != "$GRANTED_RUNTIME_DEPS" ]]; then
+  die "runtime dependencies declared ($RUNTIME_DEPS), and the owner granted exactly ($GRANTED_RUNTIME_DEPS) — another one is an owner escalation, not a packaging decision"
 fi
-ok "zero runtime dependencies"
+ESBUILD_RANGE="$(field dependencies.esbuild)"
+[[ "$ESBUILD_RANGE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+  die "the esbuild dependency is '$ESBUILD_RANGE', expected one exact version — a range lets an install take a release that nobody reviewed"
+ok "runtime dependencies: $RUNTIME_DEPS@$ESBUILD_RANGE only"
 
 # ---------------------------------------------------------------------------
 # Gate 3 — build. `prepack` builds too, but doing it here means a compile error
@@ -454,6 +461,21 @@ ok "${#ENTRIES[@]} files, all inside the whitelist"
 # under `set -o pipefail` grep's early exit SIGPIPEs tar, and the pipeline then
 # reports 141 for a SUCCESSFUL match.
 REQUIRED_ENTRIES=("$(field main)" "$(field types)" "LICENSE" "README.md")
+# Each file the export map and `bin` name, too: `prepack` compiles the plugin
+# part, and a step that did not run leaves a subpath that resolves to nothing.
+mapfile -t DECLARED_TARGETS < <(node -e '
+  const m = require(process.argv[1]);
+  const out = new Set();
+  const walk = (v) => {
+    if (typeof v === "string") out.add(v.replace(/^\.\//, ""));
+    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+  };
+  walk(m.exports);
+  walk(m.bin);
+  out.delete("package.json");
+  process.stdout.write([...out].sort().join("\n"));
+' "$MANIFEST")
+REQUIRED_ENTRIES+=("${DECLARED_TARGETS[@]}")
 for f in "${REQUIRED_ENTRIES[@]}"; do
   [[ -n "$f" ]] || die "main/types not declared"
   found="no"
@@ -462,7 +484,7 @@ for f in "${REQUIRED_ENTRIES[@]}"; do
   done
   [[ "$found" == "yes" ]] || die "required file '$f' is not in the tarball (a MIT-labelled package must ship its licence text; entry points must exist, not merely be declared)"
 done
-ok "main, types, LICENSE and README present in the tarball"
+ok "main, types, each export and bin target, LICENSE and README present in the tarball"
 
 # ---------------------------------------------------------------------------
 # Gate 6 — external audience. The README is the package's npm long description

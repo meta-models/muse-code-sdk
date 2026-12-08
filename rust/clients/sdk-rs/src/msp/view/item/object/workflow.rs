@@ -2,8 +2,7 @@
 
 use crate::msp::view::item_content::OutputRef;
 use crate::msp::view::item_content::WorkflowChild;
-use crate::msp::view::item_content::WorkflowPhasePlanEntry;
-use crate::msp::view::item_content::WorkflowPhasePlanUnreadable;
+use crate::msp::view::item_content::WorkflowScriptFacts;
 use crate::msp::view::item_content::WorkflowTokenBudget;
 use serde::Deserialize;
 use serde::Serialize;
@@ -61,14 +60,22 @@ pub struct WorkflowMembers {
     /// `item/readOutput`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub child_prompt_refs: Option<Vec<OutputRef>>,
-    /// `workflow`: the run's declared phase plan, whole and in declared
-    /// order, re-sent on every emission. `[]` is a declared plan with no
-    /// phases; absent means the run declared no plan, or the host has not
-    /// read it yet. Never present together with `phasePlanUnreadable`.
+    /// `workflow`: the text of the run's latest script phase fact in
+    /// session-stream order, at most 128 characters; served only while the item
+    /// is open, absent on `item/completed` and before any phase fact.
+    /// `declaredPhase` stays terminal-only.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub phase_plan: Option<Vec<WorkflowPhasePlanEntry>>,
-    /// `workflow`: served instead of `phasePlan` when the host cannot read
-    /// the run's declared phase plan; once set, it stays for the run.
+    pub current_phase: Option<String>,
+    /// `workflow`: a V1 run's script phases and logs, whole, re-sent on every
+    /// emission. Absent means no script fact has folded yet, or the run is not
+    /// a V1 script run.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub phase_plan_unreadable: Option<WorkflowPhasePlanUnreadable>,
+    pub script_facts: Option<WorkflowScriptFacts>,
+    /// `workflow`: the run's Workflow API version, a JSON integer copied from
+    /// the launch record's `host_api_version`. Served on every emission once
+    /// the host has the launch record, `item/completed` included; absent when
+    /// the host does not know it (a continuation saved before the member
+    /// existed restores the item without it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host_api_version: Option<u32>,
 }

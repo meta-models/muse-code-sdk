@@ -20,6 +20,7 @@ from typing import Tuple
 from ..connection.connection import MspError, ProtocolError, _UnencodableFrameError
 from ..connection.spawn import ExitClassification
 from ..errors import MuseHostMismatchError, MuseValidationError
+from ..schema_tier import SchemaFingerprintWarning
 
 _MESSAGE_TAIL_LINES = 5
 """How many tail lines the message quotes; ``stderr_tail`` carries them all."""
@@ -106,9 +107,14 @@ def keeps_its_own_error(error: BaseException) -> bool:
     all answers, and each is a more useful error than the exit our own
     ``close()`` then caused. An ``initialize`` frame that could not even be
     encoded never reached the host: that is the caller's defect, and the
-    host it was meant for is not to blame.
+    host it was meant for is not to blame. A ``SchemaFingerprintWarning`` the
+    caller's warning filter turned into an error is an answer too: the host
+    answered, and the caller's policy refused the additive difference.
     """
-    if isinstance(error, (MspError, MuseHostMismatchError, MuseValidationError)):
+    if isinstance(
+        error,
+        (MspError, MuseHostMismatchError, MuseValidationError, SchemaFingerprintWarning),
+    ):
         return True
     if isinstance(error, _UnencodableFrameError):
         return True

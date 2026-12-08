@@ -11,6 +11,7 @@ impl PluginSource {
             Self::MarketplaceUserAdded => "marketplaceUserAdded",
             Self::ForeignImport => "foreignImport",
             Self::NativeLocal => "nativeLocal",
+            Self::Package => "package",
             Self::Unknown(word) => word,
         }
     }
@@ -30,6 +31,7 @@ impl<'de> Deserialize<'de> for PluginSource {
             "marketplaceUserAdded" => Self::MarketplaceUserAdded,
             "foreignImport" => Self::ForeignImport,
             "nativeLocal" => Self::NativeLocal,
+            "package" => Self::Package,
             _ => Self::Unknown(word),
         })
     }

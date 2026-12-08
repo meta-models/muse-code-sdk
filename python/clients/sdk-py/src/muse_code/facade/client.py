@@ -366,6 +366,12 @@ class MuseClientSpawnOptions:
             (keeping yours) so per-session MCP servers can be granted.
         on_stderr: Raw stderr chunks, drained from birth, never parsed.
         shutdown_timeout_ms: See ``MuseServeChild.spawn``.
+        tolerate_additive_schema: Off (the default), a host serving any
+            other schema fingerprint fails ``spawn`` with
+            ``MuseHostMismatchError``. On, ``spawn`` reads the compatibility
+            tier the host declares: an additive difference issues a
+            ``SchemaFingerprintWarning`` and connects; a declared breaking
+            one raises ``MuseSchemaCompatibilityError``.
     """
 
     muse_bin: str | None
@@ -376,6 +382,7 @@ class MuseClientSpawnOptions:
     capabilities: ClientCapabilities | None = None
     on_stderr: OnStderr | None = None
     shutdown_timeout_ms: int | None = None
+    tolerate_additive_schema: bool = False
 
 
 NotificationObserver = Callable[[Mapping[str, Any]], "None | Awaitable[None]"]
@@ -517,6 +524,7 @@ class MuseClient(Generic[_I]):
                 if options.shutdown_timeout_ms is None
                 else options.shutdown_timeout_ms
             ),
+            tolerate_additive_schema=options.tolerate_additive_schema,
         )
         init_params: InitializeParams = {
             "clientInfo": options.client_info,
@@ -704,8 +712,9 @@ class MuseClient(Generic[_I]):
         refused session is dropped from the client (no orphan keeps folding
         for an id the caller can never reach — the SDK has no set/close-by-id
         verb); the error's ``session_id`` is the caller's handle to resume via
-        ``session_id`` or start again. A failed read-back propagates: the
-        client still never proceeds on the default. The read-back rides
+        ``session_id`` or start again. A failed read-back drops the session
+        the same way and propagates: the client still never proceeds on the
+        default. The read-back rides
         ``request()``: ``SessionReadParams`` define no ``commandId``, so it
         mints none and is not retried as a command.
         """
@@ -720,9 +729,15 @@ class MuseClient(Generic[_I]):
                 return session
             self._untrack(session)
             raise PermissionProfileNotApplied(requested, started, session.session_id)
-        read = await self._connection.request(
-            "session/read", {"sessionId": session.session_id}
-        )
+        try:
+            read = await self._connection.request(
+                "session/read", {"sessionId": session.session_id}
+            )
+        except BaseException:
+            # The caller never receives this session, so a failed read-back
+            # drops it too (no orphan) before the error propagates.
+            self._untrack(session)
+            raise
         served = _committed_profile_id(read.get("session"))
         if served == requested:
             return session

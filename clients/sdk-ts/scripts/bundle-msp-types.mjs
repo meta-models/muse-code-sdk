@@ -24,7 +24,7 @@
  * is idempotent.
  */
 
-import { readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -55,7 +55,24 @@ if (!statSync(distSrc, { throwIfNoEntry: false })?.isDirectory()) {
   fail(`no build output at ${distSrc}; run \`npm run build\` first`);
 }
 
-writeFileSync(
+// The suite packs the real package while other `node --test` children read
+// the emitted declarations out of this `dist/`. A write in place empties a file
+// before it fills it, and a reader in that gap gets a file with no text
+// (#126253). So each file is written in a scratch folder and renamed over its
+// target: a reader gets the whole old file or the whole new one. The folder is
+// in `dist/`, the same filesystem as the targets, and outside `dist/src`, so no
+// walk below and no packed file list sees it.
+const scratch = mkdtempSync(join(packageDir, "dist", ".bundle-msp-types-"));
+process.on("exit", () => rmSync(scratch, { recursive: true, force: true }));
+let scratchFiles = 0;
+function replaceFile(path, text) {
+  const next = join(scratch, String(scratchFiles));
+  scratchFiles += 1;
+  writeFileSync(next, text);
+  renameSync(next, path);
+}
+
+replaceFile(
   bundled,
   [
     "// Generated MSP wire declarations, bundled into the published package.",
@@ -101,7 +118,7 @@ for (const file of walk(distSrc)) {
   // file that imports the package, which is exactly where the leftover scan
   // is blind, because that scan only looks for module position too.
   AS_MODULE.lastIndex = 0;
-  writeFileSync(
+  replaceFile(
     file,
     source.replace(AS_MODULE, (match) => match.replace(`"${SPECIFIER}"`, `"${target}"`)),
   );

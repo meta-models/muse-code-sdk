@@ -24,6 +24,23 @@ pub struct SessionCompactParams {
     /// id is `invalidParams`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_id: Option<String>,
+    /// Freeform guidance for this compaction's summary (`/compact <text>`),
+    /// added to the summarizer's instruction as "Additional Instructions".
+    /// Omit, or send an empty or whitespace-only string, for today's summary.
+    /// It applies to this compaction only; later compactions never see it. A
+    /// connection without `experimentalApi` that spells it gets
+    /// `experimentalRequired`. **Experimental**.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+    /// What to do when the session's run is active: `queue` waits for the run
+    /// to end and compacts before any queued turn; `steer` and `replace` are
+    /// named for later slices and answer the typed refusal
+    /// `if_busy_unsupported` until this host serves them. Omitted, a busy
+    /// session keeps the `run_active` refusal: only an explicit mode opts in,
+    /// and no capability gates it. A connection without `experimentalApi` gets
+    /// `experimentalRequired` if it spells the member. **Experimental**.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub if_busy: Option<crate::msp::method::turn::IfBusy>,
 }
 
 /// `session/compact`'s ack status: the one method that may answer `noop` in
@@ -36,6 +53,9 @@ pub enum CompactStatus {
     Accepted,
     /// The command was accepted but there was nothing to compact.
     Noop,
+    /// The session's run is active: the compaction waits and runs when the run
+    /// ends (`ifBusy: queue`). **Experimental**.
+    Queued,
     /// A value from a newer host, kept verbatim so an older client decodes the
     /// rest of the message. Never construct it with a known word.
     Unknown(String),

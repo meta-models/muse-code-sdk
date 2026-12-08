@@ -8,7 +8,8 @@
  *    build; the receipt-pins gate proves the committed source carries the
  *    hook and no literal);
  *  - the TypeScript version against `scripts/check-msp-ts-typecheck.sh`;
- *  - zero runtime dependencies in both workspace packages.
+ *  - no runtime dependency in either workspace package but the granted one,
+ *    at the version that `clients/plugin-ts` pins.
  * Plus the no-copy rule: no vendored `msp.d.ts` under `clients/`.
  */
 
@@ -161,19 +162,41 @@ test("the TypeScript pin matches the one CI already enforces", () => {
   );
 });
 
-test("both packages declare zero runtime dependencies (INV-009)", () => {
-  for (const manifestPath of ["clients/sdk-ts/package.json", "clients/msp-ts/package.json"]) {
+test("the packages declare only the granted runtime dependency (INV-009)", () => {
+  // INV-009 as amended: `@muse-code/sdk` has `esbuild`,
+  // which the plugin build command needs, and `@muse-code/msp` has none.
+  for (const [manifestPath, granted] of [
+    ["clients/sdk-ts/package.json", ["esbuild"]],
+    ["clients/msp-ts/package.json", []],
+  ] as const) {
     const manifest = JSON.parse(read(manifestPath)) as {
       dependencies?: Record<string, string>;
     };
     const runtimeDeps = Object.keys(manifest.dependencies ?? {});
     assert.deepEqual(
       runtimeDeps,
-      [],
-      `${manifestPath} must declare no runtime dependencies; a proposed one is ` +
-        "an owner escalation under the O-3 precedent, not a local decision",
+      [...granted],
+      `${manifestPath} must declare only the granted runtime dependencies; a ` +
+        "proposed one is an owner escalation under the O-3 precedent, not a " +
+        "local decision",
     );
   }
+});
+
+test("the SDK and the plugin sources pin one esbuild version", () => {
+  // `clients/plugin-ts` is not a root workspace: its tests run on its own
+  // lock, and the shipped build command runs on the SDK's `esbuild`. A pin
+  // that moves on one side only would break the command with every test green.
+  const pinOf = (manifestPath: string): string | undefined =>
+    (JSON.parse(read(manifestPath)) as { dependencies?: Record<string, string> }).dependencies
+      ?.esbuild;
+  const sdkPin = pinOf("clients/sdk-ts/package.json");
+  assert.ok(sdkPin, "clients/sdk-ts/package.json must pin esbuild");
+  assert.equal(
+    sdkPin,
+    pinOf("clients/plugin-ts/package.json"),
+    "the SDK must ship the esbuild version that the tests of clients/plugin-ts run on",
+  );
 });
 
 test("the generated declarations are consumed in place, never copied (INV-008)", () => {

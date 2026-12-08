@@ -3,9 +3,10 @@
 #
 # Proves the committed MSP declarations (`schema/msp/msp.d.ts`) compile under
 # `tsc --strict --noEmit` with no hand edits. The required
-# test `generate_ts_reproduces_the_committed_declarations` byte-pins that file
-# to the generator's stable render, so typechecking the committed file is
-# typechecking the emitted stable render.
+# test `generate_ts_reproduces_the_committed_declarations` pins the CLI export
+# to the build-time embed, not the committed file: the committed copy can fall
+# behind until it is regenerated (the `msp_bundle_stale` notice reports that),
+# and equals the emitted stable render only while it is fresh.
 #
 # This runs in the non-required, path-filtered SDK TypeScript lane — NOT in a
 # required run: no required job ships a TypeScript compiler, and the Rust

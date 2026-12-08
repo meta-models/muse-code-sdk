@@ -4,8 +4,10 @@ The TS recipe teaches the warning posture (``checkServedFingerprint`` returns
 a warning value; the client carries on). The Python SDK's posture is the
 OWNER-RULED STRICT fork: at ``initialize``, a mismatch FAILS with the exact
 ``MuseHostMismatchError`` naming the required host version and the
-compatibility page — there is no warning value and no bypass, because the
-wheel ships without a host and a wrong pairing must be loud at connect time.
+compatibility page — by default there is no warning value and no bypass,
+because the wheel ships without a host and a wrong pairing must be loud at
+connect time. (The opt-in ``tolerate_additive_schema`` reads the
+compatibility tier instead; this recipe teaches the default.)
 
 Same segment ids as the TS recipe (the carve-out's rule); the
 ``mismatch-is-a-warning`` arm is where the fork shows: it constructs a fresh

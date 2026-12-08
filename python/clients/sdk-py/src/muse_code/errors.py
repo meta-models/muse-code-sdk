@@ -230,9 +230,12 @@ class MuseHostMismatchError(Exception):
     The ruled posture: at ``initialize``, a fingerprint mismatch
     FAILS with an exact message naming the served and required fingerprints,
     the host's self-reported version, and the compatibility page whose
-    Python row states the compatible host version per wheel. There is no
-    bypass — the posture is owner-directed and deliberately stricter than
-    the protocol's warning-only rule for the TS facade.
+    Python row states the compatible host version per wheel. By default
+    there is no bypass — the posture is owner-directed and deliberately
+    stricter than the protocol's warning-only rule for the TS facade. The
+    one opt-in exception is ``tolerate_additive_schema=True``, which
+    connects across an additive difference and raises
+    :class:`MuseSchemaCompatibilityError` for a declared breaking one.
 
     Attributes:
         served: The fingerprint the host advertised.
@@ -276,3 +279,56 @@ class MuseHostMismatchError(Exception):
         self.pinned: str = pinned
         self.host_version: str | None = host_version
         self.required_host_version: str = required_host_version
+
+
+class MuseSchemaCompatibilityError(MuseHostMismatchError):
+    """The host's schema is a declared breaking change from this SDK's.
+
+    Raised only with ``tolerate_additive_schema=True``, when the served
+    fingerprint differs AND the host declares a different compatibility
+    epoch. ``initialized`` was never sent and the spawned host was closed
+    before this error propagated. A :class:`MuseHostMismatchError`, so code
+    that handles the default refusal handles this one too.
+
+    Attributes:
+        served_epoch: The compatibility epoch the host declared.
+        pinned_epoch: The compatibility epoch this SDK was built against.
+    """
+
+    def __init__(
+        self,
+        served: str,
+        pinned: str,
+        host_version: str | None = None,
+        *,
+        required_host_version: str,
+        served_epoch: int,
+        pinned_epoch: int,
+    ) -> None:
+        """Builds the exact, page-citing refusal naming both epochs.
+
+        Args:
+            served: ``InitializeResult.schema.fingerprint``.
+            pinned: ``muse_code.EXPECTED_SCHEMA_FINGERPRINT``.
+            host_version: ``serverInfo.version`` from the handshake result.
+            required_host_version: The generated
+                ``muse_code_msp.REQUIRED_HOST_VERSION``.
+            served_epoch: ``InitializeResult.schema.compatibilityEpoch``.
+            pinned_epoch: ``muse_code.EXPECTED_SCHEMA_COMPATIBILITY_EPOCH``.
+        """
+        super().__init__(
+            served, pinned, host_version, required_host_version=required_host_version
+        )
+        version_note = (
+            f" (host version {host_version})" if host_version is not None else ""
+        )
+        self.args = (
+            f"the muse host{version_note} serves schema fingerprint {served} at "
+            f"compatibility epoch {served_epoch}, a declared breaking change from the "
+            f"schema this muse-code-sdk was built against ({pinned}, epoch "
+            f"{pinned_epoch}); the host was closed. Install host version "
+            f"{required_host_version} — see the compatibility page's Python row: "
+            f"{COMPATIBILITY_PAGE_URL}",
+        )
+        self.served_epoch: int = served_epoch
+        self.pinned_epoch: int = pinned_epoch

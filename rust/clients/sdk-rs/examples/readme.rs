@@ -42,5 +42,6 @@ fn text_part(text: impl Into<String>) -> TurnInputPart {
         upload_id: None,
         client_ref: None,
         source: None,
+        source_path: None,
     }
 }

@@ -34,8 +34,15 @@ from .errors import (
 from .fold import ItemStore, SessionFold, SessionStateStore
 from .pending import PendingCommandSet
 from .replay import Transcript, load_transcript, replay_into_fold, transcript_dirs
+from .schema_tier import (
+    SchemaFingerprintWarning,
+    SchemaMismatch,
+    SchemaTier,
+    classify_served_schema,
+)
 
 __all__ = [
+    "EXPECTED_SCHEMA_COMPATIBILITY_EPOCH",
     "EXPECTED_SCHEMA_FINGERPRINT",
     "ApprovalDecisionInput",
     "ApprovalFailure",
@@ -66,6 +73,9 @@ __all__ = [
     "ProtocolErrorObserver",
     "ResumeSessionOptions",
     "RunResult",
+    "SchemaFingerprintWarning",
+    "SchemaMismatch",
+    "SchemaTier",
     "SendUserTurnOptions",
     "Session",
     "SessionApplyOutcome",
@@ -88,6 +98,7 @@ __all__ = [
     "TurnOutcome",
     "TurnUnqueueOutcome",
     "ViewFrame",
+    "classify_served_schema",
     "is_abnormal_host_death",
     "is_launch_failure",
     "load_transcript",
@@ -106,10 +117,20 @@ drift between the port the package vendors and the shared derivation reds
 that lane instead of passing silently.
 """
 
+EXPECTED_SCHEMA_COMPATIBILITY_EPOCH: Final[int] = muse_code_msp.COMPATIBILITY_EPOCH
+"""The compatibility epoch of the stable schema this SDK was built against.
+
+The generated package's ``COMPATIBILITY_EPOCH``, derived at import from the
+same schema bytes as :data:`EXPECTED_SCHEMA_FINGERPRINT`. Read only with
+``tolerate_additive_schema=True``: a host serving another fingerprint at
+this epoch, or at none, is an additive difference; at another epoch it is a
+declared breaking change.
+"""
+
 # The lockstep rule: the release train bumps pyproject.toml, the
 # distribution-metadata authority; this constant is aligned at publication
 # time.
-__version__: Final[str] = "1.4.25"
+__version__: Final[str] = "1.4.28"
 
 # The facade is imported last so the constants above are already bound: the
 # spawn path reads ``EXPECTED_SCHEMA_FINGERPRINT`` (lazily, at initialize

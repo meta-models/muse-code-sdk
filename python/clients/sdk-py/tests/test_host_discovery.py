@@ -8,7 +8,8 @@ every arm here drives the process ``PATH`` via monkeypatch — a real
 BEFORE any process is spawned with an exact error naming the parameter and
 the compatibility page; a served fingerprint that differs from the SDK's pin
 fails ``initialize`` with the exact page-citing error naming the generated
-``REQUIRED_HOST_VERSION`` — no bypass arm exists to test.
+``REQUIRED_HOST_VERSION``. That is the default; the opt-in tiered reading
+(``tolerate_additive_schema``) is covered by ``test_schema_epoch_tier.py``.
 """
 
 from __future__ import annotations
@@ -67,7 +68,9 @@ def test_the_library_reads_no_environment_variable(
 ) -> None:
     # The two-tier contract: a MUSE_BIN in the environment is a HARNESS knob,
     # never a library tier — discovery ignores it (the governing rule; TS parity:
-    # spawn.ts takes a required command and reads nothing).
+    # spawn.ts takes a required command and reads nothing). A prior review:
+    # re-adding a MUSE_BIN tier must FAIL this arm — the variable is exported
+    # for real, and discovery still refuses.
     empty = tmp_path / "empty"
     empty.mkdir()
     monkeypatch.setenv("MUSE_BIN", "/somewhere/else/muse")
@@ -181,19 +184,6 @@ async def test_matching_fingerprint_initializes_and_closes_cleanly(
     assert spawned.initialize_result["serverInfo"]["name"] == "stub"
     exit_status = await asyncio.wait_for(spawned.close(), FAILURE_CAP_S)
     assert exit_status.code == 0, "the stub drains EOF and exits cleanly"
-
-
-def test_muse_bin_in_the_real_process_env_is_ignored(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    # a prior review: re-adding a MUSE_BIN tier must FAIL this arm — the
-    # variable is exported for real, and discovery still refuses.
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    monkeypatch.setenv("MUSE_BIN", "/somewhere/else/muse")
-    monkeypatch.setenv("PATH", str(empty))
-    with pytest.raises(MuseHostDiscoveryError):
-        discover_muse_bin()
 
 
 @pytest.mark.asyncio

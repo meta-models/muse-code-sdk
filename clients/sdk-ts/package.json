@@ -1,7 +1,7 @@
 {
   "name": "@muse-code/sdk",
-  "version": "1.4.25",
-  "description": "TypeScript SDK for the Muse Session Protocol (MSP): connect to a Muse Code session, drive turns, and fold the event stream. Zero runtime dependencies.",
+  "version": "1.4.28",
+  "description": "TypeScript SDK for the Muse Session Protocol (MSP): connect to a Muse Code session, drive turns, and fold the event stream. Includes the tools to build terminal plugins.",
   "license": "MIT",
   "homepage": "https://github.com/meta-models/muse-code-sdk",
   "repository": {
@@ -15,8 +15,31 @@
   "type": "module",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    },
+    "./plugin": {
+      "types": "./dist/plugin/index.d.ts",
+      "default": "./dist/plugin/index.js"
+    },
+    "./plugin/stdio": {
+      "types": "./dist/plugin/stdio.d.ts",
+      "default": "./dist/plugin/stdio.js"
+    },
+    "./plugin/tree": {
+      "types": "./dist/plugin/tree.d.ts",
+      "default": "./dist/plugin/tree.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "muse-code-plugin": "dist/plugin/cli.js"
+  },
   "files": [
-    "dist/src"
+    "dist/src",
+    "dist/plugin"
   ],
   "publishConfig": {
     "access": "public"
@@ -29,11 +52,13 @@
     "build": "tsc --build",
     "precheck": "node scripts/msp-fingerprint.mjs --stamp",
     "check": "tsc --build",
-    "prepack": "npm run build && node scripts/bundle-msp-types.mjs",
+    "prepack": "npm run build && node scripts/bundle-msp-types.mjs && node scripts/build-plugin-part.mjs",
     "test": "npm run build && node --test --test-timeout=300000 \"dist/test/**/*.test.js\"",
     "qa:sdk": "npm run build && node dist/qa/bin.js"
   },
-  "dependencies": {},
+  "dependencies": {
+    "esbuild": "0.28.2"
+  },
   "peerDependencies": {
     "@types/node": ">=20"
   },

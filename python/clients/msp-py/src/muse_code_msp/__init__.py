@@ -7,11 +7,12 @@ from __future__ import annotations
 
 from typing import Any, Final, Literal, TypedDict
 
-from muse_code_msp._fingerprint import derive_bundle_fingerprint
+from muse_code_msp._fingerprint import derive_bundle_fingerprint, derive_compatibility_epoch
 from muse_code_msp._host_version import derive_host_version
 
-# Derived at import; no fingerprint or host-version literal is committed.
+# Derived at import; no fingerprint, compatibility-epoch or host-version literal is committed.
 SCHEMA_FINGERPRINT: Final[str] = derive_bundle_fingerprint("stable")
+COMPATIBILITY_EPOCH: Final[int] = derive_compatibility_epoch("stable")
 SCHEMA_VERSION: Final[int] = 1
 EXPERIMENTAL: Final[bool] = False
 REQUIRED_HOST_VERSION: Final[str] = derive_host_version()
@@ -230,7 +231,7 @@ PluginMarketplaceChange = Literal["added", "updated", "removed"]
 
 # A plugin row's source provenance: camelCase of `PluginSourceProvenance`. Open: a future provenance is additive.
 PluginSource = str  # open enum: unknown values stay representable
-PLUGIN_SOURCE_KNOWN_VALUES: Final[tuple[str, ...]] = ("curated", "marketplaceUserAdded", "foreignImport", "nativeLocal",)
+PLUGIN_SOURCE_KNOWN_VALUES: Final[tuple[str, ...]] = ("curated", "marketplaceUserAdded", "foreignImport", "nativeLocal", "package",)
 
 # Why a workspace status probe produced no fresh reading. **Open**: a new reason is additive evolution, and a client MUST render an unknown value as an unknown-but-present reason rather than rejecting the row.
 ProbeDegradedReason = str  # open enum: unknown values stay representable
@@ -266,6 +267,10 @@ RECOVERY_OBSERVED_MODE_KNOWN_VALUES: Final[tuple[str, ...]] = ("on", "off", "unk
 RecoveryQualification = str  # open enum: unknown values stay representable
 RECOVERY_QUALIFICATION_KNOWN_VALUES: Final[tuple[str, ...]] = ("qualified", "unavailable", "notRequired", "unknown",)
 
+# Why a `toolCall` item's foreground wait ended while its call kept running. Open — runtime vocabulary; new causes are additive. A user's release stays `background`/`backgroundInitiator`, which this never replaces.
+ReleaseCause = str  # open enum: unknown values stay representable
+RELEASE_CAUSE_KNOWN_VALUES: Final[tuple[str, ...]] = ("automaticYield",)
+
 # A request id: client-chosen string or integer. `1` and `"1"` do not compare equal; each direction owns its own id space.
 RequestId = int | str
 
@@ -295,7 +300,7 @@ SANDBOX_AVAILABILITY_KNOWN_VALUES: Final[tuple[str, ...]] = ("available", "unava
 
 # Why sandbox enforcement is impossible on this host. Sent only when [`SandboxAvailability`] is `unavailable`; a client MUST NOT infer a reason when none is sent. Open: a future reason arrives as a new value, read by older clients as unknown.
 SandboxUnavailableReason = str  # open enum: unknown values stay representable
-SANDBOX_UNAVAILABLE_REASON_KNOWN_VALUES: Final[tuple[str, ...]] = ("userNamespacesDenied", "bubblewrapUnavailable",)
+SANDBOX_UNAVAILABLE_REASON_KNOWN_VALUES: Final[tuple[str, ...]] = ("userNamespacesDenied", "bubblewrapUnavailable", "setupRequired",)
 
 # The closed-reason vocabulary. Server-produced and published OPEN by owner ruling — the menu-B pick, which settles that this notification reason enum publishes open rather than resting on E2's result-vocabulary rule by analogy. A crash is deliberately not a reason, because a crash emits no notification at all.
 SessionClosedReason = str  # open enum: unknown values stay representable
@@ -1369,6 +1374,7 @@ class Item(_ItemBase, total=False):
     providerItemId: str
     reason: str
     recordedAt: str
+    releaseCause: ReleaseCause
     reminderAgentId: str
     replayHint: ReplayHint
     result: SubagentResult
@@ -1663,6 +1669,7 @@ class ModelVisibleContent(_ModelVisibleContentBase, total=False):
     """Rich content the model saw beyond text: metadata only — fetch bytes via `item/readOutput` when an `outputRef` exists."""
 
     height: int
+    outputRef: OutputRef
     width: int
 
 
@@ -1884,7 +1891,7 @@ class PluginInstallResult(_PluginInstallResultBase, total=False):
 
 
 class PluginInstallTarget(TypedDict, total=False):
-    """The one structured install target: a flat object with two optional arms, exactly one present — the `TurnInputPart` convention, since the v1 schema model names no object-variant union. Both arms or neither is `-32602 invalidParams`."""
+    """The one structured install target: a flat object with optional arms, exactly one present — the `TurnInputPart` convention, since the v1 schema model names no object-variant union. Two or more arms, or none, is `-32602 invalidParams`."""
 
     localPath: PluginInstallLocalPathTarget
     marketplace: PluginInstallMarketplaceTarget
@@ -2098,6 +2105,20 @@ class RequestReceipt(TypedDict):
     pass
 
 
+class _ResumedPrunedSubagentBase(TypedDict):
+    sessionId: str
+
+
+class ResumedPrunedSubagent(_ResumedPrunedSubagentBase, total=False):
+    """One `session/resume` roster entry: the `session/read` entry plus the ended Workflow run. The owner's format ack (card 0a755a9b) covers `session/resume` only, so `session/read` entries never carry it."""
+
+    endedWorkflowRunId: str
+    label: str
+    parentSubagentId: str
+    status: str
+    subagentId: str
+
+
 class _RuntimeWorktreeBase(TypedDict):
     baseCommit: str
     cleanupPolicy: RuntimeWorktreeCleanupPolicy
@@ -2257,7 +2278,7 @@ class _SessionContextUsageParamsBase(TypedDict):
 
 
 class SessionContextUsageParams(_SessionContextUsageParamsBase, total=False):
-    """`session/contextUsage` params: context-window pressure — the counted-once occupancy at the latest provider-reported durable fact, joined with the host's pressure basis. Replace wholesale; emitted only when the `(windowTokens, usedTokens, pressure)` triple changes value (identical adoptions emit nothing)."""
+    """`session/contextUsage` params: context-window pressure — the counted-once occupancy at the latest provider-reported durable fact, joined with the session's pressure basis. Replace wholesale; emitted only when the `(windowTokens, usedTokens, pressure)` triple changes value (identical adoptions emit nothing)."""
 
     windowTokens: int
 
@@ -2539,7 +2560,7 @@ class SessionResumeResult(_SessionResumeResultBase, total=False):
 
     blockedPrompt: BlockedPrompt
     lastTurn: LastTurn
-    prunedSubagents: list[PrunedSubagent]
+    prunedSubagents: list[ResumedPrunedSubagent]
 
 
 class SessionSetApprovalModeParams(TypedDict):
@@ -2690,6 +2711,7 @@ class SessionTokenUsageParams(_SessionTokenUsageParamsBase, total=False):
 
     durationMs: int
     finishReason: str
+    refusal: TokenUsageRefusal
 
 
 class SessionUserShellParams(TypedDict):
@@ -2736,6 +2758,7 @@ class _SkillCatalogEntryBase(TypedDict):
 class SkillCatalogEntry(_SkillCatalogEntryBase, total=False):
     """One typed-invocable shortcut spelling. A plugin skill may contribute two rows: its bare-name winner and its qualified `<pluginId>:<skillId>` form."""
 
+    aliases: list[str]
     argumentHint: str
     pluginId: str
     title: str
@@ -3146,6 +3169,16 @@ class TokenUsage(_TokenUsageBase, total=False):
 
     cacheReadTokens: int
     cacheWriteTokens: int
+
+
+class _TokenUsageRefusalBase(TypedDict):
+    replyHadOutput: bool
+
+
+class TokenUsageRefusal(_TokenUsageRefusalBase, total=False):
+    """`session/tokenUsage.refusal`: what the provider's safety filter said when it stopped this completion, so a client can word the refusal the way the user saw it."""
+
+    category: str
 
 
 class ToolDisplayLabel(TypedDict):
@@ -3725,6 +3758,7 @@ class WorkflowChild(_WorkflowChildBase, total=False):
     failureKind: str
     failureReason: str
     label: str
+    modelId: str
     phase: str
     resultRef: str
     terminal: TurnTerminal

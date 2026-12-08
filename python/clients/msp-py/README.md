@@ -5,7 +5,7 @@ protocol a Muse Code agent host speaks over stdio.
 
 **Every type in this package is generated from the MSP JSON Schema; nothing
 is written by hand, ever.** A machine check keeps the generated code in
-lockstep with the schema, so the types cannot drift from the protocol.
+step with the committed schema.
 
 - `muse_code_msp` — the stable surface: a `TypedDict` for every schema
   definition (open enums stay `str`, each with a `*_KNOWN_VALUES` tuple so

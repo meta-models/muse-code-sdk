@@ -1,10 +1,12 @@
 """Recipe twin: approve or deny the agent's permission request.
 
-Runs against ``muse-conformance serve-fixture`` playing four committed golden
+Runs against ``muse-conformance serve-fixture`` playing five committed golden
 transcripts — ``approval-round-trip`` (allow), ``approval-deny-round-trip``
 (deny), ``approval-choice-invalid`` (a choice the host never offered, refused,
-then a listed choice) and ``approval-requirement-stale`` (a requirement token
-the host never issued, refused, then the token the refusal carried) — so it
+then a listed choice), ``approval-requirement-stale`` (a requirement token
+the host never issued, refused, then the token the refusal carried) and
+``approval-mode-ceiling`` (a mode narrowing accepted, then a widening refused
+by the ceiling, then the held mode read back) — so it
 is deterministic and needs no credentials and no model. It plays the deny arm
 because that path is the one an integrator gets wrong and the quickstart
 never shows it, and the two refusal arms because a wrong answer is the other
@@ -58,6 +60,11 @@ TURN_START_COMMAND_ID = "018f6a1e-9b3c-7c21-a54a-2f30bd3c9f10"
 APPROVAL_DECIDE_COMMAND_ID = "018f6a2a-3333-7abc-8def-00000000d001"
 # The commandId the refusal transcripts record for the decide the host refuses.
 REFUSED_DECIDE_COMMAND_ID = "018f6a2a-3333-7abc-8def-00000000d002"
+# The commandIds the mode/ceiling transcript records for its two
+# session/setApprovalMode commands: one narrowing the mode, one refused by
+# the managed ceiling.
+MODE_NARROW_COMMAND_ID = "018f6a2e-4444-7abc-8def-00000000d0a1"
+MODE_CEILING_COMMAND_ID = "018f6a2e-4444-7abc-8def-00000000d0a2"
 
 
 @dataclass(frozen=True)
@@ -534,11 +541,171 @@ def _arm_segments(arm: Arm) -> tuple[Segment[Context], ...]:
     )
 
 
+def _mode_segments() -> tuple[Segment[Context], ...]:
+    """The mode/ceiling arm: no approval is answered here.
+
+    It narrows the session's approval mode, watches the ceiling refuse a
+    widening, and reads the mode back to prove the refusal wrote nothing.
+    The fixture transcript carries no approval/request, so this arm spawns
+    without the reply handler and never waits on one.
+    """
+
+    async def spawn(context: Context) -> None:
+        # Same reclaim-and-reset discipline as the decide arms' spawn.
+        if context.host is not None:
+            await context.host.abandon(CLOSE_BUDGET_MS)
+            context.host = None
+        context.session_id = None
+        context.turn_id = None
+        context.approval_id = None
+        context.requirement_id = None
+        context.answered = None
+        context.host = await spawn_fixture_host(
+            conformance_bin=context.conformance_bin,
+            transcript_dir=Path(context.transcript_root) / "approval-mode-ceiling",
+            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+            client_info={"name": "conformance", "version": "0.0.0"},
+            budget_ms=HANDSHAKE_BUDGET_MS,
+        )
+
+    async def started(context: Context) -> None:
+        host = require_host(context.host, "approval-mode-ceiling-spawn")
+        started = await within("the session/start ack", COMMAND_BUDGET_MS, host.connection.command(
+            "session/start",
+            {"workspaceRoot": WORKSPACE_ROOT},
+            max_attempts=1,
+            command_id=SESSION_START_COMMAND_ID,
+        ))
+        session = object_at(started, "session", "session/start result")
+        session_id = string_at(session, "sessionId", "session/start session")
+        approval_mode = object_at(session, "approvalMode", "session/start session")
+        equals(approval_mode.get("mode"), "promptUnmatched", "the startup approval mode")
+        equals(approval_mode.get("source"), "startup", "the startup approval mode source")
+        # The recorded client discovers the model catalog right at session
+        # acquisition, as in the decide arms.
+        await within("the model/list reply", COMMAND_BUDGET_MS, host.connection.request("model/list", {"sessionId": session_id}))
+        context.session_id = session_id
+
+    async def narrow(context: Context) -> None:
+        host = require_host(context.host, "approval-mode-ceiling-spawn")
+        session_id = _known(context.session_id, "the session id")
+        accepted = await within("the setApprovalMode ack", COMMAND_BUDGET_MS, host.connection.command(
+            "session/setApprovalMode",
+            {"sessionId": session_id, "mode": "denyUnmatched"},
+            max_attempts=1,
+            command_id=MODE_NARROW_COMMAND_ID,
+        ))
+        equals(accepted.get("status"), "accepted", "setApprovalMode ack status")
+        equals(accepted.get("applyOutcome"), "completed", "whether the change applied")
+        effective_mode = object_at(accepted, "effectiveMode", "setApprovalMode result")
+        equals(effective_mode.get("mode"), "denyUnmatched", "the effective approval mode")
+        equals(effective_mode.get("source"), "approvalReconfigure", "the effective mode source")
+        equals(
+            effective_mode.get("lastCommandId"),
+            MODE_NARROW_COMMAND_ID,
+            "the command that set the effective mode",
+        )
+        # Every accepted change writes a reconfigure audit fact and the
+        # notification carries its fold. The ack alone does not prove the
+        # fold arrived.
+        changed = await host.wait_for(
+            "the session/approvalModeChanged notification",
+            COMMAND_BUDGET_MS,
+            lambda n: n.method == "session/approvalModeChanged"
+            and n.params.get("commandId") == MODE_NARROW_COMMAND_ID,
+        )
+        equals(changed.params.get("mode"), "denyUnmatched", "the folded approval mode")
+        equals(changed.params.get("source"), "approvalReconfigure", "the folded mode source")
+        equals(changed.params.get("clientName"), "conformance", "the client the fold names")
+
+    async def refused(context: Context) -> None:
+        host = require_host(context.host, "approval-mode-ceiling-spawn")
+        session_id = _known(context.session_id, "the session id")
+        error = await _refused_by(
+            "the refused setApprovalMode",
+            lambda: within(
+                "the refused setApprovalMode",
+                COMMAND_BUDGET_MS,
+                host.connection.command(
+                    "session/setApprovalMode",
+                    {"sessionId": session_id, "mode": "onRequest"},
+                    max_attempts=1,
+                    command_id=MODE_CEILING_COMMAND_ID,
+                ),
+            ),
+        )
+        # Branch on code, kind and reason, never on message text.
+        equals(error.code, -32030, "the refusal's code")
+        equals(error.kind, "commandRejected", "the refusal's kind")
+        equals(error.data.get("reason"), "approval_mode_ceiling", "the refusal's reason")
+        equals(error.data.get("commandId"), MODE_CEILING_COMMAND_ID, "the command the refusal names")
+        equals(error.data.get("retryable"), False, "whether the refusal is retryable")
+
+    async def read(context: Context) -> None:
+        host = require_host(context.host, "approval-mode-ceiling-spawn")
+        session_id = _known(context.session_id, "the session id")
+        result = await within("the session/read reply", COMMAND_BUDGET_MS, host.connection.request("session/read", {"sessionId": session_id}))
+        session = object_at(result, "session", "session/read result")
+        equals(
+            string_at(session, "sessionId", "session/read session"),
+            session_id,
+            "the session the read names",
+        )
+        approval_mode = object_at(session, "approvalMode", "session/read session")
+        equals(approval_mode.get("mode"), "denyUnmatched", "the approval mode after the refusal")
+        equals(approval_mode.get("source"), "approvalReconfigure", "the held mode source")
+        equals(
+            approval_mode.get("lastCommandId"),
+            MODE_NARROW_COMMAND_ID,
+            "the command that last set the held mode",
+        )
+
+    async def drain(context: Context) -> None:
+        host = require_host(context.host, "approval-mode-ceiling-spawn")
+        exit_ = await host.close(CLOSE_BUDGET_MS)
+        equals(exit_.code, 0, "the fixture host's exit code after stdin EOF")
+        context.host = None
+
+    return (
+        Segment(
+            "approval-mode-ceiling-spawn",
+            "Spawn the canned host playing the approval-mode-ceiling transcript",
+            spawn,
+        ),
+        Segment(
+            "approval-mode-ceiling-started",
+            "Start a session and confirm the startup approval mode",
+            started,
+        ),
+        Segment(
+            "approval-mode-ceiling-narrow",
+            "Narrow the approval mode and watch the change land",
+            narrow,
+        ),
+        Segment(
+            "approval-mode-ceiling-refused",
+            "Ask for a mode the managed set does not admit and read the typed refusal",
+            refused,
+        ),
+        Segment(
+            "approval-mode-ceiling-read",
+            "Read the mode back: the refusal must have written nothing",
+            read,
+        ),
+        Segment(
+            "approval-mode-ceiling-drain",
+            "Close stdin and let the fixture host exit cleanly",
+            drain,
+        ),
+    )
+
+
 SEGMENTS: tuple[Segment[Context], ...] = (
     *_arm_segments(ALLOW),
     *_arm_segments(DENY),
     *_arm_segments(INVALID_CHOICE),
     *_arm_segments(STALE_REQUIREMENT),
+    *_mode_segments(),
 )
 
 
