@@ -4352,6 +4352,9 @@ components:
         recordedAt:
           description: "RFC3339 timestamp of the item's driving durable record. Absent on\nephemeral-opened items until first durable re-emission."
           type: string
+        releaseCause:
+          "$ref": "#/components/schemas/ReleaseCause"
+          description: "`toolCall`: why the call's foreground wait ended while the call kept\nrunning. `automaticYield` when the runtime released a held\nMCP call on its own, folded from the durable pending foreground\nresult with no `TaskBackgrounded` behind it. Set on the release\n`item/updated` and every later emission of the item, its\n`item/completed` and history snapshots included. Absent on every\nother call; a user's release keeps `background`/`backgroundInitiator`\nonly. Old clients ignore it."
         reminderAgentId:
           description: "`reminderChild`: the reminder agent's id."
           type: string
@@ -4475,7 +4478,7 @@ components:
             - "null"
         usage:
           "$ref": "#/components/schemas/TokenUsage"
-          description: "`subagent`: **transitive** observed usage — the child and its own\ndescendants; updated in place, absent until first observation; never\nfolded into `session/tokenUsage.cumulative`."
+          description: "`subagent`: **transitive** observed usage — the child and its own\ndescendants; updated in place, absent until first observation.\n`reminderChild`: the parent run's usage record for that observer run,\nfirst served on `item/completed` when the record precedes the item's\nterminal. Never folded into\n`session/tokenUsage.cumulative`."
         visibleOutput:
           description: "`toolCall`/`userShell`: bounded transcript-visible result text; streams via `item/delta` field `\"output\"`."
           type: string
@@ -5107,6 +5110,9 @@ components:
         mediaType:
           description: "The content media type."
           type: string
+        outputRef:
+          "$ref": "#/components/schemas/OutputRef"
+          description: "Image entries only: the `tool_image` ref whose bytes\n`item/readOutput` serves."
         path:
           description: "The recorded content path."
           type: string
@@ -5620,7 +5626,7 @@ components:
       type: string
       x-msp-openness: closed
     PluginInstallTarget:
-      description: "The one structured install target: a flat object with\ntwo optional arms, exactly one present — the `TurnInputPart`\nconvention, since the v1 schema model names no object-variant union.\nBoth arms or neither is `-32602 invalidParams`."
+      description: "The one structured install target: a flat object with\noptional arms, exactly one present — the `TurnInputPart` convention,\nsince the v1 schema model names no object-variant union. Two or more\narms, or none, is `-32602 invalidParams`."
       properties:
         localPath:
           "$ref": "#/components/schemas/PluginInstallLocalPathTarget"
@@ -5816,6 +5822,7 @@ components:
         - marketplaceUserAdded
         - foreignImport
         - nativeLocal
+        - package
       type: string
       x-msp-openness: open
     ProbeDegradedReason:
@@ -6076,6 +6083,12 @@ components:
         - unknown
       type: string
       x-msp-openness: open
+    ReleaseCause:
+      description: "Why a `toolCall` item's foreground wait ended while its call kept\nrunning. Open — runtime\nvocabulary; new causes are additive. A user's release stays\n`background`/`backgroundInitiator`, which this never replaces."
+      enum:
+        - automaticYield
+      type: string
+      x-msp-openness: open
     ReplayHint:
       description: "The D26 first-tree-transition hint verdict plus anchor: `rowKinds` is the open lowercase row-kind\nvocabulary the client formats through its shared kind-noun\nconstructor; `afterItemId` is the item id after whose rows the\nhint renders. Both members always ride when the object does."
       properties:
@@ -6121,6 +6134,30 @@ components:
     RequestReceipt:
       description: "The presentation receipt — the client's response to a\nserver-initiated request (`approval/request`, `userInput/request`).\n\nThe response acknowledges presentation only (\"a surface showed or will\nshow this\"): it changes no state, the server uses it for diagnostics\nalone, and the decision/answer travels as a command (`approval/decide`,\n`userInput/answer`). An error response or a dropped connection means this\nconnection could not present the request; the approval or prompt stays\npending and the request is re-issued on the next subscribe.\nThere is no dismiss-without-deciding on the wire."
       properties: {}
+      type: object
+    ResumedPrunedSubagent:
+      description: "One `session/resume` roster entry: the `session/read` entry plus the ended\nWorkflow run. The owner's format ack (card 0a755a9b) covers\n`session/resume` only, so `session/read` entries never carry it."
+      properties:
+        endedWorkflowRunId:
+          description: "The Workflow run the child belonged to, set only when that run ended\nbefore the checkpoint and the checkpoint's ended-children summary\nnames the child: the child can no longer be followed up, by the user\nor its parent. Absent on every other row, ordinary children included."
+          type: string
+        label:
+          description: "The served display label (the spawn's role, agent path as\nfallback); absent when the spawn records carry neither."
+          type: string
+        parentSubagentId:
+          description: "For a nested run, the subagent id of the child that spawned it,\nwhose thread the row seats in; absent for the session's own\nchildren, on an entry stored before it, for a grandchild whose spawn\nthe session's own log does not hold, and for a grandchild whose\nparent survives only as an entry stored before it."
+          type: string
+        sessionId:
+          description: "The child session id — the trace key for `session/read` on the\nchild, exactly as for a live child row."
+          type: string
+        status:
+          description: "`running`, `completed`, or `failed`; absent reads as `running`."
+          type: string
+        subagentId:
+          description: "The child's own subagent id, the row's key as for a live child;\nabsent on an entry stored before it, which a newer boundary\ncheckpoint carries unchanged."
+          type: string
+      required:
+        - sessionId
       type: object
     RetractOutcome:
       description: "A `turn/retracted` settlement outcome.\nOpen enum: decode is tolerant — a value outside the list reads\nas `Accepted` (the event's historical meaning — pre-feature hosts emit\nit only for accepted retracts), never fails. The bundle keeps\nenumerating the known values for codegen and docs."
@@ -6211,6 +6248,7 @@ components:
       enum:
         - userNamespacesDenied
         - bubblewrapUnavailable
+        - setupRequired
       type: string
       x-msp-openness: open
     SchemaInfo:
@@ -6525,7 +6563,7 @@ components:
           type: object
       type: object
     SessionContextUsageParams:
-      description: "`session/contextUsage` params: context-window\npressure — the counted-once occupancy at the latest provider-reported\ndurable fact, joined with the host's pressure basis. Replace wholesale;\nemitted only when the `(windowTokens, usedTokens, pressure)` triple\nchanges value (identical adoptions emit nothing)."
+      description: "`session/contextUsage` params: context-window\npressure — the counted-once occupancy at the latest provider-reported\ndurable fact, joined with the session's pressure basis. Replace wholesale;\nemitted only when the `(windowTokens, usedTokens, pressure)` triple\nchanges value (identical adoptions emit nothing)."
       properties:
         pressure:
           "$ref": "#/components/schemas/ContextPressureLevel"
@@ -6543,7 +6581,7 @@ components:
           description: "Opaque, strictly monotonic view cursor."
           type: string
         windowTokens:
-          description: "The effective context-window size from the host's pressure basis;\nabsent when the basis has no limit — the limit part is omitted,\nnever invented."
+          description: "The effective context-window size from the session's pressure basis;\nabsent when the basis has no limit — the limit part is omitted,\nnever invented."
           type: integer
       required:
         - pressure
@@ -7213,7 +7251,7 @@ components:
         prunedSubagents:
           description: "One short record per child session the checkpoint boundary pruned. **Additive-optional**, like\n`queuedInputs` on the read: absent-when-empty, never stripped."
           items:
-            "$ref": "#/components/schemas/PrunedSubagent"
+            "$ref": "#/components/schemas/ResumedPrunedSubagent"
           type: array
         session:
           "$ref": "#/components/schemas/Session"
@@ -7532,6 +7570,9 @@ components:
         promptTokens:
           description: "Prompt tokens counted exactly once under the provider's cache\nconvention. Server-derived; deterministic — the provider is\nin the log."
           type: integer
+        refusal:
+          "$ref": "#/components/schemas/TokenUsageRefusal"
+          description: "The provider safety filter's refusal details: present\nexactly when `finishReason` is `content_filter` on a completion\nrecorded by a host build that records this member. An\nolder completion serves none: absent means unknown, never \"no output\".\nAdditive-optional: absent on every other completion."
         sessionId:
           description: "The owning session."
           type: string
@@ -7651,6 +7692,11 @@ components:
     SkillCatalogEntry:
       description: "One typed-invocable shortcut spelling. A plugin skill may\ncontribute two rows: its bare-name winner and its qualified\n`<pluginId>:<skillId>` form."
       properties:
+        aliases:
+          description: "Other names for this row's skill, without the leading slash, in\ndeclared order: the aliases the skill declares that no built-in\ncommand, skill or plugin command already uses (ADR 92341 D1). Only the\nrow that owns the skill's bare name carries them; a client reads a\ntyped alias as this row and sends its `selector`. Omitted when none."
+          items:
+            type: string
+          type: array
         argumentHint:
           description: "Present when the skill declares an argument hint."
           type: string
@@ -8627,6 +8673,18 @@ components:
         - inputTokens
         - outputTokens
         - reasoningTokens
+      type: object
+    TokenUsageRefusal:
+      description: "`session/tokenUsage.refusal`: what the provider's safety filter said when\nit stopped this completion, so a client can word the refusal the way the\nuser saw it."
+      properties:
+        category:
+          description: "The filter's policy category, verbatim (open vocabulary, for example\n`bio`); absent when the provider named none."
+          type: string
+        replyHadOutput:
+          description: "Whether this same reply had already produced output before the filter\nstopped it: non-empty assistant text (answer or commentary) or a tool\ncall, so the refusal cut that output short."
+          type: boolean
+      required:
+        - replyHadOutput
       type: object
     ToolDisplayLabel:
       description: "`toolCall.displayLabel`: the call's words in three forms, each one line of\nplain text, always present together. The item's `status` picks the form."
@@ -9967,6 +10025,9 @@ components:
           type: string
         label:
           description: "The child's display label, when recorded."
+          type: string
+        modelId:
+          description: "The model this attempt ran with, copied verbatim from the attempt's\n`Started` lifecycle fact and kept by its later facts; absent before\n`Started` or when none was recorded."
           type: string
         phase:
           description: "The child's phase, when recorded."
