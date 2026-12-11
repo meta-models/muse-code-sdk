@@ -190,7 +190,7 @@
 <td><code dir="auto">string</code></td>
 <td>Experimental</td>
 <td>optional</td>
-<td>Relocate the resumed session to this folder. Same rules as <code dir="auto">session/start.workspaceRoot</code>: absolute, existing, and when <code dir="auto">workspaceRoots</code> is also present it names the same folder as <code dir="auto">workspaceRoots[0]</code> (canonical forms). The session’s durable identity does not change; Project Trust is evaluated for the relocated folder. Omitted: the recorded root, as today. <strong>Experimental</strong> (<code dir="auto">session/resume.workspaceRoot</code>).</td>
+<td>Relocate the resumed session to this folder. Same rules as <code dir="auto">session/start.workspaceRoot</code>: absolute, existing, and when <code dir="auto">workspaceRoots</code> is also present it names the same folder as <code dir="auto">workspaceRoots[0]</code> (canonical forms). The session’s durable identity does not change; Project Trust is evaluated for the relocated folder. Without <code dir="auto">workspaceRoots</code>, on the per-run host a TUI run starts (the host that takes <code dir="auto">session/resume.limits</code>), it moves no session that records a set, and moves one that records none for that load only, though a worktree the resume’s <code dir="auto">worktree</code> ask sets up there stays recorded (ADR 101101 D1). Omitted: the recorded root, as today. <strong>Experimental</strong> (<code dir="auto">session/resume.workspaceRoot</code>).</td>
 </tr>
 <tr>
 <td><code dir="auto">workspaceRoots</code></td>
