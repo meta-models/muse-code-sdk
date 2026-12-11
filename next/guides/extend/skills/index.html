@@ -440,10 +440,10 @@ built-in skill first.</p>
 <code dir="auto">muse skills list --source built-in</code> for the current set and
 <code dir="auto">muse skills inspect &lt;id&gt;</code> for any one of them. You can turn any built-in
 skill off with <code dir="auto">muse skills disable &lt;id&gt; --scope built-in</code>.</p>
-<p><code dir="auto">threejs</code>, which the user manual lists with the built-in skills, ships as a
-bundled plugin rather than as a built-in skill, so <code dir="auto">muse skills list</code> shows it
-under scope <code dir="auto">plugin</code> with the path <code dir="auto">plugin://threejs/skills/threejs/SKILL.md</code>;
-<code dir="auto">/threejs</code> still invokes it.</p>
+<p><code dir="auto">threejs</code> is the built-in skill <code dir="auto">bundled:threejs</code> (path
+<code dir="auto">bundled://skills/threejs/SKILL.md</code>). It is off by default; turn it on with
+<code dir="auto">muse skills enable bundled:threejs --scope built-in</code>. Its old id
+<code dir="auto">plugin:threejs:threejs</code>, and a saved switch under that id, still name it.</p>
 <p><code dir="auto">muse skills import</code> copies skills only. The built-in <code dir="auto">migrate</code> skill
 (<code dir="auto">/migrate</code>) imports your Claude Code or Codex memory notes and MCP servers
 into Muse Code; use both when moving from another agent.</p>
