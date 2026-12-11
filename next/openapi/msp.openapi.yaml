@@ -2415,7 +2415,7 @@ components:
           description: "The `toolCall` view item waiting on this approval."
           type: string
         judgeEscalated:
-          description: "`true` when the automated LLM judge saw this request first and handed it\nto a person without deciding. A display hint only. The host sends it\nas `false` when it re-issues the request after a restart or on\n`session/resume`; a re-send for a later stage keeps it."
+          description: "`true` when the automated LLM judge saw this request first and handed it\nto a person: it could not decide, or it decided but its decision was not\napplied. A display hint only. The host sends it\nas `false` when it re-issues the request after a restart or on\n`session/resume`; a re-send for a later stage keeps it."
           type: boolean
         protectedWrite:
           description: "`true` when this approval guards a write to a protected file. Only\nallow-once and reject choices are offered, and a decision is accepted\nonly while at least one client is subscribed to the session."
@@ -2424,7 +2424,7 @@ components:
           description: "The tool call's arguments as a string, usually JSON. With `toolName`, it\nlets a client show a subject whose `kind` it does not recognize."
           type: string
         reviewerReason:
-          description: "The judge's escalation reason as one bounded display line (ADR 8609\nD3: first sentence, whitespace controls folded, other control and\nformat scalars stripped, 100 extended grapheme clusters max).\nPresent only on a request released by a valid structured `escalate`\nwith a non-blank judge rationale; absent on every other approval. A\ndisplay hint only, like `judge_escalated`: it never authorizes\nanything."
+          description: "The judge's escalation reason as one bounded display line (ADR 8609\nD3: first sentence, whitespace controls folded, other control and\nformat scalars stripped, 100 extended grapheme clusters max).\nPresent only on a request released by a valid structured `escalate`,\nor by a `refuse` whose decision was not applied, with a non-blank judge rationale; absent on every other\napproval. A display hint only, like `judge_escalated`: it never\nauthorizes anything."
           type: string
         sessionId:
           description: "The owning session. For a subagent's approval shown on the parent, this\nis the parent session."

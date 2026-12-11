@@ -127,7 +127,7 @@
 <td><code dir="auto">boolean</code></td>
 <td></td>
 <td>required</td>
-<td><code dir="auto">true</code> when the automated LLM judge saw this request first and handed it to a person without deciding. A display hint only. The host sends it as <code dir="auto">false</code> when it re-issues the request after a restart or on <code dir="auto">session/resume</code>; a re-send for a later stage keeps it.</td>
+<td><code dir="auto">true</code> when the automated LLM judge saw this request first and handed it to a person: it could not decide, or it decided but its decision was not applied. A display hint only. The host sends it as <code dir="auto">false</code> when it re-issues the request after a restart or on <code dir="auto">session/resume</code>; a re-send for a later stage keeps it.</td>
 </tr>
 <tr>
 <td><code dir="auto">node</code></td>
@@ -155,7 +155,7 @@
 <td><code dir="auto">string</code></td>
 <td></td>
 <td>optional</td>
-<td>The judge’s escalation reason as one bounded display line (ADR 8609 D3: first sentence, whitespace controls folded, other control and format scalars stripped, 100 extended grapheme clusters max). Present only on a request released by a valid structured <code dir="auto">escalate</code> with a non-blank judge rationale; absent on every other approval. A display hint only, like <code dir="auto">judge_escalated</code>: it never authorizes anything.</td>
+<td>The judge’s escalation reason as one bounded display line (ADR 8609 D3: first sentence, whitespace controls folded, other control and format scalars stripped, 100 extended grapheme clusters max). Present only on a request released by a valid structured <code dir="auto">escalate</code>, or by a <code dir="auto">refuse</code> whose decision was not applied, with a non-blank judge rationale; absent on every other approval. A display hint only, like <code dir="auto">judge_escalated</code>: it never authorizes anything.</td>
 </tr>
 <tr>
 <td><code dir="auto">sessionId</code></td>
