@@ -4430,6 +4430,9 @@ components:
         summarizedThrough:
           description: "`compaction`: opaque provenance string naming the compaction boundary.\nAlso a compaction-anchored read anchor, accepted by `session/resume` and\n`view/page`. Still opaque — clients relay it, never parse it."
           type: string
+        summarizerUsage:
+          "$ref": "#/components/schemas/TokenUsage"
+          description: "`compaction`: completed items only — the provider-reported usage of\nthe compaction's summary call(s), copied from the installed record's\n`summarizer_usage` in the `session/tokenUsage` `usage` shape, with `cacheWriteTokens`/`cacheReadTokens` only when the\nrecord saved that split. Absent when no summary call reported usage."
         summary:
           description: "`reasoning`: one entry per summary part; part *n* streams via\n`item/delta` field `\"summary.n\"` (part boundary = index change)."
           items:
