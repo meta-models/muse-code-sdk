@@ -130,6 +130,13 @@
 <td>A view cursor previously observed by this client — or an observed <code dir="auto">summarizedThrough</code> compaction anchor. When it names an event the server still holds, the server returns only the suffix and <code dir="auto">history.mode</code> is <code dir="auto">none</code>. A cursor the server minted that names no event yet, such as the empty start cursor of a session that had no events, is treated as no cursor: the server serves what a resume without a cursor would. A cursor older than the earliest event the server still holds gets a snapshot, or <code dir="auto">-32040</code> <code dir="auto">viewTruncated</code> when none fits. A cursor this session’s view never minted is refused with <code dir="auto">-32011</code> <code dir="auto">notFound</code>, reason <code dir="auto">missingAnchor</code>, and a compaction anchor naming a boundary the server has pruned is refused with <code dir="auto">-32042</code> <code dir="auto">boundaryPruned</code>. Omitted and explicit <code dir="auto">null</code> both mean “no cursor”.</td>
 </tr>
 <tr>
+<td><code dir="auto">cwd</code></td>
+<td><code dir="auto">string</code></td>
+<td>Experimental</td>
+<td>optional</td>
+<td>The folder the client was launched in, as on <code dir="auto">session/start</code>: when this load runs the session in a worktree, the host hides it from the session’s sandbox unless the session’s folder is that folder or lies inside it, in place of the recorded root. With <code dir="auto">workspaceRoot</code> and no <code dir="auto">worktree</code> ask it must name the same folder. Explicit <code dir="auto">null</code> is invalid params. <strong>Experimental, served only by the per-run host a TUI run starts, to the TUI that started it</strong> (<code dir="auto">session/resume.cwd</code>).</td>
+</tr>
+<tr>
 <td><code dir="auto">excludeItems</code></td>
 <td><code dir="auto">boolean</code></td>
 <td></td>

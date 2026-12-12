@@ -123,6 +123,13 @@
 <td>Reserved for future per-session overrides; only its <code dir="auto">mcpServers</code> member is admitted.</td>
 </tr>
 <tr>
+<td><code dir="auto">cwd</code></td>
+<td><code dir="auto">string</code></td>
+<td>Experimental</td>
+<td>optional</td>
+<td>The folder the client was launched in: absolute and existing. With a <code dir="auto">worktree</code> ask it names the launch folder in the source checkout: the host runs the session in its place in the worktree and hides it from the session’s sandbox unless the session’s folder is that folder or lies inside it, as the TUI with its switches off does; it stands in for an omitted <code dir="auto">workspaceRoot</code>. Without a <code dir="auto">worktree</code> ask it must name the folder <code dir="auto">workspaceRoot</code> names (canonical forms), or the request is invalid params. Explicit <code dir="auto">null</code> is invalid params. <strong>Experimental, served only by the per-run host a TUI run starts, to the TUI that started it</strong> (<code dir="auto">session/start.cwd</code>; unopted callers are refused <code dir="auto">-32602</code>, as is every other client).</td>
+</tr>
+<tr>
 <td><code dir="auto">defaultNode</code></td>
 <td><code dir="auto">string</code></td>
 <td>Experimental</td>
