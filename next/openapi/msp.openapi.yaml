@@ -6490,11 +6490,11 @@ components:
         - declared
       type: object
     SessionClosedParams:
-      description: "`session/closed` params: a loaded\nsession was unloaded from this host, broadcast to every initialized\nconnection. After it, the session is `notLoaded`; the log remains on disk\nand `session/resume` reloads it. A crash emits nothing — only the\norderly unload paths do (idle unload, host shutdown and a released\n`session/leave`), and each writes the durable `SessionEnd` record first."
+      description: "`session/closed` params: a loaded\nsession was unloaded from this host, broadcast to every initialized\nconnection. After it, the session is `notLoaded`; the log remains on disk\nand `session/resume` reloads it. A crash emits nothing — only the\norderly unload paths do (idle unload, host shutdown and a released\n`session/leave`), and each writes the durable `SessionEnd` record first.\nThe one exception is a journal fail-stop: the\nsession's writer can no longer write, so that close writes no\n`SessionEnd`, and the next open infers a crash end from the store. A turn\nstill running or queued when its session closes has ended: no\n`turn/completed` follows for it."
       properties:
         reason:
           "$ref": "#/components/schemas/SessionClosedReason"
-          description: "Which orderly unload path fired."
+          description: "Which unload path fired."
         sessionId:
           description: "The unloaded session."
           type: string
@@ -6514,6 +6514,7 @@ components:
         - idle
         - hostShutdown
         - leave
+        - journalError
       type: string
       x-msp-openness: open
     SessionCompactParams:

@@ -80,7 +80,12 @@ session was unloaded from this host, broadcast to every initialized
 connection. After it, the session is <code dir="auto">notLoaded</code>; the log remains on disk
 and <code dir="auto">session/resume</code> reloads it. A crash emits nothing — only the
 orderly unload paths do (idle unload, host shutdown and a released
-<code dir="auto">session/leave</code>), and each writes the durable <code dir="auto">SessionEnd</code> record first.</p>
+<code dir="auto">session/leave</code>), and each writes the durable <code dir="auto">SessionEnd</code> record first.
+The one exception is a journal fail-stop: the
+session’s writer can no longer write, so that close writes no
+<code dir="auto">SessionEnd</code>, and the next open infers a crash end from the store. A turn
+still running or queued when its session closes has ended: no
+<code dir="auto">turn/completed</code> follows for it.</p>
 <table>
 <thead>
 <tr>
@@ -97,7 +102,7 @@ orderly unload paths do (idle unload, host shutdown and a released
 <td><a href="../../types/sessionclosedreason/">SessionClosedReason</a></td>
 <td></td>
 <td>required</td>
-<td>Which orderly unload path fired.</td>
+<td>Which unload path fired.</td>
 </tr>
 <tr>
 <td><code dir="auto">sessionId</code></td>
