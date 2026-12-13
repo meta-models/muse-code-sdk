@@ -110,11 +110,25 @@ landed.</p>
 <td>Present when <code dir="auto">terminal</code> is <code dir="auto">"failed"</code>, except on a synthesized host-death terminal, which carries <code dir="auto">reason</code> instead: mid-turn failures reach the client here — never as a JSON-RPC error.</td>
 </tr>
 <tr>
+<td><code dir="auto">finishReason</code></td>
+<td><code dir="auto">string</code></td>
+<td></td>
+<td>optional</td>
+<td>How the run’s last model response stopped: an open string, today <code dir="auto">stop</code>, <code dir="auto">length</code>, <code dir="auto">content_filter</code>, <code dir="auto">tool_calls</code> or <code dir="auto">other</code>, from the last <code dir="auto">ModelCompleted</code> record for the run that this view folded, on the first <code dir="auto">turn/completed</code> the fold mints for the run, host-death included, whether or not the completion reported usage. Absent when the view folded none, the last one reported none, or that record sits below the fold’s origin or in pre-feature saved state; absent means unknown, never <code dir="auto">stop</code>. An unknown word is inert and the terminal stands. This copy is the turn-authoritative one; <code dir="auto">session/tokenUsage</code> stays per-completion.</td>
+</tr>
+<tr>
 <td><code dir="auto">reason</code></td>
 <td><code dir="auto">string</code></td>
 <td></td>
 <td>optional</td>
 <td>The runtime’s free-text terminal reason, verbatim. Display and diagnostics only; never branch on it.</td>
+</tr>
+<tr>
+<td><code dir="auto">refusal</code></td>
+<td><a href="../../types/tokenusagerefusal/">TokenUsageRefusal</a></td>
+<td></td>
+<td>optional</td>
+<td>The provider safety filter’s refusal details: present exactly when <code dir="auto">finishReason</code> is <code dir="auto">content_filter</code> and that same <code dir="auto">ModelCompleted</code> record carries one, so a completion recorded before the refusal member serves the reason alone.</td>
 </tr>
 <tr>
 <td><code dir="auto">sessionId</code></td>

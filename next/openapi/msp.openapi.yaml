@@ -4698,9 +4698,15 @@ components:
         error:
           "$ref": "#/components/schemas/TurnError"
           description: "Copied when the `turn/completed` carried it: runtime `failed`\nterminals do, host-death `failed` terminals do not (ADR 36635 D2)."
+        finishReason:
+          description: "Copied verbatim when the `turn/completed` carried it: how the run's last model response stopped, an open\nstring. Absent exactly where that event carried none; absent means\nunknown, never `stop`."
+          type: string
         reason:
           description: "Copied when the `turn/completed` carried it; a synthesized host-death\n`failed` terminal carries only this (`crash`, `crash_inferred`, or\n`incomplete`). Free display text: clients never branch on it."
           type: string
+        refusal:
+          "$ref": "#/components/schemas/TokenUsageRefusal"
+          description: "Copied verbatim when the `turn/completed` carried it (ADR 118178\nD1): the provider safety filter's refusal details, present exactly\nwhen that event's `finishReason` is `content_filter` and its record\ncarried one."
         terminal:
           "$ref": "#/components/schemas/TurnTerminal"
           description: "The turn's terminal."
@@ -8679,7 +8685,7 @@ components:
         - reasoningTokens
       type: object
     TokenUsageRefusal:
-      description: "`session/tokenUsage.refusal`: what the provider's safety filter said when\nit stopped this completion, so a client can word the refusal the way the\nuser saw it."
+      description: "A completion's `refusal`, on `session/tokenUsage` and copied to\n`turn/completed` and `lastTurn` for the turn's last completion: what the\nprovider's safety filter said when it stopped this completion, so a\nclient can word the refusal the way the user saw it."
       properties:
         category:
           description: "The filter's policy category, verbatim (open vocabulary, for example\n`bio`); absent when the provider named none."
@@ -8837,9 +8843,15 @@ components:
         error:
           "$ref": "#/components/schemas/TurnError"
           description: "Present when `terminal` is `\"failed\"`, except on a synthesized\nhost-death terminal, which carries `reason` instead: mid-turn failures reach the client here — never as a\nJSON-RPC error."
+        finishReason:
+          description: "How the run's last model response stopped: an open string, today `stop`, `length`, `content_filter`,\n`tool_calls` or `other`, from the last `ModelCompleted` record for\nthe run that this view folded, on the first `turn/completed` the\nfold mints for the run, host-death included, whether or not the\ncompletion reported usage. Absent when the view folded none, the\nlast one reported none, or that record sits below the fold's origin\nor in pre-feature saved state; absent means unknown, never `stop`.\nAn unknown word is inert and the terminal stands. This copy is the\nturn-authoritative one; `session/tokenUsage` stays per-completion."
+          type: string
         reason:
           description: "The runtime's free-text terminal reason, verbatim. Display and\ndiagnostics only; never branch on it."
           type: string
+        refusal:
+          "$ref": "#/components/schemas/TokenUsageRefusal"
+          description: "The provider safety filter's refusal details: present exactly when `finishReason` is `content_filter`\nand that same `ModelCompleted` record carries one, so a completion\nrecorded before the refusal member serves the reason alone."
         sessionId:
           description: "The owning session."
           type: string
