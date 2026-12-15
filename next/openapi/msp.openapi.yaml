@@ -7148,11 +7148,13 @@ components:
         - viewCursor
       type: object
     SessionReasoningEffortChangedParams:
-      description: "`session/reasoningEffortChanged` params: a\ndurable reasoning-effort reconfigure record landed. Replace\nwholesale, latest wins; the snapshot carries the latest value."
+      description: "`session/reasoningEffortChanged` params: a\ndurable reasoning-effort reconfigure or clear record landed.\nReplace wholesale, latest wins; the snapshot carries the latest value."
       properties:
         reasoningEffort:
-          "$ref": "#/components/schemas/ReasoningEffort"
-          description: "The new session default: the same closed eight-string tier vocabulary as\n`turn/start`."
+          anyOf:
+            - "$ref": "#/components/schemas/ReasoningEffort"
+            - type: "null"
+          description: "The new session default: the same closed eight-string tier vocabulary as\n`turn/start`; `null` when the default was cleared, so the host's\nconfigured default applies again."
         sessionId:
           description: "The owning session."
           type: string
@@ -7350,8 +7352,10 @@ components:
           description: "The idempotency handle (UUIDv7)."
           type: string
         reasoningEffort:
-          "$ref": "#/components/schemas/ReasoningEffort"
-          description: "The new session default: the closed eight-string tier vocabulary\n`turn/start` carries, spelled identically. Invalid tiers are\ninvalid params. A default of `max` rides provider requests verbatim,\nnever clamped (ADR 28621 D8, ADR 31131 D1)."
+          anyOf:
+            - "$ref": "#/components/schemas/ReasoningEffort"
+            - type: "null"
+          description: "The new session default: the closed eight-string tier vocabulary\n`turn/start` carries, spelled identically. Invalid tiers are\ninvalid params. A default of `max` rides provider requests verbatim,\nnever clamped (ADR 28621 D8, ADR 31131 D1). Explicit `null` unsets the\nsession default, so the host's configured default applies again. The member is required: omitting it is invalid\nparams, as before."
         sessionId:
           description: "The target session."
           type: string

@@ -100,10 +100,10 @@ idempotency shape as <code dir="auto">session/setModel</code>.</p>
 </tr>
 <tr>
 <td><code dir="auto">reasoningEffort</code></td>
-<td><a href="../../types/reasoningeffort/">ReasoningEffort</a></td>
+<td><a href="../../types/reasoningeffort/">ReasoningEffort</a> | <code dir="auto">null</code></td>
 <td></td>
 <td>required</td>
-<td>The new session default: the closed eight-string tier vocabulary <code dir="auto">turn/start</code> carries, spelled identically. Invalid tiers are invalid params. A default of <code dir="auto">max</code> rides provider requests verbatim, never clamped (ADR 28621 D8, ADR 31131 D1).</td>
+<td>The new session default: the closed eight-string tier vocabulary <code dir="auto">turn/start</code> carries, spelled identically. Invalid tiers are invalid params. A default of <code dir="auto">max</code> rides provider requests verbatim, never clamped (ADR 28621 D8, ADR 31131 D1). Explicit <code dir="auto">null</code> unsets the session default, so the host’s configured default applies again. The member is required: omitting it is invalid params, as before.</td>
 </tr>
 <tr>
 <td><code dir="auto">sessionId</code></td>
