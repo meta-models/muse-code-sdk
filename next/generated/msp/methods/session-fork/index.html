@@ -123,6 +123,13 @@
 <td>Skip inline history in the result and page it later — same as <code dir="auto">session/resume</code>.</td>
 </tr>
 <tr>
+<td><code dir="auto">missingInputAssets</code></td>
+<td><a href="../../types/missinginputassets/">MissingInputAssets</a></td>
+<td>Experimental</td>
+<td>optional</td>
+<td>What the fork does with a retained input image of its source whose file is missing or corrupt: <code dir="auto">session/resume.missingInputAssets</code>’s values (ADR 78319 D1), as owner decision D419 extends them to forks. Omitted means <code dir="auto">report</code>, unlike resume: the fork puts the image’s marker in its place, lists it in <code dir="auto">unavailableInputAssets</code>, and opens. <code dir="auto">fail</code> refuses the fork, as every fork did before D419. A retry of the same <code dir="auto">commandId</code> reattaches the fork it created and ignores this member. Explicit <code dir="auto">null</code> is invalid params. <strong>Experimental</strong> (<code dir="auto">session/fork.missingInputAssets</code>).</td>
+</tr>
+<tr>
 <td><code dir="auto">modelId</code></td>
 <td><code dir="auto">string</code></td>
 <td>Experimental</td>
