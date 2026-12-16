@@ -67,6 +67,11 @@ pub struct SnapshotState {
     pub approval_mode: EffectiveApprovalModeState,
     /// Latest effective model; `null` when no fact has landed.
     pub effective_model: Option<EffectiveModel>,
+    /// Experimental: the session's model-fallback policy, `{"models":{}}`
+    /// when it has none; absent while the host does not apply model fallback,
+    /// so its presence tells a client the setter is served.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_fallback: Option<crate::msp::method::model_fallback::ModelFallbackPolicy>,
     /// Latest goal block; `null` when no fact has landed.
     pub goal: Option<Goal>,
     /// Latest todo list; `null` when no fact has landed.
@@ -180,6 +185,10 @@ pub struct EffectiveModel {
     pub provider_id: Option<String>,
     /// What drove the selection.
     pub source: ModelChangeSource,
+    /// Experimental: the
+    /// fallback cause beside `source: "policy"`; absent when none is proven.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<crate::msp::method::model_fallback::ModelFallbackCause>,
 }
 
 /// The latest todo-list fact in the snapshot.

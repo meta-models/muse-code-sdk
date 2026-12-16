@@ -93,10 +93,14 @@ pub enum BackgroundState {
 pub struct BackgroundStatus {
     /// The item's background presentation state.
     pub state: BackgroundState,
-    /// The result JSON text committed at the yield, which the backgrounded row
-    /// body renders; a shell call's later emissions carry it verbatim. The flip
-    /// gate requires non-empty detail (the fold always sets it); a state-only
-    /// member leaves the row alone.
+    /// The result text the backgrounded row body renders. While a shell call is
+    /// open, its flip and every later emission carry the result JSON text
+    /// committed at the yield. Its final `item/completed` and settled history
+    /// carry the committed run-stream result instead, which a `PostToolUse`
+    /// hook may have rewritten to plain text, unless that result was cut to the
+    /// budget or arrived after the call ended. The flip gate requires non-empty
+    /// detail (the fold always sets it); a state-only member leaves the row
+    /// alone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }

@@ -304,7 +304,7 @@ SANDBOX_UNAVAILABLE_REASON_KNOWN_VALUES: Final[tuple[str, ...]] = ("userNamespac
 
 # The closed-reason vocabulary. Server-produced and published OPEN by owner ruling — the menu-B pick, which settles that this notification reason enum publishes open rather than resting on E2's result-vocabulary rule by analogy. A crash is deliberately not a reason, because a crash emits no notification at all.
 SessionClosedReason = str  # open enum: unknown values stay representable
-SESSION_CLOSED_REASON_KNOWN_VALUES: Final[tuple[str, ...]] = ("idle", "hostShutdown", "leave",)
+SESSION_CLOSED_REASON_KNOWN_VALUES: Final[tuple[str, ...]] = ("idle", "hostShutdown", "leave", "journalError",)
 
 # Whether this host writes its sessions to disk. A property of the host process, fixed at construction and identical for every session and every connection it serves — never requested, granted, or negotiated, which is why it is not a capability. Open: the unrepresented degraded state has candidate resolutions that add a third value here, so closed would make that a breaking change.
 SessionDurability = str  # open enum: unknown values stay representable
@@ -1398,6 +1398,7 @@ class Item(_ItemBase, total=False):
     strategyId: str
     subagentId: str
     summarizedThrough: str
+    summarizerUsage: TokenUsage
     summary: list[str]
     taskId: str
     terminalRowAfterItemId: str
@@ -1495,7 +1496,9 @@ class LastTurn(_LastTurnBase, total=False):
     """The last `turn/completed` the session-view fold applied, restated on `session/resume` and `session/read` so a reopened session can report a failed last turn."""
 
     error: TurnError
+    finishReason: str
     reason: str
+    refusal: TokenUsageRefusal
 
 
 class MediaUploadParams(TypedDict):
@@ -2233,7 +2236,7 @@ class SessionClearExternalWaitResult(TypedDict):
 
 
 class SessionClosedParams(TypedDict):
-    """`session/closed` params: a loaded session was unloaded from this host, broadcast to every initialized connection. After it, the session is `notLoaded`; the log remains on disk and `session/resume` reloads it. A crash emits nothing — only the orderly unload paths do (idle unload, host shutdown and a released `session/leave`), and each writes the durable `SessionEnd` record first."""
+    """`session/closed` params: a loaded session was unloaded from this host, broadcast to every initialized connection. After it, the session is `notLoaded`; the log remains on disk and `session/resume` reloads it. A crash emits nothing — only the orderly unload paths do (idle unload, host shutdown and a released `session/leave`), and each writes the durable `SessionEnd` record first. The one exception is a journal fail-stop: the session's writer can no longer write, so that close writes no `SessionEnd`, and the next open infers a crash end from the store. A turn still running or queued when its session closes has ended: no `turn/completed` follows for it."""
 
     reason: SessionClosedReason
     sessionId: str
@@ -2503,9 +2506,9 @@ class SessionReadResult(_SessionReadResultBase, total=False):
 
 
 class SessionReasoningEffortChangedParams(TypedDict):
-    """`session/reasoningEffortChanged` params: a durable reasoning-effort reconfigure record landed. Replace wholesale, latest wins; the snapshot carries the latest value."""
+    """`session/reasoningEffortChanged` params: a durable reasoning-effort reconfigure or clear record landed. Replace wholesale, latest wins; the snapshot carries the latest value."""
 
-    reasoningEffort: ReasoningEffort
+    reasoningEffort: ReasoningEffort | None
     sessionId: str
     source: ReasoningEffortChangeSource
     sourceRange: SourceRange
@@ -2599,7 +2602,7 @@ class SessionSetReasoningEffortParams(TypedDict):
     """`session/setReasoningEffort` params: set the session's standing reasoning-effort default. A turn carrying its own `reasoningEffort` overrides it for that turn only; the default overrides the host's configured default. Same accept/reject and `commandId` idempotency shape as `session/setModel`."""
 
     commandId: str
-    reasoningEffort: ReasoningEffort
+    reasoningEffort: ReasoningEffort | None
     sessionId: str
 
 
@@ -3176,7 +3179,7 @@ class _TokenUsageRefusalBase(TypedDict):
 
 
 class TokenUsageRefusal(_TokenUsageRefusalBase, total=False):
-    """`session/tokenUsage.refusal`: what the provider's safety filter said when it stopped this completion, so a client can word the refusal the way the user saw it."""
+    """A completion's `refusal`, on `session/tokenUsage` and copied to `turn/completed` and `lastTurn` for the turn's last completion: what the provider's safety filter said when it stopped this completion, so a client can word the refusal the way the user saw it."""
 
     category: str
 
@@ -3228,7 +3231,9 @@ class TurnCompletedParams(_TurnCompletedParamsBase, total=False):
 
     durationMs: int
     error: TurnError
+    finishReason: str
     reason: str
+    refusal: TokenUsageRefusal
     timeToFirstTokenMs: int
     usage: TokenUsage
 

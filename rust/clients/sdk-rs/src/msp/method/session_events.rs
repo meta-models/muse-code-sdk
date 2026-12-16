@@ -93,14 +93,18 @@ pub struct SessionStartedParams {
 /// `notLoaded`; the log remains on disk and `session/resume` reloads it. A
 /// crash emits nothing — only the orderly unload paths do (idle unload, host
 /// shutdown and a released `session/leave`), and each writes the durable
-/// `SessionEnd` record first.
+/// `SessionEnd` record first. The one exception is a journal fail-stop: the
+/// session's writer can no longer write, so that close writes no `SessionEnd`,
+/// and the next open infers a crash end from the store. A turn still running or
+/// queued when its session closes has ended: no `turn/completed` follows for
+/// it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct SessionClosedParams {
     /// The unloaded session.
     pub session_id: String,
-    /// Which orderly unload path fired.
+    /// Which unload path fired.
     pub reason: SessionClosedReason,
     /// The final view head; a client that stores it can later `session/resume
     /// {cursor}` and receive exactly the (empty) suffix. An **opaque** view
@@ -136,6 +140,13 @@ pub enum SessionClosedReason {
     /// receives the `hostShutdown` fallback for this value; opted-in
     /// connections decode `vacated`.
     Vacated,
+    /// The host fail-stopped this session because its journal writer failed, or
+    /// because the MSP connection its journal rode closed: no write of the
+    /// session can become durable again in this load. The close writes no
+    /// `SessionEnd`; the next `session/resume` reopens the session from the
+    /// store, which settles the write whose outcome was unknown. A plain stable
+    /// additive value of this open enum.
+    JournalError,
     /// A value from a newer host, kept verbatim so an older client decodes the
     /// rest of the message. Excluded from the generated schema while the enum
     /// stays declared open; never construct it with a known word.

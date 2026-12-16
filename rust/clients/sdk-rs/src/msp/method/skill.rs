@@ -226,6 +226,10 @@ pub struct SkillImportQuarantine {
     pub id: String,
     /// The quarantine reasons.
     pub reasons: Vec<String>,
+    /// The absolute host path of the directory the import kept this candidate
+    /// in. **Experimental**; absent on a preview's rows, which write nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 /// One import candidate that could neither install nor quarantine: recorded so
@@ -255,6 +259,15 @@ pub struct SkillImportCounts {
     pub skipped: u64,
     /// `failed.len()`.
     pub failed: u64,
+    /// Candidates that failed validation; they are in no list, so unlike the
+    /// four members above this is not a list length. **Experimental**.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invalid: Option<u64>,
+    /// How many `skipped` ids were already imported in the user scope; the rest
+    /// are in-run duplicates. A part of `skipped`, not a list length.
+    /// **Experimental**.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub already_imported: Option<u64>,
 }
 
 /// `skill/import` result: the ack envelope plus the service receipt projection.

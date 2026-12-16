@@ -263,3 +263,34 @@ async def test_two_overlapping_opens_each_fold_only_their_own_frames() -> None:
     assert [turn.turn_id for turn in a.fold.turns()] == ["t-a"]
     assert [turn.turn_id for turn in b.fold.turns()] == ["t-b"]
     await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_close_for_the_old_load_held_during_resume_does_not_close_the_resumed_session() -> None:
+    # An idle unload is still draining when the resume runs: the host's
+    # ``session/closed`` for the old load lands before the resume result, is
+    # held while the open is in flight and replayed into the new Session. It
+    # belongs to the load before the resume, so the resumed session still
+    # runs turns.
+    client, transport = _client()
+    pending = asyncio.ensure_future(
+        client.resume_session(ResumeSessionOptions(session_id=SESSION))
+    )
+    await wait_for_writes(transport, 1)
+    sent = sent_frame(transport, 0)
+    transport.chunks.push(
+        frame(
+            {
+                "jsonrpc": "2.0",
+                "method": "session/closed",
+                "params": {"reason": "idle", "sessionId": SESSION, "viewCursor": "v:1"},
+            }
+        )
+        + _ack(sent["id"], _resume_result(SESSION))
+    )
+    session = await pending
+    waiting = asyncio.ensure_future(session.turn("t-new").completed)
+    await pump()
+    assert not waiting.done(), "the resumed session's turn waits for its terminal"
+    waiting.cancel()
+    await client.close()

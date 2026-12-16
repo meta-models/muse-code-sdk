@@ -12,6 +12,7 @@ pub use session_name::SessionNameOrigin;
 pub use usage::ContextUsage;
 pub use usage::CumulativeTokenUsage;
 pub use usage::TokenUsage;
+pub use usage::TokenUsageRefusal;
 
 mod catch_all;
 pub(crate) mod permission_profile;
@@ -35,6 +36,10 @@ pub struct SessionModelChangedParams {
     pub provider_id: Option<String>,
     /// What drove the selection.
     pub source: ModelChangeSource,
+    /// Experimental: the
+    /// fallback cause beside `source: "policy"`; absent when none is proven.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<crate::msp::method::model_fallback::ModelFallbackCause>,
 }
 
 /// What drove a model selection. Open.
@@ -53,8 +58,8 @@ pub enum ModelChangeSource {
 }
 
 /// `session/reasoningEffortChanged` params: a durable reasoning-effort
-/// reconfigure record landed. Replace wholesale, latest wins; the snapshot
-/// carries the latest value.
+/// reconfigure or clear record landed. Replace wholesale, latest wins; the
+/// snapshot carries the latest value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
@@ -66,8 +71,9 @@ pub struct SessionReasoningEffortChangedParams {
     /// The durable records this event folded from.
     pub source_range: SourceRange,
     /// The new session default: the same closed eight-string tier vocabulary as
-    /// `turn/start`.
-    pub reasoning_effort: crate::msp::method::turn::ReasoningEffort,
+    /// `turn/start`; `null` when the default was cleared, so the host's
+    /// configured default applies again.
+    pub reasoning_effort: Option<crate::msp::method::turn::ReasoningEffort>,
     /// What drove the change.
     pub source: ReasoningEffortChangeSource,
 }

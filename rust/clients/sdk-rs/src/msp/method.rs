@@ -11,6 +11,8 @@ pub(crate) mod limits;
 pub(crate) mod media;
 pub(crate) mod model_complete;
 pub(crate) mod model_completed;
+pub(crate) mod model_fallback;
+pub(crate) mod model_fallback_wire_words;
 pub(crate) mod plugin;
 pub(crate) mod recap;
 pub(crate) mod runtime;

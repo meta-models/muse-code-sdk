@@ -416,8 +416,10 @@ export class GapFiller<I> {
 
   static #viewCursorOf(frame: WireFrame): string | undefined {
     // A routed `approval/request` carries its notification's cursor but is not
-    // that event: matching it would spend the twin's overlap slot.
-    if (frame.method === "approval/request") return undefined;
+    // that event: matching it would spend the twin's overlap slot. Nor is
+    // `session/closed`: it names the final view head, the cursor of the last
+    // event, as the unload notice, never as that event's twin (tdd SS2.6.2).
+    if (frame.method === "approval/request" || frame.method === "session/closed") return undefined;
     const cursor = (frame.params as { viewCursor?: unknown } | undefined)?.viewCursor;
     return typeof cursor === "string" ? cursor : undefined;
   }

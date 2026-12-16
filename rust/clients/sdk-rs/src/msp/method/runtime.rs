@@ -33,9 +33,11 @@ pub struct SessionCompactParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
     /// What to do when the session's run is active: `queue` waits for the run
-    /// to end and compacts before any queued turn; `steer` and `replace` are
-    /// named for later slices and answer the typed refusal
-    /// `if_busy_unsupported` until this host serves them. Omitted, a busy
+    /// to end and compacts before any queued turn; `steer` runs one manual
+    /// compaction at the run's next model-call boundary (answered `steered`);
+    /// `replace` interrupts the run at once and compacts when it ends, before
+    /// any queued turn, as `queue` does. A host that does not serve a named
+    /// mode answers the typed refusal `if_busy_unsupported`. Omitted, a busy
     /// session keeps the `run_active` refusal: only an explicit mode opts in,
     /// and no capability gates it. A connection without `experimentalApi` gets
     /// `experimentalRequired` if it spells the member. **Experimental**.
@@ -54,8 +56,12 @@ pub enum CompactStatus {
     /// The command was accepted but there was nothing to compact.
     Noop,
     /// The session's run is active: the compaction waits and runs when the run
-    /// ends (`ifBusy: queue`). **Experimental**.
+    /// ends (`ifBusy: queue`, or `replace`, which also interrupts the run).
+    /// **Experimental**.
     Queued,
+    /// The session's run is active: the compaction runs at the run's next
+    /// model-call boundary (`ifBusy: steer`). **Experimental**.
+    Steered,
     /// A value from a newer host, kept verbatim so an older client decodes the
     /// rest of the message. Never construct it with a known word.
     Unknown(String),
@@ -167,8 +173,11 @@ pub struct SessionSetReasoningEffortParams {
     /// The new session default: the closed eight-string tier vocabulary
     /// `turn/start` carries, spelled identically. Invalid tiers are invalid
     /// params. A default of `max` rides provider requests verbatim, never
-    /// clamped.
-    pub reasoning_effort: crate::msp::method::turn::ReasoningEffort,
+    /// clamped. Explicit `null` unsets the session default, so the host's
+    /// configured default applies again. The member is required: omitting it is
+    /// invalid params, as before.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub reasoning_effort: Option<crate::msp::method::turn::ReasoningEffort>,
 }
 
 /// `session/setReasoningEffort` result. The default is durable on ack and

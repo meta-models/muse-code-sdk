@@ -98,6 +98,13 @@ pub enum CapabilityName {
     /// `experimentalApi` connection by a host that composes session MCP
     /// servers.
     SessionMcpCallPolicy,
+    /// The host's occasional feedback ask: a connection that holds it and is
+    /// attached to a root session's view may be sent `feedback/solicited` for
+    /// that session. Experimental-tier only; granted only by a host whose
+    /// solicitation lane is bound and whose effective settings leave feedback
+    /// enabled; gates no method. Distinct from `feedback`, which gates
+    /// `feedback/submit`.
+    FeedbackSolicitation,
     /// A value from a newer host, kept verbatim so an older client decodes the
     /// rest of the message. Never construct it with a known word.
     Unknown(String),

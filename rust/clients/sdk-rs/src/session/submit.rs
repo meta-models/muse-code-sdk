@@ -159,6 +159,8 @@ impl SessionInner {
             token_budget: None,
             user_shell: options.user_shell,
             workspace_roots: options.workspace_roots,
+            // Experimental-gated: never sent by this SDK.
+            client_origin: None,
         };
         let result = self
             .client
@@ -243,7 +245,7 @@ impl SessionInner {
             // through the claim below, as for any turn.
             let turn = if handle.has_server_outcome() {
                 Some(handle.turn_with_keepalive(Arc::clone(self)))
-            } else if state.event_source_failure.is_none() {
+            } else if state.event_source_failure.is_none() && state.session_closed.is_none() {
                 Some(self.ended_turn(&handle, last_turn.clone()))
             } else {
                 None

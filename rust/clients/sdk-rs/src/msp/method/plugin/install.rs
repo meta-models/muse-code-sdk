@@ -112,4 +112,13 @@ pub struct PluginInstallResult {
     /// caveat; absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+    /// The notice of a cached copy the install kept because a running session
+    /// uses it, on its own; `warning` holds it too. **Experimental**
+    /// (`plugin/install.receipt`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_in_use_notice: Option<String>,
+    /// The marketplace the call fetched before it installed; absent when it
+    /// fetched none. **Experimental** (`plugin/install.receipt`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fetched_marketplace: Option<String>,
 }

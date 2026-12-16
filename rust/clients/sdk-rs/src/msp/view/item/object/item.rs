@@ -277,6 +277,13 @@ pub struct Item {
     /// `compaction`: token budget snapshot after, when measured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tokens_after: Option<u64>,
+    /// `compaction`: completed items only — the provider-reported usage of the
+    /// compaction's summary call(s), copied from the installed record's
+    /// `summarizer_usage` in the `session/tokenUsage` `usage` shape, with
+    /// `cacheWriteTokens`/`cacheReadTokens` only when the record saved that
+    /// split. Absent when no summary call reported usage.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summarizer_usage: Option<TokenUsage>,
     /// `compaction`: noop/failure reason, verbatim (snake_case durable
     /// vocabulary, e.g. `"no_compactable_history"`). `hookRun`: terminal-only
     /// capped terminal reason.

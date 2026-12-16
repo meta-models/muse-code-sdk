@@ -28,6 +28,7 @@ from .errors import (
     MuseForeignSessionError,
     MuseGapFillError,
     MuseHostDiscoveryError,
+    MuseSessionClosedError,
     MuseSessionDiscardedError,
     PermissionProfileNotApplied,
 )
@@ -64,6 +65,7 @@ __all__ = [
     "MuseHostDiedError",
     "MuseHostDiscoveryError",
     "MuseHostStartError",
+    "MuseSessionClosedError",
     "MuseSessionDiscardedError",
     "NotificationFailureHandler",
     "NotificationObserver",
@@ -130,7 +132,7 @@ declared breaking change.
 # The lockstep rule: the release train bumps pyproject.toml, the
 # distribution-metadata authority; this constant is aligned at publication
 # time.
-__version__: Final[str] = "1.4.28"
+__version__: Final[str] = "1.5.0"
 
 # The facade is imported last so the constants above are already bound: the
 # spawn path reads ``EXPECTED_SCHEMA_FINGERPRINT`` (lazily, at initialize

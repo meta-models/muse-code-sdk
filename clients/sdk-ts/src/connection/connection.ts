@@ -87,6 +87,15 @@ export const requestWithFrame = Symbol("Connection.requestWithFrame");
  */
 export const peerEndCause = Symbol("Connection.peerEndCause");
 
+/**
+ * Module-private friend seam, like {@link submissionTail}: a `command` whose
+ * `routed` callback runs when its result reply is routed, before any later
+ * line of the same chunk. A caller that must tell the frames the host sent
+ * before its reply from the ones it sent after (a reload's `session/closed`,
+ * #107860) cannot wait for the promise: the rest of the chunk is routed first.
+ */
+export const commandReplyRouted = Symbol("Connection.commandReplyRouted");
+
 /** What {@link requestWithFrame} resolves with: the result and its wire line. */
 export interface FramedResult {
   readonly result: Record<string, unknown>;
@@ -402,7 +411,7 @@ export class Connection {
     return this.#request(method, params);
   }
 
-  #request(method: string, params?: Record<string, unknown>): Promise<FramedResult> {
+  #request(method: string, params?: Record<string, unknown>, routed?: () => void): Promise<FramedResult> {
     if (this.#finished) {
       return new Promise<FramedResult>((_, reject) =>
         this.#rejectWithEndCause(reject, new ProtocolError("connection is closed")),
@@ -423,7 +432,10 @@ export class Connection {
     };
     return new Promise<FramedResult>((resolve, reject) => {
       this.#pending.set(requestKey(id), {
-        resolve: (result, line) => resolve({ result, line }),
+        resolve: (result, line) => {
+          routed?.();
+          resolve({ result, line });
+        },
         reject,
       });
       void this.#write(request).catch((error: unknown) => {
@@ -537,6 +549,19 @@ export class Connection {
     options?: CommandOptions,
   ): Promise<Record<string, unknown>>;
   async command(method: string, params: object, options?: CommandOptions): Promise<unknown> {
+    return this.#command(method, params, options, undefined);
+  }
+
+  [commandReplyRouted](method: string, params: object, routed: () => void): Promise<unknown> {
+    return this.#command(method, params, undefined, routed);
+  }
+
+  async #command(
+    method: string,
+    params: object,
+    options: CommandOptions | undefined,
+    routed: (() => void) | undefined,
+  ): Promise<unknown> {
     const commandId = options?.commandId ?? this.#mintCommandId();
     const commandParams = { ...params, commandId };
     const signature = fingerprint(canonical({ method, params: commandParams }));
@@ -550,7 +575,7 @@ export class Connection {
     const retryDelay = options?.retryDelay ?? defaultRetryDelay;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
-        const ack = await this.#request(method, commandParams).then((framed) => framed.result);
+        const ack = await this.#request(method, commandParams, routed).then((framed) => framed.result);
         // session/start's and session/resume's result schemas omit the
         // redundant commandId echo (the two omitting families recorded in
         // specs/14990-muse-sdk/contracts/sdk-surface.md; approval/decide

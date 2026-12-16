@@ -2,6 +2,7 @@
 
 use crate::msp::view::event::TurnError;
 use crate::msp::view::event::TurnTerminal;
+use crate::msp::view::state::TokenUsageRefusal;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -123,7 +124,7 @@ pub struct AutoRecovery {
 pub enum AutoRecoveryOutcome {
     /// The recovery turn re-made the interrupted request.
     Continued,
-    /// The previous run ended cleanly, or the session was live here.
+    /// The previous run ended cleanly.
     NotCrashed,
     /// Nothing was in flight and no Goal was Active; the hold is released.
     NothingToContinue,
@@ -242,6 +243,76 @@ impl<'de> Deserialize<'de> for AutoRecoveryReason {
     }
 }
 
+/// One `crashCancelledCalls` entry on `session/resume`: a call a crash cut off,
+/// whose outcome is unknown — it may have run.
+///
+/// The protocol defines two kind-discriminated entry shapes (`{kind:
+/// "tool", name}` / `{kind: "userShell", commandText}`). This type is one
+/// flat object with both members optional, as for `PendingRequestPointer`,
+/// because the v1 model names no object-variant union; the serialized JSON
+/// is the same, but the published schema also accepts
+/// `{"kind":"tool","commandText":…}` and an entry carrying neither member.
+/// A host never serves either. A client skips an entry it cannot name — a
+/// kind it does not know, or one missing its kind's member — and still shows
+/// the rest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct CrashCancelledCall {
+    /// Which kind of call the crash cut off.
+    pub kind: CrashCancelledCallKind,
+    /// Present on a `tool` entry: the name the notice shows for the call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Present on a `userShell` entry: the recorded command the person
+    /// typed, verbatim and without the leading `!`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_text: Option<String>,
+}
+
+/// The `crashCancelledCalls` discriminator. Open enum, values `tool` and
+/// `userShell`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CrashCancelledCallKind {
+    /// A model tool call the load cancelled, the spawn call of a sub-agent
+    /// whose child the crash settled included.
+    Tool,
+    /// A command the person typed with `!`.
+    UserShell,
+    /// A value from a newer host, kept verbatim so an older client still
+    /// decodes the rest of the list; never construct it with a known word.
+    Unknown(String),
+}
+
+impl CrashCancelledCallKind {
+    /// The exact wire spelling, including a value from a newer host.
+    fn as_str(&self) -> &str {
+        match self {
+            Self::Tool => "tool",
+            Self::UserShell => "userShell",
+            Self::Unknown(value) => value,
+        }
+    }
+}
+
+impl Serialize for CrashCancelledCallKind {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for CrashCancelledCallKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            "tool" => Self::Tool,
+            "userShell" => Self::UserShell,
+            _ => Self::Unknown(value),
+        })
+    }
+}
+
 /// The cold recall seed on `session/resume` and `session/read` results: at most
 /// one, the latest blocked Main prompt — exactly the host's mirror of
 /// `prompt_recovery::replay::ReplayInput`'s choice.
@@ -275,4 +346,14 @@ pub struct LastTurn {
     /// do, host-death `failed` terminals do not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<TurnError>,
+    /// Copied verbatim when the `turn/completed` carried it: how the run's last
+    /// model response stopped, an open string. Absent exactly where that event
+    /// carried none; absent means unknown, never `stop`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
+    /// Copied verbatim when the `turn/completed` carried it: the provider
+    /// safety filter's refusal details, present exactly when that event's
+    /// `finishReason` is `content_filter` and its record carried one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<TokenUsageRefusal>,
 }

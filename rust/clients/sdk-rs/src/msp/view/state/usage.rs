@@ -51,9 +51,10 @@ pub struct SessionTokenUsageParams {
     pub cumulative: CumulativeTokenUsage,
 }
 
-/// `session/tokenUsage.refusal`: what the provider's safety filter said when
-/// it stopped this completion, so a client can word the refusal the way the
-/// user saw it.
+/// A completion's `refusal`, on `session/tokenUsage` and copied to
+/// `turn/completed` and `lastTurn` for the turn's last completion: what the
+/// provider's safety filter said when it stopped this completion, so a
+/// client can word the refusal the way the user saw it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]

@@ -1001,6 +1001,67 @@ async def test_start_session_forwards_the_permission_profile_member() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_turn_acked_after_its_session_closed_settles_failed() -> None:
+    import asyncio
+
+    client, transport = _client()
+    start = asyncio.ensure_future(client.start_session())
+    started = await _read_last_frame(transport, 1)
+    transport.chunks.push(
+        frame(
+            {
+                "jsonrpc": "2.0",
+                "id": started["id"],
+                "result": {"session": {"sessionId": SESSION}, "viewCursor": "v:0"},
+            }
+        )
+    )
+    session_obj = await start
+    turn_future = asyncio.ensure_future(
+        session_obj.send_user_turn(
+            SendUserTurnOptions(input=[{"type": "text", "text": "hello"}])
+        )
+    )
+    turn_start = await _read_last_frame(transport, 2)
+    # The host fail-stopped the session (journal writer failed) before acking.
+    transport.chunks.push(
+        frame(
+            {
+                "jsonrpc": "2.0",
+                "method": "session/closed",
+                "params": {"reason": "journalError", "sessionId": SESSION, "viewCursor": "v:0"},
+            }
+        )
+    )
+    await asyncio.sleep(0)
+    transport.chunks.push(
+        frame(
+            {
+                "jsonrpc": "2.0",
+                "id": turn_start["id"],
+                "result": {
+                    "commandId": turn_start["params"]["commandId"],
+                    "turnId": "t-late",
+                    "disposition": "started",
+                },
+            }
+        )
+    )
+    turn = await turn_future
+    failure: BaseException | None = None
+    try:
+        await asyncio.wait_for(turn.completed, timeout=5)
+    except asyncio.TimeoutError:
+        pytest.fail("a turn acked after the close never settled")
+    except Exception as error:  # noqa: BLE001 - the failure under test
+        failure = error
+    finally:
+        await client.close()
+    assert type(failure).__name__ == "MuseSessionClosedError", failure
+    assert getattr(failure, "reason", None) == "journalError"
+
+
+@pytest.mark.asyncio
 async def test_send_user_turn_then_routed_events_reach_the_turn_handle() -> None:
     import asyncio
 

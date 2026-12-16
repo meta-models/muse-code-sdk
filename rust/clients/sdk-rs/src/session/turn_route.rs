@@ -98,14 +98,18 @@ impl SessionInner {
         if let Some(turn) = state.settled_turns.get(turn_id) {
             return turn.clone();
         }
-        let failure = state.event_source_failure.clone().or_else(|| {
-            state
-                .retired_turns
-                .contains_key(turn_id)
-                .then(|| TurnWaitError::EventSourceFailed {
-                    message: "turn terminal history expired before its acknowledgement".to_owned(),
+        let failure = state
+            .event_source_failure
+            .clone()
+            .or_else(|| state.session_closed.clone())
+            .or_else(|| {
+                state.retired_turns.contains_key(turn_id).then(|| {
+                    TurnWaitError::EventSourceFailed {
+                        message: "turn terminal history expired before its acknowledgement"
+                            .to_owned(),
+                    }
                 })
-        });
+            });
         if let Some(error) = failure {
             let handle = TurnHandle::new(turn_id);
             handle.fail(error);

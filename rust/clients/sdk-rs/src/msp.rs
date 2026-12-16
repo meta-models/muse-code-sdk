@@ -152,8 +152,8 @@ pub use self::method::lifecycle::session_resume_input_assets::{
 
 pub use self::method::lifecycle::session_resume_members::{
     AbnormalEnd, AutoRecovery, AutoRecoveryOutcome, AutoRecoveryReason, BlockedPrompt,
-    CronQuarantine, LastTurn, MissingPredecessor, ModelIdRefusal, PendingRequestKind,
-    PendingRequestPointer,
+    CrashCancelledCall, CrashCancelledCallKind, CronQuarantine, LastTurn, MissingPredecessor,
+    ModelIdRefusal, PendingRequestKind, PendingRequestPointer,
 };
 
 pub use self::method::lifecycle::session_start::{
@@ -180,6 +180,10 @@ pub use self::method::model_complete::{
 
 pub use self::method::model_completed::{
     ModelCompleteOutcome, ModelCompleteStopReason, ModelCompleteUsage, ModelCompletedParams,
+};
+
+pub use self::method::model_fallback::{
+    ModelFallbackCause, ModelFallbackPolicy, ModelFallbackTarget, ModelFallbackTrigger,
 };
 
 pub use self::method::plugin::{
@@ -254,7 +258,7 @@ pub use self::method::task::{
 };
 
 pub use self::method::turn::{
-    CommandStatus, IfBusy, ReasoningEffort, TurnCancelParams, TurnCancelResult,
+    CommandStatus, IfBusy, ReasoningEffort, TurnCancelParams, TurnCancelResult, TurnClientOrigin,
     TurnInterruptParams, TurnInterruptResult, TurnStartDisposition, TurnStartParams,
     TurnStartResult, TurnSteerParams, TurnSteerResult, TurnUnqueueParams, TurnUnqueueResult,
     TurnUserShell,

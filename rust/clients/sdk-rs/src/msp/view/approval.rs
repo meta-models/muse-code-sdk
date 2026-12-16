@@ -65,14 +65,16 @@ pub struct ApprovalRequestParams {
     /// only while at least one client is subscribed to the session.
     pub protected_write: bool,
     /// `true` when the automated LLM judge saw this request first and handed it
-    /// to a person without deciding. A display hint only. The host sends it
-    /// as `false` when it re-issues the request after a restart or on
-    /// `session/resume`; a re-send for a later stage keeps it.
+    /// to a person: it could not decide, or it decided but its decision was not
+    /// applied. A display hint only. The host sends it as `false` when it
+    /// re-issues the request after a restart or on `session/resume`; a re-send
+    /// for a later stage keeps it.
     pub judge_escalated: bool,
     /// The judge's escalation reason as one bounded display line. Present only
-    /// on a request released by a valid structured `escalate` with a non-blank
-    /// judge rationale; absent on every other approval. A display hint only,
-    /// like `judge_escalated`: it never authorizes anything.
+    /// on a request released by a valid structured `escalate`, or by a `refuse`
+    /// whose decision was not applied, with a non-blank judge rationale; absent
+    /// on every other approval. A display hint only, like `judge_escalated`: it
+    /// never authorizes anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviewer_reason: Option<String>,
     /// Present only for a child (native subagent) approval projected onto the

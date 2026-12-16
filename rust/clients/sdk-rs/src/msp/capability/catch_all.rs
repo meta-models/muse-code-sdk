@@ -25,6 +25,7 @@ impl CapabilityName {
             Self::ComputerUseLiveView => "computerUseLiveView",
             Self::SkillProvider => "skillProvider",
             Self::SessionMcpCallPolicy => "sessionMcpCallPolicy",
+            Self::FeedbackSolicitation => "feedbackSolicitation",
             Self::Unknown(word) => word,
         }
     }
@@ -58,6 +59,7 @@ impl<'de> Deserialize<'de> for CapabilityName {
             "computerUseLiveView" => Self::ComputerUseLiveView,
             "skillProvider" => Self::SkillProvider,
             "sessionMcpCallPolicy" => Self::SessionMcpCallPolicy,
+            "feedbackSolicitation" => Self::FeedbackSolicitation,
             _ => Self::Unknown(word),
         })
     }

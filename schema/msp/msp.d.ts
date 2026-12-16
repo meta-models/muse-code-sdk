@@ -213,13 +213,13 @@ export interface ApprovalRequestParams {
   currentRequirementId: ApprovalRequirementRef;
   /** The `toolCall` view item waiting on this approval. */
   itemId: string;
-  /** `true` when the automated LLM judge saw this request first and handed it to a person without deciding. A display hint only. The host sends it as `false` when it re-issues the request after a restart or on `session/resume`; a re-send for a later stage keeps it. */
+  /** `true` when the automated LLM judge saw this request first and handed it to a person: it could not decide, or it decided but its decision was not applied (spec 8609 FR-132856-2). A display hint only. The host sends it as `false` when it re-issues the request after a restart or on `session/resume`; a re-send for a later stage keeps it. */
   judgeEscalated: boolean;
   /** `true` when this approval guards a write to a protected file. Only allow-once and reject choices are offered, and a decision is accepted only while at least one client is subscribed to the session. */
   protectedWrite: boolean;
   /** The tool call's arguments as a string, usually JSON. With `toolName`, it lets a client show a subject whose `kind` it does not recognize. */
   rawArgs: string;
-  /** The judge's escalation reason as one bounded display line (ADR 8609 D3: first sentence, whitespace controls folded, other control and format scalars stripped, 100 extended grapheme clusters max). Present only on a request released by a valid structured `escalate` with a non-blank judge rationale; absent on every other approval. A display hint only, like `judge_escalated`: it never authorizes anything. */
+  /** The judge's escalation reason as one bounded display line (ADR 8609 D3: first sentence, whitespace controls folded, other control and format scalars stripped, 100 extended grapheme clusters max). Present only on a request released by a valid structured `escalate`, or by a `refuse` whose decision was not applied (spec 8609 FR-132856-2), with a non-blank judge rationale; absent on every other approval. A display hint only, like `judge_escalated`: it never authorizes anything. */
   reviewerReason?: string;
   /** The owning session. For a subagent's approval shown on the parent, this is the parent session. */
   sessionId: string;
@@ -1328,6 +1328,8 @@ export interface Item {
   subagentId?: string;
   /** `compaction`: opaque provenance string naming the compaction boundary. Also a compaction-anchored read anchor, accepted by `session/resume` and `view/page`. Still opaque — clients relay it, never parse it. */
   summarizedThrough?: string;
+  /** `compaction`: completed items only — the provider-reported usage of the compaction's summary call(s), copied from the installed record's `summarizer_usage` in the `session/tokenUsage` `usage` shape (tdd SS4.6.5), with `cacheWriteTokens`/`cacheReadTokens` only when the record saved that split. Absent when no summary call reported usage. */
+  summarizerUsage?: TokenUsage;
   /** `reasoning`: one entry per summary part; part *n* streams via `item/delta` field `"summary.n"` (part boundary = index change). */
   summary?: string[];
   /** `reminderChild`: the linked task id. Unresolved `bodyCompletion` items also set it (FR-87062-1: the diagnostic names the task whose join did not hold). */
@@ -1464,8 +1466,12 @@ export type JsonRpcVersion = "2.0";
 export interface LastTurn {
   /** Copied when the `turn/completed` carried it: runtime `failed` terminals do, host-death `failed` terminals do not (ADR 36635 D2). */
   error?: TurnError;
+  /** Copied verbatim when the `turn/completed` carried it (tdd SS2.5.2, ADR 118178 D1): how the run's last model response stopped, an open string. Absent exactly where that event carried none; absent means unknown, never `stop`. */
+  finishReason?: string;
   /** Copied when the `turn/completed` carried it; a synthesized host-death `failed` terminal carries only this (`crash`, `crash_inferred`, or `incomplete`). Free display text: clients never branch on it. */
   reason?: string;
+  /** Copied verbatim when the `turn/completed` carried it (ADR 118178 D1): the provider safety filter's refusal details, present exactly when that event's `finishReason` is `content_filter` and its record carried one. */
+  refusal?: TokenUsageRefusal;
   /** The turn's terminal (tdd SS4.5.1; open enum). */
   terminal: TurnTerminal;
   /** The turn's id, as on its `turn/completed`; clients deduplicate a live `turn/completed` against this member by it (ADR 36635 D2). */
@@ -2445,9 +2451,9 @@ export interface SessionClearExternalWaitResult {
   declared: boolean;
 }
 
-/** `session/closed` params (tdd SS2.6.2; enrolled by #33065): a loaded session was unloaded from this host, broadcast to every initialized connection. After it, the session is `notLoaded`; the log remains on disk and `session/resume` reloads it. A crash emits nothing — only the orderly unload paths do (idle unload, host shutdown and a released `session/leave`), and each writes the durable `SessionEnd` record first. */
+/** `session/closed` params (tdd SS2.6.2; enrolled by #33065): a loaded session was unloaded from this host, broadcast to every initialized connection. After it, the session is `notLoaded`; the log remains on disk and `session/resume` reloads it. A crash emits nothing — only the orderly unload paths do (idle unload, host shutdown and a released `session/leave`), and each writes the durable `SessionEnd` record first. The one exception is a journal fail-stop (`journalError`, #107860): the session's writer can no longer write, so that close writes no `SessionEnd`, and the next open infers a crash end from the store. A turn still running or queued when its session closes has ended: no `turn/completed` follows for it. */
 export interface SessionClosedParams {
-  /** Which orderly unload path fired. */
+  /** Which unload path fired. */
   reason: SessionClosedReason;
   /** The unloaded session. */
   sessionId: string;
@@ -2456,7 +2462,7 @@ export interface SessionClosedParams {
 }
 
 /** The SS2.6.2 closed-reason vocabulary. Server-produced and published OPEN by owner ruling — the #33065 menu-B pick (PR #33201 comment 5638727249, recorded in the enrollment decision record), which settles that this notification reason enum publishes open rather than resting on E2's result-vocabulary rule by analogy. A crash is deliberately not a reason, because a crash emits no notification at all. */
-export type SessionClosedReason = "idle" | "hostShutdown" | "leave" | (string & {});
+export type SessionClosedReason = "idle" | "hostShutdown" | "leave" | "journalError" | (string & {});
 
 /** `session/compact` params (tdd SS3.7): manually compact the session's conversation context — the `/compact` gesture. Compaction runs asynchronously; the ack is admission only. */
 export interface SessionCompactParams {
@@ -2480,7 +2486,7 @@ export interface SessionCompactResult {
 
 /** The open configuration extension object shared by `session/start` and `session/resume` (ADR 32760 D1).  Unknown keys are ignored on the wire, never rejected: the live decoder tolerates them, and no exported bundle carries `additionalProperties: false`. The Rust typed model's `deny_unknown_fields` is internal and never exported — the closedness export applies nowhere, and the `x-msp-closed` opt-in mechanism stays inert. Recognized `mcpServers` values are typed and validated before they leave the wire boundary. */
 export interface SessionConfig {
-  /** Developer instructions for this session only (ADR 32029 D38, stable from switch piece F2), on `session/start` and `session/resume`. The text is trimmed. A nonblank value replaces the settings-derived developer instructions; an omitted member is no override and keeps the full developer context. Explicit `null` and blank text are the explicit clear (the Rust value is an empty string): no override, and on a host that serves developer instructions they also turn off the session's suppressible developer context (the agent catalog and the memory snapshot). Any other type fails the decode. A host that does not serve developer instructions ignores a valid member. */
+  /** Developer instructions for this session only (ADR 32029 D38, stable from switch piece F2), on `session/start` and `session/resume`. The text is trimmed. A nonblank value replaces the settings-derived developer instructions; an omitted member is no override. Explicit `null` and blank text are the explicit clear (the Rust value is an empty string): no override, and nothing else; the session keeps its full developer context. To turn developer-context blocks off, use the `prompt.surfaces` settings. Any other type fails the decode. A host that does not serve developer instructions ignores a valid member. */
   developerPrompt?: string | null;
   /** Native MCP servers added only to this session runtime. */
   mcpServers?: Record<string, SessionMcpServerConfig>;
@@ -2775,10 +2781,10 @@ export interface SessionReadResult {
   worktree?: RuntimeWorktree;
 }
 
-/** `session/reasoningEffortChanged` params (tdd SS4.6.9, ADR 31255 D1): a durable reasoning-effort reconfigure record landed (tdd SS3.21). Replace wholesale, latest wins; the snapshot carries the latest value (SS4.9.1). */
+/** `session/reasoningEffortChanged` params (tdd SS4.6.9, ADR 31255 D1): a durable reasoning-effort reconfigure or clear record landed (tdd SS3.21). Replace wholesale, latest wins; the snapshot carries the latest value (SS4.9.1). */
 export interface SessionReasoningEffortChangedParams {
-  /** The new session default: the same closed eight-string tier vocabulary as `turn/start`. */
-  reasoningEffort: ReasoningEffort;
+  /** The new session default: the same closed eight-string tier vocabulary as `turn/start`; `null` when the default was cleared, so the host's configured default applies again (#143891, owner D331). */
+  reasoningEffort: ReasoningEffort | null;
   /** The owning session. */
   sessionId: string;
   /** What drove the change. */
@@ -2893,8 +2899,8 @@ export interface SessionSetModelResult {
 export interface SessionSetReasoningEffortParams {
   /** The SS3.1.1 idempotency handle (UUIDv7). */
   commandId: string;
-  /** The new session default: the closed eight-string tier vocabulary `turn/start` carries (SS3.2), spelled identically. Invalid tiers are invalid params. A default of `max` rides provider requests verbatim, never clamped (ADR 28621 D8, ADR 31131 D1). */
-  reasoningEffort: ReasoningEffort;
+  /** The new session default: the closed eight-string tier vocabulary `turn/start` carries (SS3.2), spelled identically. Invalid tiers are invalid params. A default of `max` rides provider requests verbatim, never clamped (ADR 28621 D8, ADR 31131 D1). Explicit `null` unsets the session default, so the host's configured default applies again (#143891, owner D415). The member is required: omitting it is invalid params, as before. */
+  reasoningEffort: ReasoningEffort | null;
   /** The target session. */
   sessionId: string;
 }
@@ -3627,7 +3633,7 @@ export interface TokenUsage {
   reasoningTokens: number;
 }
 
-/** `session/tokenUsage.refusal`: what the provider's safety filter said when it stopped this completion, so a client can word the refusal the way the user saw it. */
+/** A completion's `refusal`, on `session/tokenUsage` and copied to `turn/completed` and `lastTurn` for the turn's last completion: what the provider's safety filter said when it stopped this completion, so a client can word the refusal the way the user saw it. */
 export interface TokenUsageRefusal {
   /** The filter's policy category, verbatim (open vocabulary, for example `bio`); absent when the provider named none. */
   category?: string;
@@ -3687,8 +3693,12 @@ export interface TurnCompletedParams {
   durationMs?: number;
   /** Present when `terminal` is `"failed"`, except on a synthesized host-death terminal, which carries `reason` instead (tdd SS4.5.1, ADR 36635 D2): mid-turn failures reach the client here — never as a JSON-RPC error. */
   error?: TurnError;
+  /** How the run's last model response stopped (tdd SS4.5.1, ADR 118178 D1): an open string, today `stop`, `length`, `content_filter`, `tool_calls` or `other`, from the last `ModelCompleted` record for the run that this view folded, on the first `turn/completed` the fold mints for the run, host-death included, whether or not the completion reported usage. Absent when the view folded none, the last one reported none, or that record sits below the fold's origin or in pre-feature saved state; absent means unknown, never `stop`. An unknown word is inert and the terminal stands. This copy is the turn-authoritative one; `session/tokenUsage` stays per-completion. */
+  finishReason?: string;
   /** The runtime's free-text terminal reason, verbatim. Display and diagnostics only; never branch on it. */
   reason?: string;
+  /** The provider safety filter's refusal details (tdd SS4.5.1, ADR 118178 D1): present exactly when `finishReason` is `content_filter` and that same `ModelCompleted` record carries one, so a completion recorded before the refusal member serves the reason alone. */
+  refusal?: TokenUsageRefusal;
   /** The owning session. */
   sessionId: string;
   /** The durable records this event folded from. */

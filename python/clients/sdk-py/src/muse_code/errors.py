@@ -22,6 +22,25 @@ class MuseSessionDiscardedError(Exception):
     """
 
 
+class MuseSessionClosedError(Exception):
+    """The session closed while this turn was still open.
+
+    The host sends no ``turn/completed`` for a turn whose session it unloaded:
+    a session fail-stopped because its journal writer failed closes with
+    ``reason`` ``"journalError"`` and nothing more. ``reason`` is the close's
+    wire word, kept verbatim (an open enum: a newer host's word is kept as
+    sent). ``session/resume`` reopens the session.
+    """
+
+    def __init__(self, session_id: str, reason: str) -> None:
+        super().__init__(
+            f"session {session_id} closed ({reason}) before this turn ended; "
+            "resume the session to continue"
+        )
+        self.session_id = session_id
+        self.reason = reason
+
+
 class MuseForeignSessionError(Exception):
     """An event whose ``sessionId`` names a different session than the one folding it."""
 

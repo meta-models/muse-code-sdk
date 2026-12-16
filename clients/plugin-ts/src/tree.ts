@@ -1,11 +1,11 @@
-// @muse-code/sdk/plugin/tree, the widget trees of the Muse terminal app: one function for each of the 18 elements, which returns the JSON
+// @muse-code/sdk/plugin/tree, the widget trees of the Muse terminal app: one function for each of the 23 elements, which returns the JSON
 // element of the schema's type, and `h` and `Fragment`, which JSX calls with `"jsx": "react"`, `"jsxFactory": "h"` and
 // `"jsxFragmentFactory": "Fragment"`. A tree is data: the TUI paints it, and no code of the plugin runs in the TUI. An
 // element's handlers, such as `onPress`, stay in the plugin: the SDK leaves them out of the tree that it sends. The
 // composite states `EmptyState`, `LoadingState` and `ErrorState` expand to those elements. `router` keeps the screens
 // of one view as a stack, with a breadcrumb line and Esc as back.
 
-import type { BoxElement, ButtonElement, CodeElement, DividerElement, ElementKey, InputElement, LinkElement, ListElement, MarkdownElement, MeterElement, ProgressElement, SelectElement, SparklineElement, SplitElement, TableElement, TabsElement, TerminalElement, TextElement, TextSpan, ToolName, Tree, TreeElement, TreeViewElement } from "./manifest.generated.ts";
+import type { BarChartElement, BoxElement, ButtonElement, CheckboxElement, CodeElement, DiffElement, DividerElement, ElementKey, GaugeElement, InputElement, LinkElement, ListElement, LogViewElement, MarkdownElement, MeterElement, ProgressElement, SelectElement, SparklineElement, SplitElement, TableElement, TabsElement, TerminalElement, TextElement, TextSpan, ToolName, Tree, TreeElement, TreeViewElement } from "./manifest.generated.ts";
 
 /** What a box holds: an element, a list of children, or nothing (`null`, `undefined`, `true` or `false`). */
 export type Child = TreeElement | readonly Child[] | null | undefined | boolean;
@@ -16,9 +16,10 @@ type Props<E> = Omit<E, "type">;
 /**
  * A box's props: `children` takes what JSX gives it, which the box flattens. A collapsible box needs a `title` and a
  * `key`, and its `onExpand` and `onCollapse` run when the person opens or closes it. A root box that claims Esc with
- * `escape` needs a `key`, and its `onEscape` gets the word.
+ * `escape` needs a `key`, and its `onEscape` gets the word. A root box with `keys` (`keys@1`) needs a `key`, and its
+ * `onKey` gets the pressed key.
  */
-export type BoxProps = Omit<BoxElement, "type" | "children"> & { children?: Child } & ({ collapsible: true; key: ElementKey; title: string; onExpand?(): unknown; onCollapse?(): unknown } | { collapsible?: false; onExpand?: undefined; onCollapse?: undefined }) & ({ escape: NonNullable<BoxElement["escape"]>; key: ElementKey; onEscape?(word: NonNullable<BoxElement["escape"]>): unknown } | { escape?: undefined; onEscape?: undefined }) & ({ log: NonNullable<BoxElement["log"]>; key: ElementKey } | { log?: undefined });
+export type BoxProps = Omit<BoxElement, "type" | "children"> & { children?: Child } & ({ collapsible: true; key: ElementKey; title: string; onExpand?(): unknown; onCollapse?(): unknown } | { collapsible?: false; onExpand?: undefined; onCollapse?: undefined }) & ({ escape: NonNullable<BoxElement["escape"]>; key: ElementKey; onEscape?(word: NonNullable<BoxElement["escape"]>): unknown } | { escape?: undefined; onEscape?: undefined }) & ({ log: NonNullable<BoxElement["log"]>; key: ElementKey } | { log?: undefined }) & ({ keys: NonNullable<BoxElement["keys"]>; key: ElementKey; onKey?(key: string): unknown } | { keys?: undefined; onKey?: undefined });
 /**
  * A list's props. A selectable list needs a `key`, as the schema says, and its `onSelect` gets the row's `key`. With
  * `cursorEvents: true`, its `onCursor` gets the `key` of the row that the cursor rests on.
@@ -88,11 +89,42 @@ export function Split({ children, ...props }: SplitProps): SplitElement {
 /** A terminal's props: `onExit` gets the command's exit status as decimal text, such as `"0"`, when it ends by itself. */
 export type TerminalProps = Props<TerminalElement> & { onExit?(status: string): unknown };
 /**
- * A live terminal: the TUI runs `command` in a pseudo-terminal in the element's box, and sends it the keys that the
- * person types while the element has the focus. A tree holds at most 4. Proposed, with the `terminal` capability: the
+ * A live terminal: the TUI runs `command` in a pseudo-terminal in the element's box. The element takes no focus yet, so
+ * no key that the person types reaches the command. A tree holds at most 4. Proposed, with the `terminal` capability: the
  * plugin lists `terminal@1` in its manifest's `proposals`, and `host.supports("terminal@1")` says whether the app runs it.
  */
 export const Terminal = (props: TerminalProps): TerminalElement => ({ type: "Terminal", ...props });
+/**
+ * A chart of 1 to 50 bars that compare values from 0. Proposed: the plugin lists `charts@1` in its manifest's
+ * `proposals`, and `host.supports("charts@1")` says whether the app draws it.
+ */
+export const BarChart = (props: Props<BarChartElement>): BarChartElement => ({ type: "BarChart", ...props });
+/**
+ * One bar that shows a value between `min` and `max`, with the color of each zone that its thresholds start. Proposed:
+ * the plugin lists `charts@1` in its manifest's `proposals`, and `host.supports("charts@1")` says whether the app draws
+ * it.
+ */
+export const Gauge = (props: Props<GaugeElement>): GaugeElement => ({ type: "Gauge", ...props });
+/** A check box's props: `onChange` gets the box's new state, true when the person ticked it and false when they cleared it. */
+export type CheckboxProps = Props<CheckboxElement> & { onChange?(checked: boolean): unknown };
+/**
+ * A unified diff, such as the output of `git diff`, which the app draws with a title row for each file and its own
+ * colors. Proposed: the plugin lists `diff@1` in its manifest's `proposals`, and `host.supports("diff@1")` says whether
+ * the app draws it.
+ */
+export const Diff = (props: Props<DiffElement>): DiffElement => ({ type: "Diff", ...props });
+/**
+ * A box with a label that the person ticks and clears. The app keeps the person's state: raise `revision` to put
+ * `checked` in its place. Proposed: the plugin lists `form@1` in its manifest's `proposals`, and
+ * `host.supports("form@1")` says whether the app draws it.
+ */
+export const Checkbox = (props: CheckboxProps): CheckboxElement => ({ type: "Checkbox", ...props });
+/**
+ * A window on log lines, such as the output of a build, with a find line on `/`. With `follow`, the window keeps the
+ * last line in view. Proposed: the plugin lists `logview@1` in its manifest's `proposals`, and
+ * `host.supports("logview@1")` says whether the app draws it.
+ */
+export const LogView = (props: Props<LogViewElement>): LogViewElement => ({ type: "LogView", ...props });
 
 /** An empty state's props: its `title`, a `detail` under it, and an `action`, a button's props. The plugin writes every word. */
 export type EmptyStateProps = { title: string; detail?: string; action?: ButtonProps };
@@ -117,7 +149,7 @@ export function ErrorState({ title, detail, retry }: ErrorStateProps): BoxElemen
 }
 
 /** The elements that take no children, by their functions: every element but a box, and the composite states. */
-const LEAVES = new Map<unknown, string>([[Text, "Text"], [List, "List"], [Button, "Button"], [Divider, "Divider"], [Table, "Table"], [Input, "Input"], [Select, "Select"], [Tabs, "Tabs"], [Link, "Link"], [Markdown, "Markdown"], [Code, "Code"], [Progress, "Progress"], [Meter, "Meter"], [TreeView, "Tree"], [Sparkline, "Sparkline"], [Terminal, "Terminal"], [EmptyState, "EmptyState"], [LoadingState, "LoadingState"], [ErrorState, "ErrorState"]]);
+const LEAVES = new Map<unknown, string>([[Text, "Text"], [List, "List"], [Button, "Button"], [Divider, "Divider"], [Table, "Table"], [Input, "Input"], [Select, "Select"], [Tabs, "Tabs"], [Link, "Link"], [Markdown, "Markdown"], [Code, "Code"], [Progress, "Progress"], [Meter, "Meter"], [TreeView, "Tree"], [Sparkline, "Sparkline"], [Terminal, "Terminal"], [BarChart, "BarChart"], [Gauge, "Gauge"], [Diff, "Diff"], [Checkbox, "Checkbox"], [LogView, "LogView"], [EmptyState, "EmptyState"], [LoadingState, "LoadingState"], [ErrorState, "ErrorState"]]);
 
 /**
  * Makes no element: its children join its parent box, in their place. JSX calls it for `<>…</>`. A tree's `root` is one
@@ -163,15 +195,29 @@ const firstRow = (element: Record<string, unknown>): string | undefined => {
   return rows?.find((row) => (row.kind ?? "row") === "row")?.key;
 };
 
-/** One screen of a `router`: its title in the breadcrumb line, and its elements under that line. */
-export interface Screen {
+/**
+ * One screen of a `router`: its title in the breadcrumb line, and its elements under that line. A screen with no `keys`
+ * gets no key event, so it takes no `onKey`, as a `Box` with no `keys` takes none.
+ */
+export type Screen = {
   /** The screen's name in the breadcrumb line, such as "Deploys" or a deploy's ID. */
   title: string;
   /** The screen's elements under the breadcrumb line. The router calls it for each tree while the screen shows. */
   render(): Child;
   /** The tree's `fallback` while the screen shows. The text of the breadcrumb line when absent. */
   fallback?: string;
-}
+} & (
+  | {
+      /**
+       * The screen's keys (`keys@1`, Stable): the router puts them on the tree's root box while the screen shows.
+       * `host.supports("keys@1")` says whether the app binds them. The manifest does not need to list `keys@1`.
+       */
+      keys: NonNullable<BoxElement["keys"]>;
+      /** Runs at a press of one of the screen's `keys`, with the pressed key, while the screen shows. */
+      onKey?(key: string): unknown;
+    }
+  | { keys?: undefined; onKey?: undefined }
+);
 
 /**
  * The screens of one view, as a stack: home first, and last the screen that shows. Each tree starts with a breadcrumb
@@ -325,7 +371,9 @@ export function router(home: Screen, options: RouterOptions = {}): Router {
       const spans = titles.flatMap((title, i): TextSpan[] => (i === titles.length - 1 ? [{ text: title, bold: true }] : [{ text: title, role: "muted" }, { text: " › ", role: "muted" }]));
       // The breadcrumb line stays at the top of the view while the screen scrolls.
       const children = [Box({ sticky: "top", children: [Text({ spans }), Divider()] }), flat(screen.render()).map((element) => own(entry, element))];
-      const root = stack.length === 1 ? Box({ key, children }) : Box({ key, escape: "back", onEscape: () => void screens.back(), children });
+      // The screen's keys run its `onKey` only while it shows, as the handlers of its elements do.
+      const keys = screen.keys?.length ? { keys: screen.keys, onKey: (pressed: string) => (top() === entry ? screen.onKey?.(pressed) : undefined) } : {};
+      const root = stack.length === 1 ? Box({ key, ...keys, children }) : Box({ key, escape: "back", onEscape: () => void screens.back(), ...keys, children });
       return { root, fallback: screen.fallback ?? titles.join(" › ") };
     },
   };

@@ -172,6 +172,13 @@ pub struct ToolCallMembers {
     /// names the node. Never `local`, and absence never means the default node.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
+    /// `toolCall`: `true` on a `monitor` call whose start result was handed
+    /// over while its watch was running, from that open `item/updated` on,
+    /// its `item/completed` and history snapshots included. **Experimental**
+    /// (`Item.watchStarted`). Absent otherwise; absence alone never means a
+    /// refused start (amendment 142630).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub watch_started: Option<bool>,
 }
 
 /// One call's live background-target record: exactly the runtime snapshot's

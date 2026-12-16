@@ -161,6 +161,18 @@ pub struct ErrorData {
     /// absent when the seed used a checkpoint or no fallback was recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seed_fallback_reason: Option<String>,
+    /// The fork validation kind behind a rewind publication failure, on the
+    /// `attempt.error` a `session/rewindRead` result carries for a failed
+    /// attempt whose publication the materializer refused: the
+    /// branch-validation code word, the same vocabulary `session/fork` serves
+    /// as `data.reason` (`write_failed`, `invalid_cut`,...). Beside the row's
+    /// own `reason` (`rewind_publication_failed` or
+    /// `rewind_publication_mismatch`), never in its place. Absent when the
+    /// failure had no fork validation kind (the publication never ran) and on
+    /// every other error. An unknown word (a newer host) is shown, never
+    /// branched on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fork_validation_error: Option<String>,
     /// Candidate retained paths on `sessionAmbiguous`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paths: Option<Vec<String>>,
@@ -285,6 +297,7 @@ impl ErrorData {
             last_turn_id: None,
             seed_path: None,
             seed_fallback_reason: None,
+            fork_validation_error: None,
             paths: None,
             approval_id: None,
             resolution: None,

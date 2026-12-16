@@ -3,6 +3,7 @@
 use crate::msp::view::SourceRange;
 use crate::msp::view::item::Item;
 use crate::msp::view::state::TokenUsage;
+use crate::msp::view::state::TokenUsageRefusal;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -60,6 +61,23 @@ pub struct TurnCompletedParams {
     /// reach the client here — never as a JSON-RPC error.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<TurnError>,
+    /// How the run's last model response stopped: an open string, today `stop`,
+    /// `length`, `content_filter`, `tool_calls` or `other`, from the last
+    /// `ModelCompleted` record for the run that this view folded, on the first
+    /// `turn/completed` the fold mints for the run, host-death included,
+    /// whether or not the completion reported usage. Absent when the view
+    /// folded none, the last one reported none, or that record sits below the
+    /// fold's origin or in pre-feature saved state; absent means unknown, never
+    /// `stop`. An unknown word is inert and the terminal stands. This copy is
+    /// the turn-authoritative one; `session/tokenUsage` stays per-completion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
+    /// The provider safety filter's refusal details: present exactly when
+    /// `finishReason` is `content_filter` and that same `ModelCompleted` record
+    /// carries one, so a completion recorded before the refusal member serves
+    /// the reason alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<TokenUsageRefusal>,
     /// The client whose wire stop was the first one accepted for this turn,
     /// when a wire stop ended it and its client was recorded. Absent otherwise,
     /// including on older logs.

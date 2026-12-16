@@ -229,8 +229,8 @@ pub struct Session {
     /// from any other member.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub external_wait: Option<ExternalWaitView>,
-    /// The worktree this session runs in — path and origin only (the branch
-    /// stays in `branch`). **Experimental** (`Session.worktree`; stripped
+    /// The worktree this session runs in — path and origin, plus `cwd` when
+    /// the run's TUI named its launch folder (the branch stays in `branch`). **Experimental** (`Session.worktree`; stripped
     /// per-connection for unopted callers). Omitted when the session runs in no
     /// worktree.
     #[serde(skip_serializing_if = "Option::is_none")]

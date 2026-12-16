@@ -134,6 +134,26 @@ pub struct TurnStartParams {
         skip_serializing_if = "Option::is_none"
     )]
     pub user_shell: Option<TurnUserShell>,
+    /// Where the client took this input from. `composer` marks a plain
+    /// Main-chat composer submit, so the host resets solicitation streaks as
+    /// the in-process composer does and treats the turn's media as already
+    /// positioned by the composer. Provenance only: it grants nothing. Omitted
+    /// means not the composer. Explicit `null` is invalid params. Experimental.
+    #[serde(
+        default,
+        deserialize_with = "crate::msp::method::lifecycle::deserialize_non_null_optional",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub client_origin: Option<TurnClientOrigin>,
+}
+
+/// Where a `turn/start` input came from. Client-spelled, so closed: an unknown
+/// value is invalid params.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TurnClientOrigin {
+    /// A plain Main-chat composer submit.
+    Composer,
 }
 
 /// What `turn/start` did with the input. Resolves OQ-H in v1: since `queue` is

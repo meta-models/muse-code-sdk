@@ -544,3 +544,24 @@ test("a reclaim no unqueue() waits for rides its event", async () => {
   assert.deepEqual(event?.outcome.retirements, [reclaim(queued)]);
   await c.close();
 });
+
+test("#107860 review: a turn whose submit ack lands after session/closed settles failed, not pending forever", { timeout: 5_000 }, async () => {
+  const { client: c, transport } = client();
+  const session = await started(c, transport);
+  const submitting = session.sendUserTurn({ composerInput: "draft", input: [{ type: "text", text: "q" }] });
+  await waitForWrites(transport, 2);
+  const commandId = sentParams(transport, 1)["commandId"] as string;
+  // The host fail-stopped the session (journal writer failed) before acking.
+  transport.chunks.push(
+    frame({ jsonrpc: "2.0", method: "session/closed", params: { reason: "journalError", sessionId: SESSION, viewCursor: "v:1" } }),
+  );
+  await settleMicrotasks();
+  transport.chunks.push(
+    ack(sentFrame(transport, 1)["id"], { commandId, disposition: "started", startedNewTurn: true, status: "accepted", turnId: "t-late" }),
+  );
+  const turn = await submitting;
+  await assert.rejects(
+    turn.completed,
+    (error) => error instanceof Error && error.name === "MuseSessionClosedError" && (error as Error & { reason?: unknown }).reason === "journalError",
+  );
+});

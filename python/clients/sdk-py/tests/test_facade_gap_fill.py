@@ -1076,3 +1076,56 @@ async def test_an_ephemeral_discharge_during_the_fill_drops_the_buffer() -> None
     # would wait forever on an answer nobody is left to send.
     assert len(transport.writes) == 1, "no page was requested after the discharge"
     assert session.fold.current is False, "a discarded fold is never reported current"
+
+
+@pytest.mark.asyncio
+async def test_a_held_session_closed_at_the_paged_head_still_fails_the_open_turn() -> None:
+    # `session/closed` names the final view head, the cursor of
+    # the last event. Held during a fill whose page serves that event, it is
+    # the unload notice, not that event's live twin, so the drain folds it and
+    # the open turn fails instead of waiting forever.
+    transport, session = wired()
+    turn = start_turn(session)
+    session.apply(gap_frame("v:1", "v:3"))
+    session.apply(
+        {
+            "method": "session/closed",
+            "params": {"reason": "journalError", "sessionId": SESSION, "viewCursor": "v:3"},
+        }
+    )
+    await answer_page(transport, 0, [turn_started_at("v:2"), turn_started_at("v:3", "t-third")], "v:3")
+    await pump()
+    try:
+        await asyncio.wait_for(turn.completed, timeout=5)
+    except asyncio.TimeoutError:
+        pytest.fail("the held close was dropped as a twin; the open turn never settled")
+    except Exception as error:  # noqa: BLE001 - the failure under test
+        assert type(error).__name__ == "MuseSessionClosedError", error
+        return
+    pytest.fail("the open turn settled with an outcome")
+
+
+@pytest.mark.asyncio
+async def test_a_live_session_closed_at_a_served_head_after_the_fill_fails_the_open_turn() -> None:
+    # The live path: the fill has finished and served the event at v:3, then
+    # a live `session/closed` names v:3 as the final head. It is not that
+    # event's twin, so it reaches the session and the open turn fails.
+    transport, session = wired()
+    turn = start_turn(session)
+    session.apply(gap_frame("v:1", "v:3"))
+    await answer_page(transport, 0, [turn_started_at("v:2"), turn_started_at("v:3", "t-third")], "v:3")
+    await pump()
+    session.apply(
+        {
+            "method": "session/closed",
+            "params": {"reason": "journalError", "sessionId": SESSION, "viewCursor": "v:3"},
+        }
+    )
+    try:
+        await asyncio.wait_for(turn.completed, timeout=5)
+    except asyncio.TimeoutError:
+        pytest.fail("the live close was dropped as a twin; the open turn never settled")
+    except Exception as error:  # noqa: BLE001 - the failure under test
+        assert type(error).__name__ == "MuseSessionClosedError", error
+        return
+    pytest.fail("the open turn settled with an outcome")

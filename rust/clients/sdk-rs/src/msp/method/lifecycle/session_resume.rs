@@ -4,6 +4,7 @@ use super::session_mcp::SessionConfig;
 use super::session_resume_members::AbnormalEnd;
 use super::session_resume_members::AutoRecovery;
 use super::session_resume_members::BlockedPrompt;
+use super::session_resume_members::CrashCancelledCall;
 use super::session_resume_members::CronQuarantine;
 use super::session_resume_members::LastTurn;
 use super::session_resume_members::MissingPredecessor;
@@ -44,6 +45,10 @@ pub struct SessionResumeParams {
     /// `workspaceRoots` is also present it names the same folder as
     /// `workspaceRoots[0]` (canonical forms). The session's durable identity
     /// does not change; Project Trust is evaluated for the relocated folder.
+    /// Without `workspaceRoots`, on the per-run host a TUI run starts (the host
+    /// that takes `session/resume.limits`), it moves no session that records a
+    /// set, and moves one that records none for that load only, though a
+    /// worktree the resume's `worktree` ask sets up there stays recorded.
     /// Omitted: the recorded root, as today. **Experimental**
     /// (`session/resume.workspaceRoot`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -59,6 +64,19 @@ pub struct SessionResumeParams {
         skip_serializing_if = "Option::is_none"
     )]
     pub workspace_roots: Option<Vec<String>>,
+    /// The folder the client was launched in, as on `session/start`: when this
+    /// load runs the session in a worktree, the host hides it from the
+    /// session's sandbox unless the session's folder is that folder or lies
+    /// inside it, in place of the recorded root. With `workspaceRoot` and no
+    /// `worktree` ask it must name the same folder. Explicit `null` is invalid
+    /// params. **Experimental, served only by the per-run host a TUI run
+    /// starts, to the TUI that started it** (`session/resume.cwd`).
+    #[serde(
+        default,
+        deserialize_with = "super::deserialize_non_null_optional",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub cwd: Option<String>,
     /// A view cursor previously observed by this client — or an observed
     /// `summarizedThrough` compaction anchor. When it names an event the server
     /// still holds, the server returns only the suffix and `history.mode` is
@@ -165,11 +183,19 @@ pub struct SessionResumeParams {
     /// load only: the host saves no trust choice, so a later load reads the
     /// stored one again; the host's ceiling bounds it as it bounds a stored one
     /// (`tightenedAxes` names a clamp). Only the resume that loads the session
-    /// reads it; an attach ignores it. **Experimental, served only by the
-    /// per-run host a TUI run starts** (`session/resume.limits`; unopted
-    /// callers are refused `-32602`, as are opted callers on every other host,
-    /// where a session resumes with its saved trust choice, a fork or side-chat
-    /// child included). Explicit `null` is invalid params.
+    /// reads it; an attach ignores it. On the per-run host a TUI run starts, a
+    /// load that keeps a session in its recorded set applies a `true` ask only
+    /// when the folder the request names is the folder where the load prepares
+    /// the session's workspace tools, project-local configuration and project
+    /// MCP servers, or the worktree the resume's `worktree` ask sets up in
+    /// place of the recorded set's first folder, compared with symlinks
+    /// resolved; otherwise it composes the session untrusted and names
+    /// `workspaceTrusted` in `tightenedAxes`, since the ask is the trust of the
+    /// folder the request names. **Experimental, served only by the per-run
+    /// host a TUI run starts** (`session/resume.limits`; unopted callers are
+    /// refused `-32602`, as are opted callers on every other host, where a
+    /// session resumes with its saved trust choice, a fork or side-chat child
+    /// included). Explicit `null` is invalid params.
     #[serde(
         default,
         deserialize_with = "super::deserialize_non_null_optional",
@@ -233,7 +259,12 @@ pub struct SessionResumeResult {
     /// The axes this resume tightened: when the stored choice exceeds the
     /// restarted host's narrower ceiling, the resume clamps to fit, carries the
     /// tightened `currentLimits` on the session, and names each tightened axis
-    /// here. **Experimental, same-user socket only**
+    /// here. On the per-run host a TUI run starts, the resume also names
+    /// `workspaceTrusted` here when a load that keeps a session in its recorded
+    /// set does not apply the request's `true` trust ask because the folder the
+    /// request names is neither the folder where the load prepares the
+    /// session's project-local configuration nor the worktree the resume's
+    /// `worktree` ask sets up. **Experimental, same-user socket only**
     /// (`session/resume.tightenedAxes`; stripped per-connection for unopted
     /// callers). Absent when nothing tightened — never an empty array.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -299,6 +330,8 @@ pub struct SessionResumeResult {
     /// stripped for unopted connections); absent unless the load ran with
     /// the `resume_auto_recover` gate on (whatever the session's
     /// `recoveryMode`, G-37), so a gate-off host's result is unchanged.
+    /// A resume that attaches to a session this host has loaded already
+    /// does no load, so its result carries no `autoRecovery` member at all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_recovery: Option<AutoRecovery>,
     /// What the host did not apply. **Experimental**
@@ -325,6 +358,19 @@ pub struct SessionResumeResult {
     /// enforcing piece lands, so no host can read "applied" early.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admitted_session_mcp_servers: Option<Vec<String>>,
+    /// The calls a crash cut off that this resume's own load cancelled or
+    /// settled, in the order the notice lists them. **Experimental**
+    /// (`session/resume.crashCancelledCalls`; stripped for unopted
+    /// connections). Present only when that load held the crash verdict, the
+    /// host's `crash_resume_notice` gate is on, and something was cancelled —
+    /// never an empty array. Absence asserts nothing (an attach to a loaded
+    /// session, a clean prior end, nothing in flight, the gate off, or an older
+    /// host). Clients show the cancelled-calls notice once from it, joined to
+    /// `abnormalEnd`'s notice when both arrive and standing alone when they
+    /// don't: a `crash` or `incomplete` end carries this member with no
+    /// `abnormalEnd`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crash_cancelled_calls: Option<Vec<CrashCancelledCall>>,
 }
 
 /// One `session/resume` roster entry: the `session/read` entry plus the ended

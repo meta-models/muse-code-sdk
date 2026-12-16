@@ -491,8 +491,10 @@ class GapFiller(Generic[_I]):
 
 def _view_cursor_of(frame: WireFrame) -> str | None:
     # A routed ``approval/request`` carries its notification's cursor but is
-    # not that event: matching it would spend the twin's overlap slot.
-    if frame.get("method") == "approval/request":
+    # not that event: matching it would spend the twin's overlap slot. Nor is
+    # ``session/closed``: it names the final view head, the cursor of the last
+    # event, as the unload notice, never as that event's twin.
+    if frame.get("method") in ("approval/request", "session/closed"):
         return None
     params = frame.get("params")
     cursor = params.get("viewCursor") if isinstance(params, dict) else None

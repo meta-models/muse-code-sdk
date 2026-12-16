@@ -1,153 +1,22 @@
 //! Streaming turn handle.
 
 use std::collections::VecDeque;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use tokio::sync::{mpsc, watch};
 
-use crate::errors::{MuseError, ProtocolError};
-use crate::msp::{
-    Item, ItemDeltaParams, LastTurn, TurnCompletedParams, TurnErrorKind, TurnTerminal,
-    TurnUnqueuedParams,
+use crate::errors::MuseError;
+use crate::msp::{Item, ItemDeltaParams, LastTurn, TurnCompletedParams, TurnUnqueuedParams};
+
+mod outcome;
+mod stream;
+
+use outcome::TurnCompletion;
+pub use outcome::{
+    TurnOutcome, TurnOutcomeFuture, TurnStreamError, TurnWaitError, is_launch_failure,
 };
-
-/// The result that settles a turn wait.
-#[allow(clippy::large_enum_variant)] // Settled once per turn; a `Box` would sit in every caller's pattern.
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub enum TurnOutcome {
-    /// The turn reached its terminal (`turn/completed`).
-    Completed {
-        /// The `turn/completed` params.
-        params: TurnCompletedParams,
-        /// Whether this client saw the turn's `turn/started` notification
-        /// before it completed.
-        observed_start: bool,
-    },
-    /// The queued turn was removed before it started (`turn/unqueued`).
-    Unqueued(TurnUnqueuedParams),
-    /// The turn had already ended when the session resumed: the resume
-    /// restates it as `lastTurn`, and no terminal for it had been applied when
-    /// a same-command [`Session::send_user_turn`] retry claimed it. A terminal
-    /// received before the retry's answer is applied first, unless a pending
-    /// view-gap fill holds it back, and settles the retry as
-    /// [`TurnOutcome::Completed`] instead; both carry the same terminal.
-    ///
-    /// [`Session::send_user_turn`]: crate::session::Session::send_user_turn
-    Ended(LastTurn),
-}
-
-/// Returns whether the host reported a pre-start launch failure, whether the
-/// turn settled on its own terminal or on the resume's `lastTurn`.
-pub fn is_launch_failure(outcome: &TurnOutcome) -> bool {
-    let (terminal, error) = match outcome {
-        TurnOutcome::Completed { params, .. } => (&params.terminal, &params.error),
-        TurnOutcome::Ended(last_turn) => (&last_turn.terminal, &last_turn.error),
-        TurnOutcome::Unqueued(_) => return false,
-    };
-    *terminal == TurnTerminal::Failed
-        && error.as_ref().map(|error| &error.kind) == Some(&TurnErrorKind::LaunchError)
-}
-
-/// Why a turn wait ended without a server-authored outcome.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
-pub enum TurnWaitError {
-    /// The turn's event source closed before the turn ended.
-    #[error("turn event source closed before a terminal outcome")]
-    SourceClosed,
-    /// The client was closed before the turn ended.
-    #[error("client closed before a terminal outcome")]
-    ClientClosed,
-    /// The turn's event source failed before the turn ended.
-    #[error("turn event source failed before a terminal outcome: {message}")]
-    EventSourceFailed {
-        /// What failed.
-        message: String,
-    },
-}
-
-/// Why a turn stream could not deliver its next element.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
-pub enum TurnStreamError {
-    /// The turn wait ended without a server-authored outcome.
-    #[error(transparent)]
-    Turn(#[from] TurnWaitError),
-}
-
-/// The future returned by [`Turn::completed`].
-pub type TurnOutcomeFuture =
-    Pin<Box<dyn Future<Output = Result<TurnOutcome, MuseError>> + Send + 'static>>;
-
-#[derive(Debug, Clone)]
-enum TurnCompletion {
-    Outcome(Box<TurnOutcome>),
-    WaitFailed(TurnWaitError),
-}
-
-impl TurnCompletion {
-    fn into_result(self) -> Result<TurnOutcome, MuseError> {
-        match self {
-            Self::Outcome(outcome) => Ok(*outcome),
-            Self::WaitFailed(TurnWaitError::SourceClosed) => Err(MuseError::TransportEnded),
-            Self::WaitFailed(TurnWaitError::ClientClosed) => Err(MuseError::ClientClosed),
-            Self::WaitFailed(TurnWaitError::EventSourceFailed { message }) => {
-                Err(ProtocolError::new(message, None).into())
-            }
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-enum StreamEvent<T> {
-    Value(T),
-    End,
-    Failed(TurnWaitError),
-}
-
-/// A lossless stream of turn items or deltas for one active reader.
-pub struct TurnStream<T: Clone> {
-    replay: VecDeque<T>,
-    receiver: Option<mpsc::UnboundedReceiver<StreamEvent<T>>>,
-    terminal: Option<Result<(), TurnStreamError>>,
-    _keepalive: Option<Arc<dyn Send + Sync>>,
-}
-
-impl<T: Clone> TurnStream<T> {
-    /// The next element, or `None` once the turn has ended and every element
-    /// was delivered. Errors if the turn's event source closed or failed, or
-    /// the client was closed, first.
-    pub async fn recv(&mut self) -> Result<Option<T>, TurnStreamError> {
-        if let Some(value) = self.replay.pop_front() {
-            return Ok(Some(value));
-        }
-        if let Some(terminal) = &self.terminal {
-            return terminal.clone().map(|()| None);
-        }
-
-        let Some(receiver) = &mut self.receiver else {
-            return Ok(None);
-        };
-        match receiver.recv().await {
-            Some(StreamEvent::Value(value)) => Ok(Some(value)),
-            Some(StreamEvent::End) => self.record_terminal(Ok(())),
-            Some(StreamEvent::Failed(error)) => self.record_terminal(Err(error.into())),
-            None => self.record_terminal(Err(TurnWaitError::SourceClosed.into())),
-        }
-    }
-
-    fn record_terminal(
-        &mut self,
-        terminal: Result<(), TurnStreamError>,
-    ) -> Result<Option<T>, TurnStreamError> {
-        self.receiver = None;
-        self.terminal = Some(terminal.clone());
-        terminal.map(|()| None)
-    }
-}
+use stream::StreamEvent;
+pub use stream::TurnStream;
 
 struct TurnState {
     observed_start: bool,
@@ -233,7 +102,9 @@ impl Turn {
         self
     }
 
-    /// Resolves only from a routed terminal, or errors if that source fails.
+    /// Resolves only from a routed terminal, or errors if that source fails,
+    /// the client closes, or the session closes ([`MuseError::SessionClosed`];
+    /// resume the session to continue).
     ///
     /// Keep this [`Turn`] alive while awaiting the returned future. Once the last handle holding
     /// the discard of the command that started or queued the turn drops, it resolves to

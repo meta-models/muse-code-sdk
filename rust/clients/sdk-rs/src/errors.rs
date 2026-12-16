@@ -165,6 +165,21 @@ pub enum MuseError {
         /// The session the start opened.
         session_id: String,
     },
+    /// The session closed while the turn was still open: the host sends no
+    /// `turn/completed` for a turn whose session it unloaded, for example a
+    /// session fail-stopped because its journal writer failed (reason
+    /// `JournalError`). Also the answer for a turn claimed on that
+    /// `Session` after the close. Resuming the session reopens it.
+    #[error(
+        "session {session_id} closed ({}) before the turn ended; resume the session to continue",
+        reason.as_str()
+    )]
+    SessionClosed {
+        /// The closed session's id.
+        session_id: String,
+        /// The `session/closed` reason.
+        reason: crate::msp::SessionClosedReason,
+    },
     /// The command was discarded locally, because the last handle that could
     /// await it was dropped.
     #[error("command {command_id} was discarded locally")]

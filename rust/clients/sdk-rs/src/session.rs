@@ -23,8 +23,8 @@ use crate::fold::SessionFold;
 use crate::msp::{
     ApprovalRequestParams, ApprovalResolvedParams, ApprovalUpdatedParams, HistoryMode, Item,
     ItemCompletedParams, ItemDeltaParams, ItemStartedParams, ItemUpdatedParams, Notification,
-    PendingRequestKind, SessionHistory, SessionResumeResult, SessionStartResult,
-    TurnCompletedParams, TurnStartedParams, TurnUnqueuedParams,
+    PendingRequestKind, SessionClosedParams, SessionHistory, SessionResumeResult,
+    SessionStartResult, TurnCompletedParams, TurnStartedParams, TurnUnqueuedParams,
 };
 use crate::turn::TurnWaitError;
 
@@ -339,6 +339,22 @@ impl SessionInner {
                     Err(error) => self.fail_named_turn(turn_id, error),
                 }
             }
+            // A turn still open when its session closes has ended (no
+            // `turn/completed` follows), so its wait fails, naming the close,
+            // and so does a turn claimed after it. A turn already settled
+            // keeps its outcome. Not an event-source failure: a resume
+            // reopens the session.
+            "session/closed" => {
+                if let Ok(params) = decode::<SessionClosedParams>(&method, params) {
+                    let closed = TurnWaitError::SessionClosed {
+                        session_id: params.session_id,
+                        reason: params.reason,
+                    };
+                    let mut state = lock(&self.state);
+                    state.session_closed = Some(closed.clone());
+                    state.fail_and_retire_active_turns(closed);
+                }
+            }
             _ => {}
         }
     }
@@ -416,6 +432,7 @@ mod tests {
     use super::*;
     use crate::DuplexTransport;
     use crate::client::{MuseClient, ResumeSessionOptions, StartSessionOptions};
+    use crate::errors::MuseError;
     use crate::msp::SessionDurability;
     use crate::turn::{TurnHandle, TurnOutcome};
 
@@ -2707,6 +2724,382 @@ mod tests {
             );
             client.close().await;
         });
+    }
+
+    fn session_closed(reason: &str) -> Notification {
+        Notification {
+            jsonrpc: crate::msp::JsonRpcVersion::V2,
+            method: "session/closed".to_owned(),
+            params: serde_json::json!({
+                "sessionId": "session-1",
+                "reason": reason,
+                "viewCursor": "cursor-2"
+            })
+            .as_object()
+            .cloned(),
+            emitted_at_ms: None,
+        }
+    }
+
+    /// The close's own failure: the variant and its session, the close's word,
+    /// and the recovery the message names.
+    fn is_session_closed(outcome: &Poll<Result<TurnOutcome, MuseError>>, word: &str) -> bool {
+        matches!(
+            outcome,
+            Poll::Ready(Err(error @ MuseError::SessionClosed { session_id, reason }))
+                if session_id == "session-1"
+                    && reason.as_str() == word
+                    && error.to_string().contains(word)
+                    && error.to_string().contains("resume")
+        )
+    }
+
+    /// A turn still open when its session closes has ended. The host sends no
+    /// `turn/completed` for it (a session it fail-stopped for a journal error
+    /// closes with nothing more), so the wait settles failed, naming the close,
+    /// and its open streams end failed; it never hangs.
+    #[test]
+    fn a_running_turn_fails_when_its_session_closes() -> Result<(), String> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| format!("caller runtime: {error}"))?;
+        runtime.block_on(async {
+            let (client, session) = resumed_session(Vec::new())
+                .await
+                .ok_or("the session resumes")?;
+            let turn = session.inner.claim_turn("turn-1");
+            let mut completed = turn.completed();
+            let mut items = turn.items();
+            if poll_once(completed.as_mut()).is_ready() {
+                return Err("the turn is open before the close".to_owned());
+            }
+            session.inner.apply(session_closed("journalError"));
+            let outcome = poll_once(completed.as_mut());
+            let item = poll_once(std::pin::pin!(items.recv()));
+            let source_failure = session.inner.event_source_failure();
+            client.close().await;
+            if !is_session_closed(&outcome, "journalError") {
+                return Err(format!(
+                    "the open turn settles with MuseError::SessionClosed, naming the close and a resume: {outcome:?}"
+                ));
+            }
+            if !matches!(
+                &item,
+                Poll::Ready(Err(crate::turn::TurnStreamError::Turn(
+                    TurnWaitError::SessionClosed { session_id, reason }
+                ))) if session_id == "session-1"
+                    && *reason == crate::msp::SessionClosedReason::JournalError
+            ) {
+                return Err(format!("the open item stream ends with the close: {item:?}"));
+            }
+            if source_failure.is_some() {
+                return Err(format!(
+                    "the close is not an event-source failure: {source_failure:?}"
+                ));
+            }
+            Ok(())
+        })
+    }
+
+    /// A close word this build does not know is kept verbatim as
+    /// `SessionClosedReason::Unknown`, and the open turn still settles with it.
+    #[test]
+    fn an_unknown_close_word_is_kept_as_unknown() -> Result<(), String> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| format!("caller runtime: {error}"))?;
+        runtime.block_on(async {
+            let (client, session) = resumed_session(Vec::new())
+                .await
+                .ok_or("the session resumes")?;
+            let turn = session.inner.claim_turn("turn-1");
+            let mut completed = turn.completed();
+            session.inner.apply(session_closed("someFutureWord"));
+            let outcome = poll_once(completed.as_mut());
+            client.close().await;
+            match outcome {
+                Poll::Ready(Err(MuseError::SessionClosed { reason, .. }))
+                    if reason
+                        == crate::msp::SessionClosedReason::Unknown(
+                            "someFutureWord".to_owned(),
+                        ) =>
+                {
+                    Ok(())
+                }
+                other => Err(format!(
+                    "the open turn settles with the close, its word kept as Unknown: {other:?}"
+                )),
+            }
+        })
+    }
+
+    /// A turn that already settled keeps its outcome when its session closes
+    /// afterwards.
+    #[test]
+    fn a_turn_settled_before_the_close_keeps_its_outcome() -> Result<(), String> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| format!("caller runtime: {error}"))?;
+        runtime.block_on(async {
+            let (client, session) = resumed_session(Vec::new())
+                .await
+                .ok_or("the session resumes")?;
+            let turn = session.inner.claim_turn("turn-1");
+            let mut completed = turn.completed();
+            apply_turn_completed(&session, "turn-1");
+            session.inner.apply(session_closed("journalError"));
+            let outcome = poll_once(completed.as_mut());
+            client.close().await;
+            match outcome {
+                Poll::Ready(Ok(TurnOutcome::Completed { .. })) => Ok(()),
+                other => Err(format!(
+                    "a turn that ended before the close keeps its outcome: {other:?}"
+                )),
+            }
+        })
+    }
+
+    /// The close is remembered: a turn claimed after it (a `turn/start` answer
+    /// read before the close, claimed after it) settles with the close too,
+    /// instead of opening a route nothing will ever settle.
+    #[test]
+    fn a_turn_claimed_after_its_session_closed_fails_with_the_close() -> Result<(), String> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| format!("caller runtime: {error}"))?;
+        runtime.block_on(async {
+            let (client, session) = resumed_session(Vec::new())
+                .await
+                .ok_or("the session resumes")?;
+            session.inner.apply(session_closed("journalError"));
+            let turn = session.inner.claim_turn("turn-late");
+            let outcome = poll_once(turn.completed().as_mut());
+            client.close().await;
+            if !is_session_closed(&outcome, "journalError") {
+                return Err(format!(
+                    "a turn claimed after the close settles with it, not pending forever: {outcome:?}"
+                ));
+            }
+            Ok(())
+        })
+    }
+
+    /// A `turn/start` answer read after the close (the turn started, the
+    /// session closed, then the answer arrived) keeps its input pending: the
+    /// close retired the route, but that proves nothing about the server's
+    /// turn, so a resume can still resend it.
+    #[test]
+    fn an_answer_read_after_the_close_keeps_its_input_pending() -> Result<(), String> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| format!("caller runtime: {error}"))?;
+        runtime.block_on(async {
+            let answer = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 0,
+                "result": {
+                    "commandId": "command-resume",
+                    "status": "accepted",
+                    "turnId": "turn-late",
+                    "startedNewTurn": true,
+                    "disposition": "started"
+                }
+            });
+            let (client, session) = resumed_session(vec![("turn/start", answer)])
+                .await
+                .ok_or("the session resumes")?;
+            // `turn/started` opened the route before the answer was read.
+            let _started = session.inner.claim_turn("turn-late");
+            session.inner.apply(session_closed("journalError"));
+            let turn = session.send_user_turn(SendUserTurnOptions::default()).await;
+            let pending = session.pending();
+            client.close().await;
+            if let Err(error) = &turn {
+                return Err(format!("the answer is accepted: {error}"));
+            }
+            if pending.len() != 1 || pending[0].command_id() != "command-resume" {
+                return Err(format!(
+                    "the closed turn's input stays pending for a resume: {pending:?}"
+                ));
+            }
+            Ok(())
+        })
+    }
+
+    /// A turn whose terminal arrived before the close keeps no input for a
+    /// resume when its `turn/start` answer is read after the close: the
+    /// server already ran it, so resending `pending()` would run it twice.
+    #[test]
+    fn an_answer_read_after_the_close_drops_a_turn_that_already_completed() -> Result<(), String> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| format!("caller runtime: {error}"))?;
+        runtime.block_on(async {
+            let answer = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 0,
+                "result": {
+                    "commandId": "command-resume",
+                    "status": "accepted",
+                    "turnId": "turn-late",
+                    "startedNewTurn": true,
+                    "disposition": "started"
+                }
+            });
+            let (client, session) = resumed_session(vec![("turn/start", answer)])
+                .await
+                .ok_or("the session resumes")?;
+            let _started = session.inner.claim_turn("turn-late");
+            apply_turn_completed(&session, "turn-late");
+            session.inner.apply(session_closed("journalError"));
+            let turn = session.send_user_turn(SendUserTurnOptions::default()).await;
+            let pending = session.pending();
+            client.close().await;
+            if let Err(error) = &turn {
+                return Err(format!("the answer is accepted: {error}"));
+            }
+            if !pending.is_empty() {
+                return Err(format!(
+                    "a turn the server already completed keeps no input to resend: {pending:?}"
+                ));
+            }
+            Ok(())
+        })
+    }
+
+    /// An event-source failure recorded after the close wins for a later claim:
+    /// with the source gone, a resume on this connection cannot work, so the
+    /// claim must not point at one.
+    #[test]
+    fn a_source_failure_after_the_close_wins_for_a_later_claim() -> Result<(), String> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| format!("caller runtime: {error}"))?;
+        runtime.block_on(async {
+            let (client, session) = resumed_session(Vec::new())
+                .await
+                .ok_or("the session resumes")?;
+            session.inner.apply(session_closed("journalError"));
+            session
+                .inner
+                .fail_event_source(TurnWaitError::EventSourceFailed {
+                    message: "event source failed".to_owned(),
+                });
+            let turn = session.inner.claim_turn("turn-late");
+            let outcome = poll_once(turn.completed().as_mut());
+            client.close().await;
+            match outcome {
+                Poll::Ready(Err(MuseError::SessionClosed { .. })) => {
+                    Err("the source failure, not the close, settles a later claim".to_owned())
+                }
+                Poll::Ready(Err(MuseError::Protocol(error)))
+                    if error.message() == "event source failed" =>
+                {
+                    Ok(())
+                }
+                other => Err(format!(
+                    "a later claim settles with the event-source failure: {other:?}"
+                )),
+            }
+        })
+    }
+
+    /// After a close, a same-command retry of the turn the resume restates as
+    /// `lastTurn`, whose route the close retired with no server terminal,
+    /// fails with the close instead of settling `Ended` from the restatement,
+    /// and its input stays pending for a resume.
+    #[test]
+    fn a_last_turn_retry_after_the_close_fails_with_it_and_stays_pending() -> Result<(), String> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| format!("caller runtime: {error}"))?;
+        runtime.block_on(async {
+            let (inbound, reads) = mpsc::unbounded_channel();
+            inbound
+                .send(format!(
+                    "{}\n",
+                    serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "session": {
+                                "sessionId": "session-1",
+                                "path": "/tmp/session.jsonl",
+                                "status": "idle",
+                                "activeTurnId": null,
+                                "createdAt": "2026-09-29T00:00:00Z",
+                                "updatedAt": "2026-09-29T00:00:00Z",
+                                "workspaceRoot": null,
+                                "providerId": null,
+                                "modelId": null,
+                                "turnCount": 1,
+                                "forkedFrom": null
+                            },
+                            "viewCursor": "cursor-1",
+                            "history": served_history(HistoryForm::Inline, serde_json::json!([])),
+                            "lastTurn": {"turnId": "turn-done", "terminal": "completed"},
+                            "pendingRequests": []
+                        }
+                    })
+                ))
+                .map_err(|error| format!("resume response queued: {error}"))?;
+            let client = MuseClient::with_command_id_minter(
+                ChannelTransport { inbound: reads },
+                SessionDurability::Durable,
+                || "command-1".to_owned(),
+            );
+            let session = client
+                .resume_session(ResumeSessionOptions {
+                    session_id: "session-1".to_owned(),
+                    ..ResumeSessionOptions::default()
+                })
+                .await
+                .map_err(|error| format!("session resumes: {error}"))?;
+            // The turn's route is open when the close retires it, with no
+            // server terminal applied.
+            let _routed = session.inner.claim_turn("turn-done");
+            session.inner.apply(session_closed("journalError"));
+            inbound
+                .send(format!(
+                    "{}\n",
+                    serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "result": {
+                            "commandId": "command-1",
+                            "status": "accepted",
+                            "turnId": "turn-done",
+                            "startedNewTurn": true,
+                            "disposition": "started"
+                        }
+                    })
+                ))
+                .map_err(|error| format!("retry answer queued: {error}"))?;
+            let turn = session
+                .send_user_turn(SendUserTurnOptions::default())
+                .await
+                .map_err(|error| format!("same-command retry is accepted: {error}"))?;
+            let outcome = poll_once(turn.completed().as_mut());
+            let pending = session.pending();
+            client.close().await;
+            if !is_session_closed(&outcome, "journalError") {
+                return Err(format!(
+                    "the retry fails with the close, not Ended from lastTurn: {outcome:?}"
+                ));
+            }
+            if pending.len() != 1 || pending[0].command_id() != "command-1" {
+                return Err(format!("the retried input stays pending: {pending:?}"));
+            }
+            Ok(())
+        })
     }
 
     #[test]

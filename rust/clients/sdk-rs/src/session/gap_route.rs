@@ -60,6 +60,14 @@ impl GapRoute {
             session.apply_now(notification);
             return;
         };
+        // `session/closed` names the final view head as the unload notice, not
+        // as the event at that cursor: keyed apart, it is held behind a hole
+        // like any frame but never refused as that event's twin.
+        let cursor = if notification.method == "session/closed" {
+            format!("session/closed {cursor}")
+        } else {
+            cursor
+        };
         let event = GapEvent::new(session.session_id(), cursor, notification);
         // Applied under the fill lock so a splice and a live frame cannot
         // interleave; `apply_now` never re-enters this lock.

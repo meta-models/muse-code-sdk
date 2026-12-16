@@ -960,7 +960,7 @@
           "type": "string"
         },
         "judgeEscalated": {
-          "description": "`true` when the automated LLM judge saw this request first and handed it\nto a person without deciding. A display hint only. The host sends it\nas `false` when it re-issues the request after a restart or on\n`session/resume`; a re-send for a later stage keeps it.",
+          "description": "`true` when the automated LLM judge saw this request first and handed it\nto a person: it could not decide, or it decided but its decision was not\napplied (spec 8609 FR-132856-2). A display hint only. The host sends it\nas `false` when it re-issues the request after a restart or on\n`session/resume`; a re-send for a later stage keeps it.",
           "type": "boolean"
         },
         "node": {
@@ -978,7 +978,7 @@
           "type": "string"
         },
         "reviewerReason": {
-          "description": "The judge's escalation reason as one bounded display line (ADR 8609\nD3: first sentence, whitespace controls folded, other control and\nformat scalars stripped, 100 extended grapheme clusters max).\nPresent only on a request released by a valid structured `escalate`\nwith a non-blank judge rationale; absent on every other approval. A\ndisplay hint only, like `judge_escalated`: it never authorizes\nanything.",
+          "description": "The judge's escalation reason as one bounded display line (ADR 8609\nD3: first sentence, whitespace controls folded, other control and\nformat scalars stripped, 100 extended grapheme clusters max).\nPresent only on a request released by a valid structured `escalate`,\nor by a `refuse` whose decision was not applied (spec 8609\nFR-132856-2), with a non-blank judge rationale; absent on every other\napproval. A display hint only, like `judge_escalated`: it never\nauthorizes anything.",
           "type": "string"
         },
         "sessionId": {
@@ -1581,7 +1581,7 @@
       "description": "The backgrounded-row payload of a `toolCall` item that went to the\nbackground (ADR 50041 D1, ADR 98547 D1): the presentation state plus the\nresult text the row body renders. Experimental — stable clients ignore\nthe member.",
       "properties": {
         "detail": {
-          "description": "The result JSON text committed at the yield, which the backgrounded\nrow body renders; a shell call's later emissions carry it verbatim\n(ADR 98547 D1). The flip gate requires non-empty detail (the fold\nalways sets it); a state-only member leaves the row alone.",
+          "description": "The result text the backgrounded row body renders (ADR 98547 D1).\nWhile a shell call is open, its flip and every later emission carry\nthe result JSON text committed at the yield. Its final\n`item/completed` and settled history carry the committed run-stream\nresult instead, which a `PostToolUse` hook may have rewritten to plain\ntext, unless that result was cut to the budget or arrived after the\ncall ended. The flip gate requires non-empty detail (the fold always\nsets it); a state-only member leaves the row alone.",
           "type": "string"
         },
         "state": {
@@ -1928,6 +1928,13 @@
           "description": "The session MCP call policy (ADR 122761 D1): a host that grants it\napplies the `config.mcpServers.<name>` members `toolTimeoutSec`,\n`automaticYield`, `automaticYieldAfterSec` and `tools`, and a client\nsends them only when it holds the grant. Experimental-tier only:\ngranted to an `experimentalApi` connection by a host that composes\nsession MCP servers.",
           "type": "string",
           "x-msp-descriptor": "CapabilityName.sessionMcpCallPolicy",
+          "x-msp-stability": "experimental"
+        },
+        {
+          "const": "feedbackSolicitation",
+          "description": "The host's occasional feedback ask (ADR 135550 D1, FR-135550-11): a connection that\nholds it and is attached to a root session's view may be sent\n`feedback/solicited` for that session. Experimental-tier only;\ngranted only by a host whose solicitation lane is bound and whose\neffective settings leave feedback enabled; gates no method. Distinct\nfrom `feedback`, which gates `feedback/submit`.",
+          "type": "string",
+          "x-msp-descriptor": "CapabilityName.feedbackSolicitation",
           "x-msp-stability": "experimental"
         }
       ],
@@ -2409,9 +2416,16 @@
         },
         {
           "const": "queued",
-          "description": "The session's run is active: the compaction waits and runs when the\nrun ends (`ifBusy: queue`). **Experimental**\n(`CompactStatus.queued`, owner D251/D256).",
+          "description": "The session's run is active: the compaction waits and runs when the\nrun ends (`ifBusy: queue`, or `replace`, which also interrupts the\nrun). **Experimental**\n(`CompactStatus.queued`, owner D251/D256).",
           "type": "string",
           "x-msp-descriptor": "CompactStatus.queued",
+          "x-msp-stability": "experimental"
+        },
+        {
+          "const": "steered",
+          "description": "The session's run is active: the compaction runs at the run's next\nmodel-call boundary (`ifBusy: steer`). **Experimental**\n(`CompactStatus.steered`, owner D251/D256).",
+          "type": "string",
+          "x-msp-descriptor": "CompactStatus.steered",
           "x-msp-stability": "experimental"
         }
       ],
@@ -3155,6 +3169,40 @@
       "x-msp-descriptor": "session/resume.continuePausedSource",
       "x-msp-stability": "experimental"
     },
+    "CrashCancelledCall": {
+      "description": "One `crashCancelledCalls` entry on `session/resume` (ADR 99562 D1): a\ncall a crash cut off, whose outcome is unknown — it may have run.\n\nThe protocol defines two kind-discriminated entry shapes (`{kind:\n\"tool\", name}` / `{kind: \"userShell\", commandText}`). This type is one\nflat object with both members optional, as for `PendingRequestPointer`,\nbecause the v1 model names no object-variant union; the serialized JSON\nis the same, but the published schema also accepts\n`{\"kind\":\"tool\",\"commandText\":…}` and an entry carrying neither member.\nA host never serves either. A client skips an entry it cannot name — a\nkind it does not know, or one missing its kind's member — and still shows\nthe rest.",
+      "properties": {
+        "commandText": {
+          "description": "Present on a `userShell` entry: the recorded command the person\ntyped, verbatim and without the leading `!`.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/CrashCancelledCallKind",
+          "description": "Which kind of call the crash cut off."
+        },
+        "name": {
+          "description": "Present on a `tool` entry: the name the notice shows for the call.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "session/resume.crashCancelledCalls",
+      "x-msp-stability": "experimental"
+    },
+    "CrashCancelledCallKind": {
+      "description": "The `crashCancelledCalls` discriminator. Open enum, values `tool` and\n`userShell`.",
+      "enum": [
+        "tool",
+        "userShell"
+      ],
+      "type": "string",
+      "x-msp-descriptor": "session/resume.crashCancelledCalls",
+      "x-msp-openness": "open",
+      "x-msp-stability": "experimental"
+    },
     "CronQuarantine": {
       "description": "`cronQuarantine` on `session/resume` (ADR 72647 D1): this resume's own\nload opened the session cron store and quarantined a corrupt database.",
       "properties": {
@@ -3475,6 +3523,12 @@
     "EffectiveModel": {
       "description": "The latest effective-model fact in the snapshot (tdd SS4.9.1).",
       "properties": {
+        "fallback": {
+          "$ref": "#/$defs/ModelFallbackCause",
+          "description": "Experimental: the\nfallback cause beside `source: \"policy\"`; absent when none is proven.",
+          "x-msp-descriptor": "EffectiveModel.fallback",
+          "x-msp-stability": "experimental"
+        },
         "modelId": {
           "description": "The selected model.",
           "type": "string"
@@ -3640,6 +3694,12 @@
           "description": "The mint failure class, on `usageRefreshFailed` (ADR 32563 D6 item\n5): `terminal`, `transient` (a 5xx, 429 or network failure; the only\nclass with `retryable: true`), `onboarding`, `age_requirement`,\n`payment_subscription_required` or `credential_rejected`. Never\ncredential material.",
           "type": "string",
           "x-msp-descriptor": "ErrorData.failureKind",
+          "x-msp-stability": "experimental"
+        },
+        "forkValidationError": {
+          "description": "The fork validation kind behind a rewind publication failure, on the\n`attempt.error` a `session/rewindRead` result carries for a failed\nattempt whose publication the materializer refused (ADR 50280\nD-122765-fork-validation-kind, #122765): the SS2.5.7 branch-validation\ncode word, the same vocabulary `session/fork` serves as `data.reason`\n(`write_failed`, `invalid_cut`, ...). Beside the row's own `reason`\n(`rewind_publication_failed` or `rewind_publication_mismatch`), never\nin its place. Absent when the failure had no fork validation kind\n(the publication never ran) and on every other error. An unknown\nword (a newer host) is shown, never branched on.",
+          "type": "string",
+          "x-msp-descriptor": "ErrorData.forkValidationError",
           "x-msp-stability": "experimental"
         },
         "gate": {
@@ -4041,6 +4101,47 @@
       ],
       "type": "string",
       "x-msp-openness": "closed"
+    },
+    "FeedbackSolicitationOccasion": {
+      "description": "`feedback/solicited` occasion (ADR 135550 D1, FR-135550-12, experimental): the boundary\nthe ask rides. **Open**: a server-produced vocabulary, so a\nclient that does not know a value ignores the notification.",
+      "enum": [
+        "turnSettle",
+        "compactionWait"
+      ],
+      "type": "string",
+      "x-msp-descriptor": "feedback/solicited",
+      "x-msp-openness": "open",
+      "x-msp-stability": "experimental"
+    },
+    "FeedbackSolicitedParams": {
+      "description": "`feedback/solicited` params (ADR 135550 D1, FR-135550-12, experimental): the host asks an\nattached client to suggest its own feedback flow. Outside the view\nstream: no `viewCursor`, no `sourceRange`, no acknowledgement, and no\nreplay or restatement on resume. Delivered only to connections holding\nthe `feedbackSolicitation` capability.",
+      "properties": {
+        "message": {
+          "description": "The host-owned one-line copy. Clients render it as plain text.",
+          "type": "string"
+        },
+        "occasion": {
+          "$ref": "#/$defs/FeedbackSolicitationOccasion",
+          "description": "The boundary the ask rides."
+        },
+        "sessionId": {
+          "description": "The root session the ask is about.",
+          "type": "string"
+        },
+        "solicitationId": {
+          "description": "The host-minted opaque id of this ask, for client deduplication only.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message",
+        "occasion",
+        "sessionId",
+        "solicitationId"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "feedback/solicited",
+      "x-msp-stability": "experimental"
     },
     "FeedbackSubmitOutcome": {
       "description": "`feedback/submit` result `outcome` (tdd SS3.25): how one confirmed\nsubmit resolved, mirroring the TUI `FeedbackSubmitOutcome` taxonomy.\n**Open**: a server-produced result vocabulary (#22785 E2) — an older\nclient reading a newer value it does not know follows the open-enum\ntolerance rule instead of rejecting it.",
@@ -5287,6 +5388,10 @@
           "description": "`compaction`: opaque provenance string naming the compaction boundary.\nAlso a compaction-anchored read anchor, accepted by `session/resume` and\n`view/page`. Still opaque — clients relay it, never parse it.",
           "type": "string"
         },
+        "summarizerUsage": {
+          "$ref": "#/$defs/TokenUsage",
+          "description": "`compaction`: completed items only — the provider-reported usage of\nthe compaction's summary call(s), copied from the installed record's\n`summarizer_usage` in the `session/tokenUsage` `usage` shape (tdd\nSS4.6.5), with `cacheWriteTokens`/`cacheReadTokens` only when the\nrecord saved that split. Absent when no summary call reported usage."
+        },
         "summary": {
           "description": "`reasoning`: one entry per summary part; part *n* streams via\n`item/delta` field `\"summary.n\"` (part boundary = index change).",
           "items": {
@@ -5369,6 +5474,12 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "watchStarted": {
+          "description": "`toolCall`: `true` on a `monitor` call whose start result was handed\nover while its watch was running, from that open `item/updated` on,\nits `item/completed` and history snapshots included. **Experimental**\n(`Item.watchStarted`). Absent otherwise; absence alone never means a\nrefused start (amendment 142630).",
+          "type": "boolean",
+          "x-msp-descriptor": "Item.watchStarted",
+          "x-msp-stability": "experimental"
         },
         "workId": {
           "description": "`toolCall`: the task's Work ID, verbatim: the registered\nManagedBash id (`work.v2.managed_bash.sha256.…`), or, on a\n`cancelled` monitor stopped by hand, the id its stop carries\n(`work.v2.monitor.sha256.…`); absent otherwise (tdd SS4.5.5,\nADR 50041 D20, D30). Stable from day one: no `x-msp-stability`\nmarker. The host serves it at the later of the task terminal\nand the inbox admission (D21); absence keeps the client's v1\nderivation.",
@@ -6309,9 +6420,17 @@
           "$ref": "#/$defs/TurnError",
           "description": "Copied when the `turn/completed` carried it: runtime `failed`\nterminals do, host-death `failed` terminals do not (ADR 36635 D2)."
         },
+        "finishReason": {
+          "description": "Copied verbatim when the `turn/completed` carried it (tdd SS2.5.2,\nADR 118178 D1): how the run's last model response stopped, an open\nstring. Absent exactly where that event carried none; absent means\nunknown, never `stop`.",
+          "type": "string"
+        },
         "reason": {
           "description": "Copied when the `turn/completed` carried it; a synthesized host-death\n`failed` terminal carries only this (`crash`, `crash_inferred`, or\n`incomplete`). Free display text: clients never branch on it.",
           "type": "string"
+        },
+        "refusal": {
+          "$ref": "#/$defs/TokenUsageRefusal",
+          "description": "Copied verbatim when the `turn/completed` carried it (ADR 118178\nD1): the provider safety filter's refusal details, present exactly\nwhen that event's `finishReason` is `content_filter` and its record\ncarried one."
         },
         "terminal": {
           "$ref": "#/$defs/TurnTerminal",
@@ -7846,6 +7965,69 @@
         "tier"
       ],
       "type": "object"
+    },
+    "ModelFallbackCause": {
+      "description": "Why the model changed by policy: the model a refusal switched away from.\nThe provider never changes, so it is the event's `providerId`.",
+      "properties": {
+        "fromModelId": {
+          "description": "The model the session switched away from.",
+          "type": "string"
+        },
+        "trigger": {
+          "$ref": "#/$defs/ModelFallbackTrigger",
+          "description": "What triggered the switch."
+        }
+      },
+      "required": [
+        "fromModelId",
+        "trigger"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "SessionModelChangedParams.fallback",
+      "x-msp-stability": "experimental"
+    },
+    "ModelFallbackPolicy": {
+      "description": "The fallback policy: the current model's exact `modelId` maps to the model\na refusal switches to on the same provider and profile. `{\"models\":{}}` is\nset but empty and switches nothing.",
+      "properties": {
+        "models": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ModelFallbackTarget"
+          },
+          "description": "Keyed by the exact current `modelId`; no alias, wildcard or shorthand.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "models"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "SessionConfig.modelFallback",
+      "x-msp-stability": "experimental"
+    },
+    "ModelFallbackTarget": {
+      "description": "The model one policy entry falls back to. Provider and profile are always\nthe current ones, resolved as `session/setModel` resolves a selection that\nomits them.",
+      "properties": {
+        "modelId": {
+          "description": "The fallback model's exact ID.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "modelId"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "SessionConfig.modelFallback",
+      "x-msp-stability": "experimental"
+    },
+    "ModelFallbackTrigger": {
+      "description": "What triggered a fallback switch. Open: a newer host's word decodes to\n`Unknown` and re-encodes verbatim (tdd SS1.9).",
+      "enum": [
+        "refused"
+      ],
+      "type": "string",
+      "x-msp-descriptor": "SessionModelChangedParams.fallback",
+      "x-msp-openness": "open",
+      "x-msp-stability": "experimental"
     },
     "ModelIdRefusal": {
       "description": "`modelIdRefusal` on `session/resume` (ADR 24046 D7): the host refused\nthis resume's `modelId`, so the session opened on its recorded model.",
@@ -9944,9 +10126,21 @@
           "description": "The installed record's own switch.",
           "type": "boolean"
         },
+        "fetchedMarketplace": {
+          "description": "The marketplace the call fetched before it installed (today only\n`official`, tdd SS3.29.1); absent when it fetched none.\n**Experimental** (`plugin/install.receipt`).",
+          "type": "string",
+          "x-msp-descriptor": "plugin/install.receipt",
+          "x-msp-stability": "experimental"
+        },
         "id": {
           "description": "The installed record's identifier.",
           "type": "string"
+        },
+        "keptInUseNotice": {
+          "description": "The notice of a cached copy the install kept because a running\nsession uses it (ADR 32100 D5), on its own; `warning` holds it too\n(spec 13929, FR-94273-16).\n**Experimental** (`plugin/install.receipt`).",
+          "type": "string",
+          "x-msp-descriptor": "plugin/install.receipt",
+          "x-msp-stability": "experimental"
         },
         "source": {
           "$ref": "#/$defs/PluginSource",
@@ -12288,7 +12482,7 @@
         },
         "worktree": {
           "$ref": "#/$defs/SessionWorktree",
-          "description": "The worktree this session runs in — path and origin only (the branch\nstays in `branch`). **Experimental** (`Session.worktree`; stripped\nper-connection for unopted callers). Omitted when the session runs in no\nworktree.",
+          "description": "The worktree this session runs in — path and origin, plus `cwd` when\nthe run's TUI named its launch folder (the branch stays in `branch`). **Experimental** (`Session.worktree`; stripped\nper-connection for unopted callers). Omitted when the session runs in no\nworktree.",
           "x-msp-descriptor": "Session.worktree",
           "x-msp-stability": "experimental"
         }
@@ -12610,11 +12804,11 @@
       "x-msp-stability": "experimental"
     },
     "SessionClosedParams": {
-      "description": "`session/closed` params (tdd SS2.6.2; enrolled by #33065): a loaded\nsession was unloaded from this host, broadcast to every initialized\nconnection. After it, the session is `notLoaded`; the log remains on disk\nand `session/resume` reloads it. A crash emits nothing — only the\norderly unload paths do (idle unload, host shutdown and a released\n`session/leave`), and each writes the durable `SessionEnd` record first.",
+      "description": "`session/closed` params (tdd SS2.6.2; enrolled by #33065): a loaded\nsession was unloaded from this host, broadcast to every initialized\nconnection. After it, the session is `notLoaded`; the log remains on disk\nand `session/resume` reloads it. A crash emits nothing — only the\norderly unload paths do (idle unload, host shutdown and a released\n`session/leave`), and each writes the durable `SessionEnd` record first.\nThe one exception is a journal fail-stop (`journalError`, #107860): the\nsession's writer can no longer write, so that close writes no\n`SessionEnd`, and the next open infers a crash end from the store. A turn\nstill running or queued when its session closes has ended: no\n`turn/completed` follows for it.",
       "properties": {
         "reason": {
           "$ref": "#/$defs/SessionClosedReason",
-          "description": "Which orderly unload path fired."
+          "description": "Which unload path fired."
         },
         "sessionId": {
           "description": "The unloaded session.",
@@ -12642,7 +12836,8 @@
           "enum": [
             "idle",
             "hostShutdown",
-            "leave"
+            "leave",
+            "journalError"
           ],
           "type": "string",
           "x-msp-openness": "open"
@@ -12666,7 +12861,7 @@
         },
         "ifBusy": {
           "$ref": "#/$defs/IfBusy",
-          "description": "What to do when the session's run is active: `queue` waits for the\nrun to end and compacts before any queued turn; `steer` and `replace`\nare named for later slices and answer the typed refusal\n`if_busy_unsupported` until this host serves them. Omitted, a busy\nsession keeps the `run_active` refusal: only an explicit mode opts in,\nand no capability gates it (owner D263). A connection without\n`experimentalApi` gets `experimentalRequired` if it spells the member.\n**Experimental**\n(`session/compact.ifBusy`, owner D251/D256).",
+          "description": "What to do when the session's run is active: `queue` waits for the\nrun to end and compacts before any queued turn; `steer` runs one manual\ncompaction at the run's next model-call boundary (answered `steered`);\n`replace` interrupts the run at once and compacts when it ends, before\nany queued turn, as `queue` does. A host that does not serve a named\nmode answers the typed refusal `if_busy_unsupported`. Omitted, a busy\nsession keeps the `run_active` refusal: only an explicit mode opts in,\nand no capability gates it (owner D263). A connection without\n`experimentalApi` gets `experimentalRequired` if it spells the member.\n**Experimental**\n(`session/compact.ifBusy`, owner D251/D256).",
           "x-msp-descriptor": "session/compact.ifBusy",
           "x-msp-stability": "experimental"
         },
@@ -12732,14 +12927,14 @@
           "x-msp-stability": "experimental"
         },
         "developerPrompt": {
-          "description": "Developer instructions for this session only (ADR 32029 D38, stable\nfrom switch piece F2), on `session/start` and `session/resume`. The\ntext is trimmed. A nonblank value replaces the settings-derived\ndeveloper instructions; an omitted member is no override and keeps\nthe full developer context. Explicit `null` and blank text are the\nexplicit clear (the Rust value is an empty string): no override, and\non a host that serves developer instructions they also turn off the\nsession's suppressible developer context (the agent catalog and the\nmemory snapshot). Any other type fails the decode. A host that does\nnot serve developer instructions ignores a valid member.",
+          "description": "Developer instructions for this session only (ADR 32029 D38, stable\nfrom switch piece F2), on `session/start` and `session/resume`. The\ntext is trimmed. A nonblank value replaces the settings-derived\ndeveloper instructions; an omitted member is no override. Explicit\n`null` and blank text are the explicit clear (the Rust value is an\nempty string): no override, and nothing else; the session keeps its\nfull developer context. To turn developer-context blocks off, use the\n`prompt.surfaces` settings. Any other type fails the decode. A host\nthat does not serve developer instructions ignores a valid member.",
           "type": [
             "string",
             "null"
           ]
         },
         "maxToolOutputBytes": {
-          "description": "Experimental (#76374): this session's tool-output byte budget, as\n`muse exec --max-tool-output-bytes` sets it for a headless run. `0`\nmeans no limit; a positive value must be at least 9. The budget\napplies only on a host whose default-off `tool_output_budget` gate\nserves it (ADR 76374 D2): there, each model-visible tool result, from\nworkspace and MCP tools alike, is bounded at this many bytes from the\nruntime's construction. Other hosts accept a valid value and ignore it.",
+          "description": "Experimental (#76374): this session's tool-output byte budget, as\n`muse exec --max-tool-output-bytes` sets it for a headless run. `0`\nmeans no limit; a positive value must be at least 9. The budget\napplies only on a host whose default-off `tool_output_budget` gate\nserves it (ADR 76374 D2): there, each model-visible tool result, from\nworkspace and MCP tools alike, is bounded at this many bytes from the\nruntime's construction. Below the host's default limit (32 KiB), a\n`bash` or `bash_input` result's raw output is cut to this many bytes,\nbut its JSON wrapper and escaping may take the result up to that\ndefault. Other hosts accept a valid value and ignore it.",
           "type": "integer",
           "x-msp-descriptor": "SessionConfig.maxToolOutputBytes",
           "x-msp-stability": "experimental"
@@ -12755,6 +12950,12 @@
           "$ref": "#/$defs/SessionModelEndpointTransportOverride",
           "description": "Experimental (spec 70824 FR-021): the model endpoint transport\nthis session's model consumers resolve against at load.",
           "x-msp-descriptor": "SessionConfig.modelEndpointTransportOverride",
+          "x-msp-stability": "experimental"
+        },
+        "modelFallback": {
+          "$ref": "#/$defs/ModelFallbackPolicy",
+          "description": "Experimental: the per-model fallback policy for `session/start`,\n`session/resume` and `session/fork`.\nOmitted defers to the next source. An opted-in host that does not\napply it ignores it, malformed forms and explicit `null` included;\nan unopted connection keeps `experimentalRequired`.",
+          "x-msp-descriptor": "SessionConfig.modelFallback",
           "x-msp-stability": "experimental"
         },
         "settingsOverrides": {
@@ -12836,6 +13037,16 @@
         "declared"
       ],
       "type": "object"
+    },
+    "SessionDeveloperPromptMode": {
+      "description": "How `developerPrompt` changes the session's developer text (owner D323).\nOpen: only `replace` exists now and more modes may follow, so a word this\nbuild does not know decodes to `Unknown` and the host refuses it for\nmeaning (`commandRejected` reason `developer_prompt_mode_unsupported`),\nnever as a decode failure (tdd SS1.9).",
+      "enum": [
+        "replace"
+      ],
+      "type": "string",
+      "x-msp-descriptor": "session/setDeveloperPrompt",
+      "x-msp-openness": "open",
+      "x-msp-stability": "experimental"
     },
     "SessionDriveChangedParams": {
       "description": "`session/driveChanged` params (tdd SS2.16; spec 39851 amendment #58706\nFR-58706-7; ADR 58706-drive-handover D3): the session's drive holder\nchanged. A command-plane broadcast on the `session/statusChanged`\npattern — delivered to every connection on the host, subscribed or not;\na connection's `optOutNotificationMethods` suppresses it — so the\nprevious holder and every observer learn who drives now. Not a view\nevent: no `viewCursor`, no `sourceRange` (it reflects live registry\nstate, no durable record). The embedded single-connection host never\nemits it (ADR 58706-drive-handover D6). **Experimental tier** (served on\nthe experimental bundle; the hand-over record's slices ride #58706).",
@@ -12932,9 +13143,17 @@
           "$ref": "#/$defs/SessionEndpointProviderOverride",
           "description": "The session's own Anthropic endpoint, which serves its Claude\nmodels; it inherits nothing from the top level and needs a\n`baseUrl`. Absent: the host's Anthropic route."
         },
+        "google": {
+          "$ref": "#/$defs/SessionEndpointProviderOverride",
+          "description": "The session's own Google endpoint, which serves its Gemini models\n(#135178); like `anthropic`, it inherits nothing from the top level\nand needs a `baseUrl`. Absent: the host's Google route."
+        },
         "meta": {
           "$ref": "#/$defs/SessionEndpointProviderOverride",
           "description": "Merged field by field over the top-level fields for the session's\nMeta endpoint."
+        },
+        "openai": {
+          "$ref": "#/$defs/SessionEndpointProviderOverride",
+          "description": "The session's own OpenAI endpoint, which serves its GPT models\n(#138122); like `anthropic`, it inherits nothing from the top level\nand needs a `baseUrl`. Absent: the host's OpenAI route. Present: it\nreplaces the host's OpenAI route for this session, so the top-level\n`allowOpenai` has no effect on this session's `openai` provider."
         }
       },
       "type": "object",
@@ -13483,7 +13702,7 @@
       "description": "One `session/start` or `session/resume` result warning (ADR 94800 D5,\nspec 94800 FR-94800-6). **Experimental.** The command succeeded; the\nwarning names what the host did not apply.",
       "properties": {
         "code": {
-          "description": "Machine code. `setting_ignored`: this host composes no\n`config.settingsOverrides`, so the named keys were ignored.\n`selection_unavailable`: the session's selection names items it\ncannot have; the session started without them (`items`).\n`mcp_automatic_yield_config_ignored` (experimental, ADR 122761 D1,\nowner D290): a session MCP server spells `automaticYieldAfterSec`\nwhere automatic yield is off, so the time is ignored; value-free, at\nmost one per load, only with `sessionMcpCallPolicy` granted.",
+          "description": "Machine code. `setting_ignored`: this host composes no\n`config.settingsOverrides`, so the named keys were ignored.\n`selection_unavailable`: the session's selection names items it\ncannot have; the session started without them (`items`).\n`mcp_automatic_yield_config_ignored` (experimental, ADR 122761 D1,\nowner D290): a session MCP server spells `automaticYieldAfterSec`\nwhere automatic yield is off, so the time is ignored; value-free, at\nmost one per load, only with `sessionMcpCallPolicy` granted.\n`approval_mode_ceiling` (experimental, ADR 94800 amendment #134184):\non a host that caps the approval mode at the permission profile's\napproval level, the start asked for a mode that level does not allow\n(above it, or different in kind), so the session runs at another mode\n(`requestedMode`, `mode`, `profileId`);\n`session/start` only, at most one.",
           "type": "string"
         },
         "items": {
@@ -13503,6 +13722,21 @@
         "message": {
           "description": "Human-readable text.",
           "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/ApprovalMode",
+          "description": "For `approval_mode_ceiling`: the approval mode the session runs at."
+        },
+        "profileId": {
+          "description": "For `approval_mode_ceiling`: the session's permission profile id,\n`null` for a profile with no id (present either way).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requestedMode": {
+          "$ref": "#/$defs/ApprovalMode",
+          "description": "For `approval_mode_ceiling`: the approval mode the start asked for."
         }
       },
       "required": [
@@ -13733,6 +13967,12 @@
     "SessionModelChangedParams": {
       "description": "`session/modelChanged` params (tdd SS4.6.1): a durable model-selection\nrecord landed (tdd SS3.8).",
       "properties": {
+        "fallback": {
+          "$ref": "#/$defs/ModelFallbackCause",
+          "description": "Experimental: the\nfallback cause beside `source: \"policy\"`; absent when none is proven.",
+          "x-msp-descriptor": "SessionModelChangedParams.fallback",
+          "x-msp-stability": "experimental"
+        },
         "modelId": {
           "description": "The selected model.",
           "type": "string"
@@ -13823,6 +14063,36 @@
       },
       "type": "object",
       "x-msp-descriptor": "SessionConfig.modelEndpointTransportOverride",
+      "x-msp-stability": "experimental"
+    },
+    "SessionModelFallbackChangedParams": {
+      "description": "`session/modelFallbackChanged` params: the standard view-event envelope\nwhose source range covers the retained policy record, plus the policy.",
+      "properties": {
+        "policy": {
+          "$ref": "#/$defs/ModelFallbackPolicy",
+          "description": "The session's policy from now on."
+        },
+        "sessionId": {
+          "description": "The session whose policy changed.",
+          "type": "string"
+        },
+        "sourceRange": {
+          "$ref": "#/$defs/SourceRange",
+          "description": "The retained policy record."
+        },
+        "viewCursor": {
+          "description": "The view cursor after this event.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "policy",
+        "sessionId",
+        "sourceRange",
+        "viewCursor"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "session/modelFallbackChanged",
       "x-msp-stability": "experimental"
     },
     "SessionModelRouteUnservedParams": {
@@ -14150,11 +14420,18 @@
       "type": "object"
     },
     "SessionReasoningEffortChangedParams": {
-      "description": "`session/reasoningEffortChanged` params (tdd SS4.6.9, ADR 31255 D1): a\ndurable reasoning-effort reconfigure record landed (tdd SS3.21). Replace\nwholesale, latest wins; the snapshot carries the latest value (SS4.9.1).",
+      "description": "`session/reasoningEffortChanged` params (tdd SS4.6.9, ADR 31255 D1): a\ndurable reasoning-effort reconfigure or clear record landed (tdd SS3.21).\nReplace wholesale, latest wins; the snapshot carries the latest value\n(SS4.9.1).",
       "properties": {
         "reasoningEffort": {
-          "$ref": "#/$defs/ReasoningEffort",
-          "description": "The new session default: the same closed eight-string tier vocabulary as\n`turn/start`."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReasoningEffort"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The new session default: the same closed eight-string tier vocabulary as\n`turn/start`; `null` when the default was cleared, so the host's\nconfigured default applies again (#143891, owner D331)."
         },
         "sessionId": {
           "description": "The owning session.",
@@ -14481,6 +14758,12 @@
             "null"
           ]
         },
+        "cwd": {
+          "description": "The folder the client was launched in (owner D352, spec 17483\nFR-121689-1), as on `session/start`: when this load runs the session\nin a worktree, the host hides it from the session's sandbox unless the\nsession's folder is that folder or lies inside it, in place of the\nrecorded root. With `workspaceRoot` and no `worktree` ask it must name\nthe same folder. Explicit `null` is invalid params. **Experimental,\nserved only by the per-run host a TUI run starts, to the TUI that\nstarted it** (`session/resume.cwd`).",
+          "type": "string",
+          "x-msp-descriptor": "session/resume.cwd",
+          "x-msp-stability": "experimental"
+        },
         "excludeItems": {
           "description": "Return only session metadata and live resume state; page history\nseparately with `view/page`. Default `false` (tdd SS2.5.2).",
           "type": "boolean"
@@ -14491,7 +14774,7 @@
         },
         "limits": {
           "$ref": "#/$defs/SessionLimitsChoice",
-          "description": "The SS1.10 trust ask for the session this resume loads (ADR 73001\nD6): `session/start.limits`'s shape, of which a resume names only\n`workspaceTrusted`. Naming another axis is invalid params: a resumed\nsession keeps its stored sandbox, write and shell limits. The ask\ntakes the place of the session's stored trust choice, made or not, for\nthat load only: the host saves no trust choice, so a later load reads\nthe stored one again; the host's ceiling bounds it as it bounds a\nstored one (`tightenedAxes` names a clamp). Only the resume that loads\nthe session reads it; an attach ignores it.\n**Experimental, served only by the per-run host a TUI run starts**\n(`session/resume.limits`; unopted callers are refused `-32602`, as are\nopted callers on every other host, where a session resumes with its\nsaved trust choice, a fork or side-chat child included (ADR 69811 D2\n(c) as amended by #83669)). Explicit `null` is invalid params.",
+          "description": "The SS1.10 trust ask for the session this resume loads (ADR 73001\nD6): `session/start.limits`'s shape, of which a resume names only\n`workspaceTrusted`. Naming another axis is invalid params: a resumed\nsession keeps its stored sandbox, write and shell limits. The ask\ntakes the place of the session's stored trust choice, made or not, for\nthat load only: the host saves no trust choice, so a later load reads\nthe stored one again; the host's ceiling bounds it as it bounds a\nstored one (`tightenedAxes` names a clamp). Only the resume that loads\nthe session reads it; an attach ignores it. On the per-run host a TUI\nrun starts, a load that keeps a session in its recorded set\n(`workspaceRoot` without `workspaceRoots`; ADR 37313 D13, ADR 101101 D1)\napplies a `true` ask only when the folder the request names is the\nfolder where the load prepares the session's workspace tools,\nproject-local configuration and project MCP servers, or the worktree the\nresume's `worktree` ask sets up in place of the recorded set's first\nfolder (FR-95570-2), compared with symlinks resolved; otherwise it\ncomposes the session untrusted and names `workspaceTrusted` in\n`tightenedAxes`, since the ask is the trust of the folder the request\nnames (ADR 113989 D1).\n**Experimental, served only by the per-run host a TUI run starts**\n(`session/resume.limits`; unopted callers are refused `-32602`, as are\nopted callers on every other host, where a session resumes with its\nsaved trust choice, a fork or side-chat child included (ADR 69811 D2\n(c) as amended by #83669)). Explicit `null` is invalid params.",
           "x-msp-descriptor": "session/resume.limits",
           "x-msp-stability": "experimental"
         },
@@ -14518,7 +14801,7 @@
           "type": "string"
         },
         "workspaceRoot": {
-          "description": "Relocate the resumed session to this folder (#95860, ADR 37313 D11).\nSame rules as `session/start.workspaceRoot`: absolute, existing, and\nwhen `workspaceRoots` is also present it names the same folder as\n`workspaceRoots[0]` (canonical forms). The session's durable identity\ndoes not change; Project Trust is evaluated for the relocated folder.\nOmitted: the recorded root, as today. **Experimental**\n(`session/resume.workspaceRoot`).",
+          "description": "Relocate the resumed session to this folder (#95860, ADR 37313 D11).\nSame rules as `session/start.workspaceRoot`: absolute, existing, and\nwhen `workspaceRoots` is also present it names the same folder as\n`workspaceRoots[0]` (canonical forms). The session's durable identity\ndoes not change; Project Trust is evaluated for the relocated folder.\nWithout `workspaceRoots`, on the per-run host a TUI run starts (the\nhost that takes `session/resume.limits`), it moves no session that\nrecords a set, and moves one that records none for that load only,\nthough a worktree the resume's `worktree` ask sets up there stays\nrecorded (ADR 101101 D1). Omitted: the recorded root, as today.\n**Experimental** (`session/resume.workspaceRoot`).",
           "type": "string",
           "x-msp-descriptor": "session/resume.workspaceRoot",
           "x-msp-stability": "experimental"
@@ -14574,13 +14857,22 @@
         },
         "autoRecovery": {
           "$ref": "#/$defs/AutoRecovery",
-          "description": "The auto-recover outcome of this resume's own load (amendment\n26387/68619, G-23). **Experimental** (`session/resume.autoRecovery`;\nstripped for unopted connections); absent unless the load ran with\nthe `resume_auto_recover` gate on (whatever the session's\n`recoveryMode`, G-37), so a gate-off host's result is unchanged.",
+          "description": "The auto-recover outcome of this resume's own load (amendment\n26387/68619, G-23). **Experimental** (`session/resume.autoRecovery`;\nstripped for unopted connections); absent unless the load ran with\nthe `resume_auto_recover` gate on (whatever the session's\n`recoveryMode`, G-37), so a gate-off host's result is unchanged.\nA resume that attaches to a session this host has loaded already\ndoes no load, so its result carries no `autoRecovery` member at all.",
           "x-msp-descriptor": "session/resume.autoRecovery",
           "x-msp-stability": "experimental"
         },
         "blockedPrompt": {
           "$ref": "#/$defs/BlockedPrompt",
           "description": "The recallable blocked prompt's refill text (ADR 50074 D2).\n**Additive-optional**; absence means no blocked prompt to recall\n(an unblocked session, or a pre-feature host). Data only, never\na rendered row: clients seed cold recall from it (C-p refills\n`text`) and MUST NOT display it as history."
+        },
+        "crashCancelledCalls": {
+          "description": "The calls a crash cut off that this resume's own load cancelled or\nsettled (tdd SS2.5.2, ADR 99562 D1), in the order the notice lists\nthem. **Experimental** (`session/resume.crashCancelledCalls`; stripped\nfor unopted connections). Present only when that load held the crash\nverdict, the host's `crash_resume_notice` gate is on, and something was\ncancelled — never an empty array. Absence asserts nothing (an attach\nto a loaded session, a clean prior end, nothing in flight, the gate\noff, or an older host). Clients show the cancelled-calls notice once\nfrom it, joined to `abnormalEnd`'s notice when both arrive and standing\nalone when they don't: a `crash` or `incomplete` end carries this\nmember with no `abnormalEnd`.",
+          "items": {
+            "$ref": "#/$defs/CrashCancelledCall"
+          },
+          "type": "array",
+          "x-msp-descriptor": "session/resume.crashCancelledCalls",
+          "x-msp-stability": "experimental"
         },
         "cronQuarantine": {
           "$ref": "#/$defs/CronQuarantine",
@@ -14636,7 +14928,7 @@
           "description": "The loaded session."
         },
         "tightenedAxes": {
-          "description": "The SS1.10 axes this resume tightened (tdd SS1.10 Q3; ADR 39851-ss1-10\nD2 Q3; ADR 59770 D4): when the stored choice exceeds the restarted\nhost's narrower ceiling, the resume clamps to fit, carries the\ntightened `currentLimits` on the session, and names each tightened\naxis here. **Experimental, same-user socket only**\n(`session/resume.tightenedAxes`; stripped per-connection for unopted\ncallers). Absent when nothing tightened — never an empty array.",
+          "description": "The SS1.10 axes this resume tightened (tdd SS1.10 Q3; ADR 39851-ss1-10\nD2 Q3; ADR 59770 D4): when the stored choice exceeds the restarted\nhost's narrower ceiling, the resume clamps to fit, carries the\ntightened `currentLimits` on the session, and names each tightened\naxis here. On the per-run host a TUI run starts, the resume also names\n`workspaceTrusted` here when a load that keeps a session in its recorded\nset does not apply the request's `true` trust ask because the folder the\nrequest names is neither the folder where the load prepares the\nsession's project-local configuration nor the worktree the resume's\n`worktree` ask sets up (`session/resume.limits`, ADR 113989 D1).\n**Experimental, same-user socket only**\n(`session/resume.tightenedAxes`; stripped per-connection for unopted\ncallers). Absent when nothing tightened — never an empty array.",
           "items": {
             "type": "string"
           },
@@ -14830,6 +15122,83 @@
       "x-msp-descriptor": "session/setApprovalRules",
       "x-msp-stability": "experimental"
     },
+    "SessionSetDeveloperPromptParams": {
+      "description": "`session/setDeveloperPrompt` params (owner D323, AC-16). Same `commandId`\nidempotency as the other session setters (SS3.1.1): a replay with the same\ntext answers `accepted` again and writes nothing; the same id with other\ntext is `commandRejected` reason `command_id_conflict`. Blank text is a\nclear and replays like text; an absent or `null` `developerPrompt` writes\nnothing, so its replay is trivially accepted (owner D341).",
+      "properties": {
+        "commandId": {
+          "description": "The SS3.1.1 idempotency handle (UUIDv7).",
+          "type": "string"
+        },
+        "developerPrompt": {
+          "description": "The full developer text, trimmed like `SessionConfig.developerPrompt`.\nBlank after trimming clears the session's developer text from the\nnext turn; the host's own developer context stays (owner D341/D343).\nAbsent or `null` changes nothing: the call is accepted and writes\nnothing (owner D341).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/SessionDeveloperPromptMode",
+          "description": "How the text applies; only `replace` is known."
+        },
+        "sessionId": {
+          "description": "The target session; it must be loaded on this host.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "mode",
+        "sessionId"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "session/setDeveloperPrompt",
+      "x-msp-stability": "experimental"
+    },
+    "SessionSetDeveloperPromptResult": {
+      "description": "`session/setDeveloperPrompt` result (owner D323, AC-16): the SS3.1.2 ack.\nThe text is durable on ack and applies to turns admitted after it.",
+      "properties": {
+        "commandId": {
+          "description": "Echoes the client's id.",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/CommandStatus",
+          "description": "Admission status."
+        }
+      },
+      "required": [
+        "commandId",
+        "status"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "session/setDeveloperPrompt",
+      "x-msp-stability": "experimental"
+    },
+    "SessionSetModelFallbackParams": {
+      "description": "`session/setModelFallback` params: replace this session's policy.",
+      "properties": {
+        "commandId": {
+          "description": "Client-minted UUIDv7 command id (SS3.1.1).",
+          "type": "string"
+        },
+        "policy": {
+          "$ref": "#/$defs/ModelFallbackPolicy",
+          "description": "The new policy."
+        },
+        "sessionId": {
+          "description": "The target session.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "policy",
+        "sessionId"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "session/setModelFallback",
+      "x-msp-stability": "experimental"
+    },
     "SessionSetModelParams": {
       "description": "`session/setModel` params (tdd SS3.8): the model-picker gesture. The\nselection is durable and applies to subsequent model calls.",
       "properties": {
@@ -14934,8 +15303,15 @@
           "type": "string"
         },
         "reasoningEffort": {
-          "$ref": "#/$defs/ReasoningEffort",
-          "description": "The new session default: the closed eight-string tier vocabulary\n`turn/start` carries (SS3.2), spelled identically. Invalid tiers are\ninvalid params. A default of `max` rides provider requests verbatim,\nnever clamped (ADR 28621 D8, ADR 31131 D1)."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReasoningEffort"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The new session default: the closed eight-string tier vocabulary\n`turn/start` carries (SS3.2), spelled identically. Invalid tiers are\ninvalid params. A default of `max` rides provider requests verbatim,\nnever clamped (ADR 28621 D8, ADR 31131 D1). Explicit `null` unsets the\nsession default, so the host's configured default applies again\n(#143891, owner D415). The member is required: omitting it is invalid\nparams, as before."
         },
         "sessionId": {
           "description": "The target session.",
@@ -15138,6 +15514,12 @@
         "config": {
           "$ref": "#/$defs/SessionConfig",
           "description": "Reserved for future per-session overrides; only its `mcpServers` member\nis admitted."
+        },
+        "cwd": {
+          "description": "The folder the client was launched in (owner D352, spec 17483\nFR-121689-1): absolute and existing. With a `worktree` ask it names the\nlaunch folder in the source checkout: the host runs the session in its\nplace in the worktree and hides it from the session's sandbox unless\nthe session's folder is that folder or lies inside it, as the TUI with\nits switches off does; it stands in for an omitted `workspaceRoot`.\nWithout a `worktree` ask it must name the folder `workspaceRoot` names\n(canonical forms), or the request is invalid params. Explicit `null` is\ninvalid params. **Experimental, served only by the per-run host a TUI\nrun starts, to the TUI that started it** (`session/start.cwd`;\nunopted callers are refused `-32602`, as is every other client).",
+          "type": "string",
+          "x-msp-descriptor": "session/start.cwd",
+          "x-msp-stability": "experimental"
         },
         "defaultNode": {
           "description": "Retired (ADR 127854 D1): a host refuses any value, `null` included,\nas invalid params (`-32602`) and leaves no session.\n**Experimental** (`session/start.defaultNode`).",
@@ -15566,8 +15948,12 @@
       "type": "object"
     },
     "SessionWorktree": {
-      "description": "The Session `worktree` member (FR-31776-4, D9): path and origin only —\nthe branch stays in the existing `branch` member (INV-31776-2).",
+      "description": "The Session `worktree` member (FR-31776-4, D9): path and origin, plus\nthe folder the session runs in when the run's TUI named its launch folder\n(owner D352) — the branch stays in the existing `branch` member\n(INV-31776-2).",
       "properties": {
+        "cwd": {
+          "description": "The folder in the worktree the session runs in (owner D352): the\nstart's or resume's folder mapped into it. Present only for the TUI\nthat started the run's per-run host when it named `cwd` on that start\nor resume; omitted otherwise.",
+          "type": "string"
+        },
         "origin": {
           "$ref": "#/$defs/WorktreeOrigin",
           "description": "Whether the host created or attached it."
@@ -15898,6 +16284,12 @@
     "SkillImportCounts": {
       "description": "The four receipt-list lengths (tdd SS3.30.2): a client renders counts\nwithout walking lists.",
       "properties": {
+        "alreadyImported": {
+          "description": "How many `skipped` ids were already imported in the user scope; the\nrest are in-run duplicates. A part of `skipped`, not a list length.\n**Experimental** (`SkillImportCounts.alreadyImported`, owner D378).",
+          "type": "integer",
+          "x-msp-descriptor": "SkillImportCounts.alreadyImported",
+          "x-msp-stability": "experimental"
+        },
         "failed": {
           "description": "`failed.len()`.",
           "type": "integer"
@@ -15905,6 +16297,12 @@
         "installed": {
           "description": "`installed.len()`.",
           "type": "integer"
+        },
+        "invalid": {
+          "description": "Candidates that failed validation; they are in no list, so unlike\nthe four members above this is not a list length.\n**Experimental** (`SkillImportCounts.invalid`, owner D378).",
+          "type": "integer",
+          "x-msp-descriptor": "SkillImportCounts.invalid",
+          "x-msp-stability": "experimental"
         },
         "quarantined": {
           "description": "`quarantined.len()`.",
@@ -15981,6 +16379,12 @@
         "id": {
           "description": "The candidate's id.",
           "type": "string"
+        },
+        "path": {
+          "description": "The absolute host path of the directory the import kept this\ncandidate in. **Experimental** (`SkillImportQuarantine.path`, owner\nD378); absent on a preview's rows, which write nothing.",
+          "type": "string",
+          "x-msp-descriptor": "SkillImportQuarantine.path",
+          "x-msp-stability": "experimental"
         },
         "reasons": {
           "description": "The quarantine reasons.",
@@ -16447,6 +16851,51 @@
       "x-msp-descriptor": "skillProvider/updated",
       "x-msp-stability": "experimental"
     },
+    "SkillReloadParams": {
+      "description": "`skill/reload` params (spec 13929 amendment 138088-skill-reload, #138088): rescan the session's\nskill directories and plugin skill sources. Experimental (owner decision\nD371): the stable bundle strips this.",
+      "properties": {
+        "commandId": {
+          "description": "The SS3.1.1 idempotency handle (UUIDv7).",
+          "type": "string"
+        },
+        "sessionId": {
+          "description": "The target session.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "sessionId"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "skill/reload",
+      "x-msp-stability": "experimental"
+    },
+    "SkillReloadResult": {
+      "description": "`skill/reload` result (spec 13929 amendment 138088-skill-reload, #138088): the ack envelope plus\nwhether the reload's detection found a change. Experimental (owner\ndecision D371): the stable bundle strips this.",
+      "properties": {
+        "changed": {
+          "description": "Whether the detection after the rescan found a difference from the\nsession's baseline, so a subscribed caller also got `skill/changed`.",
+          "type": "boolean"
+        },
+        "commandId": {
+          "description": "Echoes the client's id.",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/CommandStatus",
+          "description": "Admission status."
+        }
+      },
+      "required": [
+        "changed",
+        "commandId",
+        "status"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "skill/reload",
+      "x-msp-stability": "experimental"
+    },
     "SkillSetActivationParams": {
       "description": "`skill/setActivation` params (tdd SS3.30.1, #45433): turn one skill on\nor off in any scope through the single\n`SkillsService::set_activation` seam.",
       "properties": {
@@ -16620,6 +17069,12 @@
             "$ref": "#/$defs/Item"
           },
           "type": "array"
+        },
+        "modelFallback": {
+          "$ref": "#/$defs/ModelFallbackPolicy",
+          "description": "Experimental: the session's model-fallback policy, `{\"models\":{}}`\nwhen it has none; absent while the host does not apply model fallback,\nso its presence tells a client the setter is served.",
+          "x-msp-descriptor": "SnapshotState.modelFallback",
+          "x-msp-stability": "experimental"
         },
         "monitorInbox": {
           "description": "The retained Monitor admissions at this cursor (tdd SS4.9.1,\nFR-56492-7 as amended by #76729): every admission still awaiting\ndelivery, plus per task the newest 200 non-blank stdout lines and the\nnewest other admission, delivered or not, each with its drain and void\nstamps; a pending cut of the history ladder (tdd SS2.5.2, ADR 56492 D4)\ncarries only the entries still awaiting delivery. A current host always\nsends it (empty when no monitor admitted anything); absent means an\nolder host.",
@@ -17761,7 +18216,7 @@
       "type": "object"
     },
     "TokenUsageRefusal": {
-      "description": "`session/tokenUsage.refusal`: what the provider's safety filter said when\nit stopped this completion, so a client can word the refusal the way the\nuser saw it.",
+      "description": "A completion's `refusal`, on `session/tokenUsage` and copied to\n`turn/completed` and `lastTurn` for the turn's last completion: what the\nprovider's safety filter said when it stopped this completion, so a\nclient can word the refusal the way the user saw it.",
       "properties": {
         "category": {
           "description": "The filter's policy category, verbatim (open vocabulary, for example\n`bio`); absent when the provider named none.",
@@ -17969,6 +18424,16 @@
       ],
       "type": "object"
     },
+    "TurnClientOrigin": {
+      "description": "Where a `turn/start` input came from (D388 item 2). Client-spelled, so\nclosed: an unknown value is invalid params.",
+      "enum": [
+        "composer"
+      ],
+      "type": "string",
+      "x-msp-descriptor": "turn/start.clientOrigin",
+      "x-msp-openness": "closed",
+      "x-msp-stability": "experimental"
+    },
     "TurnCompletedParams": {
       "description": "`turn/completed` params (tdd SS4.5.1): the run's durable terminal record\nlanded.",
       "properties": {
@@ -17986,9 +18451,17 @@
           "$ref": "#/$defs/TurnError",
           "description": "Present when `terminal` is `\"failed\"`, except on a synthesized\nhost-death terminal, which carries `reason` instead (tdd SS4.5.1,\nADR 36635 D2): mid-turn failures reach the client here — never as a\nJSON-RPC error."
         },
+        "finishReason": {
+          "description": "How the run's last model response stopped (tdd SS4.5.1, ADR 118178\nD1): an open string, today `stop`, `length`, `content_filter`,\n`tool_calls` or `other`, from the last `ModelCompleted` record for\nthe run that this view folded, on the first `turn/completed` the\nfold mints for the run, host-death included, whether or not the\ncompletion reported usage. Absent when the view folded none, the\nlast one reported none, or that record sits below the fold's origin\nor in pre-feature saved state; absent means unknown, never `stop`.\nAn unknown word is inert and the terminal stands. This copy is the\nturn-authoritative one; `session/tokenUsage` stays per-completion.",
+          "type": "string"
+        },
         "reason": {
           "description": "The runtime's free-text terminal reason, verbatim. Display and\ndiagnostics only; never branch on it.",
           "type": "string"
+        },
+        "refusal": {
+          "$ref": "#/$defs/TokenUsageRefusal",
+          "description": "The provider safety filter's refusal details (tdd SS4.5.1, ADR\n118178 D1): present exactly when `finishReason` is `content_filter`\nand that same `ModelCompleted` record carries one, so a completion\nrecorded before the refusal member serves the reason alone."
         },
         "sessionId": {
           "description": "The owning session.",
@@ -18472,6 +18945,12 @@
     "TurnStartParams": {
       "description": "`turn/start` params (tdd SS3.2).\n\n`turn/start.providerRequestOptions` is deliberately absent: **RULED\n(#22785 E3, owner, 2026-08-26) to stay off the published schema.** The\nschema is the contract, and a free-form-object node kind is revisited only\nif the experimental field graduates.",
       "properties": {
+        "clientOrigin": {
+          "$ref": "#/$defs/TurnClientOrigin",
+          "description": "Where the client took this input from. `composer` marks a plain\nMain-chat composer submit, so the host resets solicitation streaks as\nthe in-process composer does (#18948, spec 7975 SOLICIT-TEST-005) and\ntreats the turn's media as already positioned by the composer.\nProvenance only: it grants nothing. Omitted means not the composer.\nExplicit `null` is invalid params. Experimental (owner D388 item 2\nacked this member for the single value `composer`).",
+          "x-msp-descriptor": "turn/start.clientOrigin",
+          "x-msp-stability": "experimental"
+        },
         "commandId": {
           "description": "The SS3.1.1 idempotency handle (UUIDv7). The fresh turn's `turnId`\nderives from it (tdd SS3.1.4).",
           "type": "string"
@@ -20172,6 +20651,11 @@
         "name": "sessionMcpCallPolicy",
         "x-msp-descriptor": "CapabilityName.sessionMcpCallPolicy",
         "x-msp-stability": "experimental"
+      },
+      {
+        "name": "feedbackSolicitation",
+        "x-msp-descriptor": "CapabilityName.feedbackSolicitation",
+        "x-msp-stability": "experimental"
       }
     ],
     "reserved": [
@@ -20185,7 +20669,7 @@
       }
     ]
   },
-  "compatibilityEpoch": 0,
+  "compatibilityEpoch": 1,
   "description": "Muse Session Protocol (MSP) v1 wire schema bundle, rendered from the tbh-protocol schema model (spec 206). Generated; do not edit.",
   "errors": [
     {
@@ -21415,6 +21899,17 @@
         "$ref": "#/$defs/SessionSetApprovalModeResult"
       }
     },
+    "session/setDeveloperPrompt": {
+      "description": "Replaces a loaded session's per-session developer text (`mode` `replace`, the one mode so far); journaled as the session's developer-instructions update, it applies from the next turn admitted after the ack while a running turn keeps its text (owner D323).",
+      "params": {
+        "$ref": "#/$defs/SessionSetDeveloperPromptParams"
+      },
+      "result": {
+        "$ref": "#/$defs/SessionSetDeveloperPromptResult"
+      },
+      "x-msp-descriptor": "session/setDeveloperPrompt",
+      "x-msp-stability": "experimental"
+    },
     "session/setModel": {
       "description": "Reconfigures the session's model; the selection is durable and applies to subsequent model calls (SS3.8).",
       "params": {
@@ -21423,6 +21918,17 @@
       "result": {
         "$ref": "#/$defs/SessionSetModelResult"
       }
+    },
+    "session/setModelFallback": {
+      "description": "Replaces the session's per-model fallback policy; accepted only after the policy is retained. A host that does not apply the policy does not serve it.",
+      "params": {
+        "$ref": "#/$defs/SessionSetModelFallbackParams"
+      },
+      "result": {
+        "$ref": "#/$defs/SessionSetModelResult"
+      },
+      "x-msp-descriptor": "session/setModelFallback",
+      "x-msp-stability": "experimental"
     },
     "session/setPermissionProfile": {
       "description": "Selects a preconfigured permission profile mid-session; select, never create (SS3).",
@@ -21532,6 +22038,17 @@
       "result": {
         "$ref": "#/$defs/SkillListResult"
       }
+    },
+    "skill/reload": {
+      "description": "Rescans the session's skill directories and plugin skill sources, rebuilds the catalog and admission snapshot, then runs the `skill/changed` detection; answers whether it found a change. `commandId`-idempotent on the skill-write ledger (spec 13929 amendment 138088-skill-reload, owner decision D371, #138088).",
+      "params": {
+        "$ref": "#/$defs/SkillReloadParams"
+      },
+      "result": {
+        "$ref": "#/$defs/SkillReloadResult"
+      },
+      "x-msp-descriptor": "skill/reload",
+      "x-msp-stability": "experimental"
     },
     "skill/setActivation": {
       "description": "Writes one skill's activation in any scope through the single `SkillsService::set_activation` seam; answers the applied state plus `previous`. `commandId`-idempotent; each successful write is a `skill/changed` detection point (tdd SS3.30.1, ADR 45433 D2/D4/D5, #45433).",
@@ -21957,6 +22474,14 @@
       "x-msp-descriptor": "cua/lockChanged",
       "x-msp-stability": "experimental"
     },
+    "feedback/solicited": {
+      "description": "The host suggests the client's own feedback flow for a root session, with an occasion and one line of host-owned copy: to the connections attached to that session's view that hold the feedbackSolicitation capability; outside the view stream, no viewCursor, no acknowledgement, nothing written or replayed (ADR 135550 D1).",
+      "params": {
+        "$ref": "#/$defs/FeedbackSolicitedParams"
+      },
+      "x-msp-descriptor": "feedback/solicited",
+      "x-msp-stability": "experimental"
+    },
     "initialized": {
       "description": "Client-to-server notification closing the handshake; no params (SS1.4.2)."
     },
@@ -22209,6 +22734,14 @@
       "params": {
         "$ref": "#/$defs/SessionModelChangedParams"
       }
+    },
+    "session/modelFallbackChanged": {
+      "description": "A durable model-fallback policy change took effect.",
+      "params": {
+        "$ref": "#/$defs/SessionModelFallbackChangedParams"
+      },
+      "x-msp-descriptor": "session/modelFallbackChanged",
+      "x-msp-stability": "experimental"
     },
     "session/modelRouteUnserved": {
       "description": "An accepted login credential update installed a provider that cannot serve the session's standing model route; the standing selection is unchanged and a routable session/setModel repairs it (#25603, spec 5469 Amendment 16).",

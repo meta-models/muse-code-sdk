@@ -41,8 +41,9 @@ pub enum WorktreeOrigin {
     Unknown(String),
 }
 
-/// The Session `worktree` member: path and origin only — the branch stays in
-/// the existing `branch` member.
+/// The Session `worktree` member: path and origin, plus the folder the session
+/// runs in when the run's TUI named its launch folder — the branch stays in the
+/// existing `branch` member.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
@@ -51,4 +52,10 @@ pub struct SessionWorktree {
     pub path: String,
     /// Whether the host created or attached it.
     pub origin: WorktreeOrigin,
+    /// The folder in the worktree the session runs in: the start's or resume's
+    /// folder mapped into it. Present only for the TUI that started the run's
+    /// per-run host when it named `cwd` on that start or resume; omitted
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
 }

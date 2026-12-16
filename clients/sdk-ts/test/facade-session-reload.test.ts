@@ -236,6 +236,24 @@ test("reload() catches up a session the host unloaded while idle", async () => {
   assert.ok(session.fold.items.get("i-6") !== undefined);
 });
 
+test("#107860 review: a turn claimed after a reload reopened a closed session waits for its terminal", async () => {
+  const { session, transport } = await held();
+  transport.chunks.push(view("session/closed", { reason: "idle", viewCursor: "v:5" }));
+  await settleMicrotasks();
+  const reloading = session.reload();
+  await waitForWrites(transport, 2);
+  transport.chunks.push(reply(transport, 1, resumeResult("v:5")));
+  await reloading;
+  // The close's failure belongs to the closed session, not the reopened one.
+  let outcome = "pending";
+  session.turn("t-after").completed.then(
+    () => (outcome = "resolved"),
+    () => (outcome = "rejected"),
+  );
+  await settleMicrotasks();
+  assert.equal(outcome, "pending");
+});
+
 test("a re-sent server request does not move the cursor reload resumes from", async () => {
   const { session, transport } = await held();
   transport.chunks.push(itemStarted("i-2", "v:2"));
@@ -298,6 +316,164 @@ test("pending turns survive a reload: a queued turn's reclaim still comes back f
   };
   assert.deepEqual((await unqueuing).retirement, reclaimed);
   assert.equal((await turn.completed).kind, "unqueued");
+});
+
+test("#107860 review: a queued turn a session/closed failed stays failed across the reload; its pending command stays", async () => {
+  const { session, transport } = await held();
+  const submitting = session.sendUserTurn({ composerInput: "draft", input: [{ type: "text", text: "q" }] });
+  await waitForWrites(transport, 2);
+  const queued = sentParams(transport, 1)["commandId"] as string;
+  transport.chunks.push(
+    reply(transport, 1, { disposition: "queued", startedNewTurn: true, status: "accepted", turnId: "t-2" }),
+  );
+  const turn = await submitting;
+  transport.chunks.push(view("session/closed", { reason: "idle", viewCursor: "v:1" }));
+  await settleMicrotasks();
+
+  const reloading = session.reload();
+  await waitForWrites(transport, 3);
+  transport.chunks.push(reply(transport, 2, resumeResult("v:1")));
+  await reloading;
+  const outcome = await settled(turn.completed);
+  assert.ok(
+    "rejected" in outcome && outcome.rejected instanceof Error && outcome.rejected.name === "MuseSessionClosedError",
+    `the close failed the queued turn's wait for good: ${JSON.stringify(outcome)}`,
+  );
+  assert.equal(session.pending.has(queued), true, "the queued submit is still pending");
+});
+
+test("#107860 review: a session/closed a gap fill held still fails the open turn when the page serves the close's head", async () => {
+  const { session, transport } = await held();
+  const turn = session.turn("t-1");
+  transport.chunks.push(viewGap("v:1", "v:3"));
+  await waitForWrites(transport, 2); // the fill's view/page
+  // The close names the final head, v:3, the cursor of the last paged event:
+  // it is the unload notice, not that event's live twin.
+  transport.chunks.push(view("session/closed", { reason: "journalError", viewCursor: "v:3" }));
+  await settleMicrotasks();
+  transport.chunks.push(pageReply(transport, 1, [pagedDelta("h", "v:2"), pagedDelta("a", "v:3")], "v:3"));
+  await settleMicrotasks();
+  const outcome = await settled(turn.completed);
+  assert.ok(
+    "rejected" in outcome && outcome.rejected instanceof Error && outcome.rejected.name === "MuseSessionClosedError",
+    `the held close failed the open turn: ${JSON.stringify(outcome)}`,
+  );
+});
+
+test("#107860 review: a session/closed held by a gap fill that drains after a reload does not re-close the session", async () => {
+  const { session, transport } = await held();
+  transport.chunks.push(viewGap("v:1", "v:3"));
+  await waitForWrites(transport, 2); // the fill's view/page
+  transport.chunks.push(view("session/closed", { reason: "idle", viewCursor: "v:3" })); // held for the fill
+  await settleMicrotasks();
+
+  const reloading = session.reload();
+  await waitForWrites(transport, 3);
+  transport.chunks.push(reply(transport, 2, resumeResult("v:3")));
+  await reloading;
+  transport.chunks.push(pageReply(transport, 1, [pagedDelta("h", "v:2"), pagedDelta("a", "v:3")], "v:3"));
+  await settleMicrotasks();
+
+  // The host reopened the session; the close from before the reopen is history.
+  let outcome = "pending";
+  session.turn("t-after").completed.then(
+    () => (outcome = "resolved"),
+    () => (outcome = "rejected"),
+  );
+  await settleMicrotasks();
+  assert.equal(outcome, "pending");
+});
+
+test("#107860 review: a new session/closed after a reload closes the reopened session again", async () => {
+  const { session, transport } = await held();
+  transport.chunks.push(view("session/closed", { reason: "idle", viewCursor: "v:1" }));
+  await settleMicrotasks();
+  const reloading = session.reload();
+  await waitForWrites(transport, 2);
+  transport.chunks.push(reply(transport, 1, resumeResult("v:1")));
+  await reloading;
+  const turn = session.turn("t-2");
+  transport.chunks.push(view("session/closed", { reason: "journalError", viewCursor: "v:1" }));
+  await settleMicrotasks();
+  const outcome = await settled(turn.completed);
+  assert.ok(
+    "rejected" in outcome && outcome.rejected instanceof Error && outcome.rejected.name === "MuseSessionClosedError",
+    `the second close fails the turn claimed after the reload: ${JSON.stringify(outcome)}`,
+  );
+});
+
+test("#107860 review: a close a gap fill held past a reload still fails the turns open before it", async () => {
+  const { session, transport } = await held();
+  const before = session.turn("t-1");
+  transport.chunks.push(viewGap("v:1", "v:3"));
+  await waitForWrites(transport, 2); // the fill's view/page
+  transport.chunks.push(view("session/closed", { reason: "journalError", viewCursor: "v:3" })); // held for the fill
+  await settleMicrotasks();
+  const reloading = session.reload();
+  await waitForWrites(transport, 3);
+  transport.chunks.push(reply(transport, 2, resumeResult("v:3")));
+  await reloading;
+  const after = session.turn("t-after");
+  transport.chunks.push(pageReply(transport, 1, [pagedDelta("h", "v:2"), pagedDelta("a", "v:3")], "v:3"));
+  await settleMicrotasks();
+
+  // The host sends no terminal after a close: the turn open before it ends with
+  // the close, whenever the close is folded; the reopened session's turn waits.
+  const outcome = await settled(before.completed);
+  assert.ok(
+    "rejected" in outcome && outcome.rejected instanceof Error && outcome.rejected.name === "MuseSessionClosedError",
+    `the turn open before the close fails with it: ${JSON.stringify(outcome)}`,
+  );
+  let late = "pending";
+  after.completed.then(
+    () => (late = "resolved"),
+    () => (late = "rejected"),
+  );
+  await settleMicrotasks();
+  assert.equal(late, "pending", "a turn claimed after the reload waits for its terminal");
+});
+
+test("#107860 review: a session/closed in the same chunk as the reload reply closes the reopened session", async () => {
+  const { session, transport } = await held();
+  transport.chunks.push(view("session/closed", { reason: "idle", viewCursor: "v:1" }));
+  await settleMicrotasks();
+  const reloading = session.reload();
+  await waitForWrites(transport, 2);
+  // One read: the reply, then a close of the reloaded session. The connection
+  // routes both lines before the reload's continuation runs.
+  transport.chunks.push(
+    reply(transport, 1, resumeResult("v:1")) + view("session/closed", { reason: "journalError", viewCursor: "v:1" }),
+  );
+  await reloading;
+  const outcome = await settled(session.turn("t-after").completed);
+  assert.ok(
+    "rejected" in outcome && outcome.rejected instanceof Error && outcome.rejected.name === "MuseSessionClosedError",
+    `the close after the reply closes the reopened session: ${JSON.stringify(outcome)}`,
+  );
+});
+
+test("#107860 review: a session/closed routed before the reload reply belongs to the session before it", async () => {
+  const { session, transport } = await held();
+  const before = session.turn("t-1");
+  const reloading = session.reload();
+  await waitForWrites(transport, 2);
+  // One read: the old load's close, then the reply that reopens the session.
+  transport.chunks.push(
+    view("session/closed", { reason: "idle", viewCursor: "v:1" }) + reply(transport, 1, resumeResult("v:1")),
+  );
+  await reloading;
+  const outcome = await settled(before.completed);
+  assert.ok(
+    "rejected" in outcome && outcome.rejected instanceof Error && outcome.rejected.name === "MuseSessionClosedError",
+    `the turn open before the close fails with it: ${JSON.stringify(outcome)}`,
+  );
+  let late = "pending";
+  session.turn("t-after").completed.then(
+    () => (late = "resolved"),
+    () => (late = "rejected"),
+  );
+  await settleMicrotasks();
+  assert.equal(late, "pending", "a turn claimed after the reload waits for its terminal");
 });
 
 test("a reload reply without `session` rejects with a ProtocolError", async () => {

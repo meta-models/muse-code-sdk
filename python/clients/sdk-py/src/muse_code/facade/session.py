@@ -83,6 +83,7 @@ from muse_code_msp import (
 
 from ..connection.connection import Connection, ProtocolError
 from ..connection.connection import Params as WireParams
+from ..errors import MuseSessionClosedError
 from ..fold.item_store import IgnoredStaleRevision
 from ..fold.session_fold import (
     ApprovalPending,
@@ -674,6 +675,13 @@ class Session(Generic[_I]):
         self._discharge: HostDeathDischarge[_I] | None = None
         # Set on a durable abnormal death, so late handles inherit the failure.
         self._death_error: MuseHostDiedError | None = None
+        # The ``session/closed`` this session applied: a turn claimed or acked
+        # after it fails with it.
+        self._closed_error: MuseSessionClosedError | None = None
+        # Set while ``MuseClient`` replays the frames it held during this
+        # session's open: a ``session/closed`` among them came before the
+        # open's result, so it belongs to the load before this one.
+        self._replaying_open = False
 
     @property
     def durability(self) -> SessionDurabilityProfile:
@@ -978,6 +986,28 @@ class Session(Generic[_I]):
         # one with no params dict falls through to the fold's
         # ``IgnoredMissingParams``, like every other frame.
         request = event.get("params")
+        # A turn still open when its session closes has ended — the
+        # host sends no ``turn/completed`` for it — so its wait settles failed,
+        # naming the close. A turn that already settled keeps its outcome
+        # (``fail`` no-ops on it), and a turn claimed or acked after the close
+        # fails the same way (``_closed_error``). The close itself stays a
+        # lifecycle broadcast the fold does not apply (the
+        # ``IgnoredUnrecognizedMethod`` interim).
+        if (
+            event.get("method") == "session/closed"
+            and isinstance(request, dict)
+            and request.get("sessionId") == self.session_id
+        ):
+            if self._replaying_open:
+                return IgnoredUnrecognizedMethod("session/closed")
+            reason = request.get("reason")
+            closed = MuseSessionClosedError(
+                self.session_id, reason if isinstance(reason, str) else "unknown"
+            )
+            self._closed_error = closed
+            for handle in list(self._turns.values()):
+                handle.fail(closed)
+            return IgnoredUnrecognizedMethod("session/closed")
         if event.get("method") == "approval/request" and isinstance(request, dict):
             if (
                 _is_routable_approval_request(request)
@@ -1085,6 +1115,8 @@ class Session(Generic[_I]):
             fresh.settle_terminal_unknown()
         elif self._death_error is not None:
             fresh.fail(self._death_error)
+        elif self._closed_error is not None:
+            fresh.fail(self._closed_error)
         return fresh
 
     def _handle(self, turn_id: str) -> TurnHandle[_I]:
@@ -1209,7 +1241,12 @@ class Session(Generic[_I]):
             The turn handle the ack named.
         """
         ack = await self._submit.submit(options, self._last_folded_item_id())
-        return self._handle(ack["turnId"])
+        handle = self._handle(ack["turnId"])
+        # An ack that lands after the close names a turn the closed host never
+        # runs.
+        if self._closed_error is not None:
+            handle.fail(self._closed_error)
+        return handle
 
     async def run(
         self,

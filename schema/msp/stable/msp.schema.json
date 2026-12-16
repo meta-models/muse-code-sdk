@@ -499,7 +499,7 @@
           "type": "string"
         },
         "judgeEscalated": {
-          "description": "`true` when the automated LLM judge saw this request first and handed it\nto a person without deciding. A display hint only. The host sends it\nas `false` when it re-issues the request after a restart or on\n`session/resume`; a re-send for a later stage keeps it.",
+          "description": "`true` when the automated LLM judge saw this request first and handed it\nto a person: it could not decide, or it decided but its decision was not\napplied (spec 8609 FR-132856-2). A display hint only. The host sends it\nas `false` when it re-issues the request after a restart or on\n`session/resume`; a re-send for a later stage keeps it.",
           "type": "boolean"
         },
         "protectedWrite": {
@@ -511,7 +511,7 @@
           "type": "string"
         },
         "reviewerReason": {
-          "description": "The judge's escalation reason as one bounded display line (ADR 8609\nD3: first sentence, whitespace controls folded, other control and\nformat scalars stripped, 100 extended grapheme clusters max).\nPresent only on a request released by a valid structured `escalate`\nwith a non-blank judge rationale; absent on every other approval. A\ndisplay hint only, like `judge_escalated`: it never authorizes\nanything.",
+          "description": "The judge's escalation reason as one bounded display line (ADR 8609\nD3: first sentence, whitespace controls folded, other control and\nformat scalars stripped, 100 extended grapheme clusters max).\nPresent only on a request released by a valid structured `escalate`,\nor by a `refuse` whose decision was not applied (spec 8609\nFR-132856-2), with a non-blank judge rationale; absent on every other\napproval. A display hint only, like `judge_escalated`: it never\nauthorizes anything.",
           "type": "string"
         },
         "sessionId": {
@@ -3180,6 +3180,10 @@
           "description": "`compaction`: opaque provenance string naming the compaction boundary.\nAlso a compaction-anchored read anchor, accepted by `session/resume` and\n`view/page`. Still opaque — clients relay it, never parse it.",
           "type": "string"
         },
+        "summarizerUsage": {
+          "$ref": "#/$defs/TokenUsage",
+          "description": "`compaction`: completed items only — the provider-reported usage of\nthe compaction's summary call(s), copied from the installed record's\n`summarizer_usage` in the `session/tokenUsage` `usage` shape (tdd\nSS4.6.5), with `cacheWriteTokens`/`cacheReadTokens` only when the\nrecord saved that split. Absent when no summary call reported usage."
+        },
         "summary": {
           "description": "`reasoning`: one entry per summary part; part *n* streams via\n`item/delta` field `\"summary.n\"` (part boundary = index change).",
           "items": {
@@ -3525,9 +3529,17 @@
           "$ref": "#/$defs/TurnError",
           "description": "Copied when the `turn/completed` carried it: runtime `failed`\nterminals do, host-death `failed` terminals do not (ADR 36635 D2)."
         },
+        "finishReason": {
+          "description": "Copied verbatim when the `turn/completed` carried it (tdd SS2.5.2,\nADR 118178 D1): how the run's last model response stopped, an open\nstring. Absent exactly where that event carried none; absent means\nunknown, never `stop`.",
+          "type": "string"
+        },
         "reason": {
           "description": "Copied when the `turn/completed` carried it; a synthesized host-death\n`failed` terminal carries only this (`crash`, `crash_inferred`, or\n`incomplete`). Free display text: clients never branch on it.",
           "type": "string"
+        },
+        "refusal": {
+          "$ref": "#/$defs/TokenUsageRefusal",
+          "description": "Copied verbatim when the `turn/completed` carried it (ADR 118178\nD1): the provider safety filter's refusal details, present exactly\nwhen that event's `finishReason` is `content_filter` and its record\ncarried one."
         },
         "terminal": {
           "$ref": "#/$defs/TurnTerminal",
@@ -5937,11 +5949,11 @@
       "type": "object"
     },
     "SessionClosedParams": {
-      "description": "`session/closed` params (tdd SS2.6.2; enrolled by #33065): a loaded\nsession was unloaded from this host, broadcast to every initialized\nconnection. After it, the session is `notLoaded`; the log remains on disk\nand `session/resume` reloads it. A crash emits nothing — only the\norderly unload paths do (idle unload, host shutdown and a released\n`session/leave`), and each writes the durable `SessionEnd` record first.",
+      "description": "`session/closed` params (tdd SS2.6.2; enrolled by #33065): a loaded\nsession was unloaded from this host, broadcast to every initialized\nconnection. After it, the session is `notLoaded`; the log remains on disk\nand `session/resume` reloads it. A crash emits nothing — only the\norderly unload paths do (idle unload, host shutdown and a released\n`session/leave`), and each writes the durable `SessionEnd` record first.\nThe one exception is a journal fail-stop (`journalError`, #107860): the\nsession's writer can no longer write, so that close writes no\n`SessionEnd`, and the next open infers a crash end from the store. A turn\nstill running or queued when its session closes has ended: no\n`turn/completed` follows for it.",
       "properties": {
         "reason": {
           "$ref": "#/$defs/SessionClosedReason",
-          "description": "Which orderly unload path fired."
+          "description": "Which unload path fired."
         },
         "sessionId": {
           "description": "The unloaded session.",
@@ -5967,7 +5979,8 @@
       "enum": [
         "idle",
         "hostShutdown",
-        "leave"
+        "leave",
+        "journalError"
       ],
       "type": "string",
       "x-msp-openness": "open"
@@ -6020,7 +6033,7 @@
       "description": "The open configuration extension object shared by `session/start` and\n`session/resume` (ADR 32760 D1).\n\nUnknown keys are ignored on the wire, never rejected: the live decoder\ntolerates them, and no exported bundle carries `additionalProperties:\nfalse`. The Rust typed model's `deny_unknown_fields` is internal and never\nexported — the closedness export applies nowhere, and the `x-msp-closed`\nopt-in mechanism stays inert. Recognized `mcpServers` values are typed and\nvalidated before they leave the wire boundary.",
       "properties": {
         "developerPrompt": {
-          "description": "Developer instructions for this session only (ADR 32029 D38, stable\nfrom switch piece F2), on `session/start` and `session/resume`. The\ntext is trimmed. A nonblank value replaces the settings-derived\ndeveloper instructions; an omitted member is no override and keeps\nthe full developer context. Explicit `null` and blank text are the\nexplicit clear (the Rust value is an empty string): no override, and\non a host that serves developer instructions they also turn off the\nsession's suppressible developer context (the agent catalog and the\nmemory snapshot). Any other type fails the decode. A host that does\nnot serve developer instructions ignores a valid member.",
+          "description": "Developer instructions for this session only (ADR 32029 D38, stable\nfrom switch piece F2), on `session/start` and `session/resume`. The\ntext is trimmed. A nonblank value replaces the settings-derived\ndeveloper instructions; an omitted member is no override. Explicit\n`null` and blank text are the explicit clear (the Rust value is an\nempty string): no override, and nothing else; the session keeps its\nfull developer context. To turn developer-context blocks off, use the\n`prompt.surfaces` settings. Any other type fails the decode. A host\nthat does not serve developer instructions ignores a valid member.",
           "type": [
             "string",
             "null"
@@ -6834,11 +6847,18 @@
       "type": "object"
     },
     "SessionReasoningEffortChangedParams": {
-      "description": "`session/reasoningEffortChanged` params (tdd SS4.6.9, ADR 31255 D1): a\ndurable reasoning-effort reconfigure record landed (tdd SS3.21). Replace\nwholesale, latest wins; the snapshot carries the latest value (SS4.9.1).",
+      "description": "`session/reasoningEffortChanged` params (tdd SS4.6.9, ADR 31255 D1): a\ndurable reasoning-effort reconfigure or clear record landed (tdd SS3.21).\nReplace wholesale, latest wins; the snapshot carries the latest value\n(SS4.9.1).",
       "properties": {
         "reasoningEffort": {
-          "$ref": "#/$defs/ReasoningEffort",
-          "description": "The new session default: the same closed eight-string tier vocabulary as\n`turn/start`."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReasoningEffort"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The new session default: the same closed eight-string tier vocabulary as\n`turn/start`; `null` when the default was cleared, so the host's\nconfigured default applies again (#143891, owner D331)."
         },
         "sessionId": {
           "description": "The owning session.",
@@ -7106,8 +7126,15 @@
           "type": "string"
         },
         "reasoningEffort": {
-          "$ref": "#/$defs/ReasoningEffort",
-          "description": "The new session default: the closed eight-string tier vocabulary\n`turn/start` carries (SS3.2), spelled identically. Invalid tiers are\ninvalid params. A default of `max` rides provider requests verbatim,\nnever clamped (ADR 28621 D8, ADR 31131 D1)."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReasoningEffort"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The new session default: the closed eight-string tier vocabulary\n`turn/start` carries (SS3.2), spelled identically. Invalid tiers are\ninvalid params. A default of `max` rides provider requests verbatim,\nnever clamped (ADR 28621 D8, ADR 31131 D1). Explicit `null` unsets the\nsession default, so the host's configured default applies again\n(#143891, owner D415). The member is required: omitting it is invalid\nparams, as before."
         },
         "sessionId": {
           "description": "The target session.",
@@ -8929,7 +8956,7 @@
       "type": "object"
     },
     "TokenUsageRefusal": {
-      "description": "`session/tokenUsage.refusal`: what the provider's safety filter said when\nit stopped this completion, so a client can word the refusal the way the\nuser saw it.",
+      "description": "A completion's `refusal`, on `session/tokenUsage` and copied to\n`turn/completed` and `lastTurn` for the turn's last completion: what the\nprovider's safety filter said when it stopped this completion, so a\nclient can word the refusal the way the user saw it.",
       "properties": {
         "category": {
           "description": "The filter's policy category, verbatim (open vocabulary, for example\n`bio`); absent when the provider named none.",
@@ -9148,9 +9175,17 @@
           "$ref": "#/$defs/TurnError",
           "description": "Present when `terminal` is `\"failed\"`, except on a synthesized\nhost-death terminal, which carries `reason` instead (tdd SS4.5.1,\nADR 36635 D2): mid-turn failures reach the client here — never as a\nJSON-RPC error."
         },
+        "finishReason": {
+          "description": "How the run's last model response stopped (tdd SS4.5.1, ADR 118178\nD1): an open string, today `stop`, `length`, `content_filter`,\n`tool_calls` or `other`, from the last `ModelCompleted` record for\nthe run that this view folded, on the first `turn/completed` the\nfold mints for the run, host-death included, whether or not the\ncompletion reported usage. Absent when the view folded none, the\nlast one reported none, or that record sits below the fold's origin\nor in pre-feature saved state; absent means unknown, never `stop`.\nAn unknown word is inert and the terminal stands. This copy is the\nturn-authoritative one; `session/tokenUsage` stays per-completion.",
+          "type": "string"
+        },
         "reason": {
           "description": "The runtime's free-text terminal reason, verbatim. Display and\ndiagnostics only; never branch on it.",
           "type": "string"
+        },
+        "refusal": {
+          "$ref": "#/$defs/TokenUsageRefusal",
+          "description": "The provider safety filter's refusal details (tdd SS4.5.1, ADR\n118178 D1): present exactly when `finishReason` is `content_filter`\nand that same `ModelCompleted` record carries one, so a completion\nrecorded before the refusal member serves the reason alone."
         },
         "sessionId": {
           "description": "The owning session.",
@@ -10955,7 +10990,7 @@
       }
     ]
   },
-  "compatibilityEpoch": 0,
+  "compatibilityEpoch": 1,
   "description": "Muse Session Protocol (MSP) v1 wire schema bundle, rendered from the tbh-protocol schema model (spec 206). Generated; do not edit.",
   "errors": [
     {

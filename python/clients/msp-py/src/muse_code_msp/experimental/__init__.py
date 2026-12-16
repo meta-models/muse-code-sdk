@@ -114,7 +114,7 @@ BODY_COMPLETION_CORRELATION_KNOWN_VALUES: Final[tuple[str, ...]] = ("resolved", 
 
 # A grantable capability name. Open: the experimental-only `rawLog` entry joins the stable domain as an additive open-enum extension when it graduates — closed would make that a retype.
 CapabilityName = str  # open enum: unknown values stay representable
-CAPABILITY_NAME_KNOWN_VALUES: Final[tuple[str, ...]] = ("userShell", "sessionMcp", "sessionListStream", "feedback", "computerUseSetup", "computerUseHostSetup", "sessionRename", "peerMessaging", "rawLog", "rawLogPhysical", "journal", "daemonVacate", "launchContext", "runningHooks", "pluginReplyCalls", "computerUseLiveView", "skillProvider", "sessionMcpCallPolicy",)
+CAPABILITY_NAME_KNOWN_VALUES: Final[tuple[str, ...]] = ("userShell", "sessionMcp", "sessionListStream", "feedback", "computerUseSetup", "computerUseHostSetup", "sessionRename", "peerMessaging", "rawLog", "rawLogPhysical", "journal", "daemonVacate", "launchContext", "runningHooks", "pluginReplyCalls", "computerUseLiveView", "skillProvider", "sessionMcpCallPolicy", "feedbackSolicitation",)
 
 # The language a Code Mode cell ran in. Open: values are lowercase VS Code language identifiers, and only `javascript` (the V8 engine) is minted today.
 CodeModeLanguage = str  # open enum: unknown values stay representable
@@ -133,7 +133,7 @@ COMMAND_STATUS_KNOWN_VALUES: Final[tuple[str, ...]] = ("accepted",)
 
 # `session/compact`'s ack status: the one method that may answer `noop` in addition to the `accepted`. A noop is a success, not an error, and it is durably settled like any other outcome.
 CompactStatus = str  # open enum: unknown values stay representable
-COMPACT_STATUS_KNOWN_VALUES: Final[tuple[str, ...]] = ("accepted", "noop", "queued",)
+COMPACT_STATUS_KNOWN_VALUES: Final[tuple[str, ...]] = ("accepted", "noop", "queued", "steered",)
 
 # Compaction outcome. Open.
 CompactionOutcome = str  # open enum: unknown values stay representable
@@ -171,6 +171,10 @@ COMPUTER_USE_STREAM_CLOSE_REASON_KNOWN_VALUES: Final[tuple[str, ...]] = ("unused
 ContextPressureLevel = str  # open enum: unknown values stay representable
 CONTEXT_PRESSURE_LEVEL_KNOWN_VALUES: Final[tuple[str, ...]] = ("normal", "warning", "blocked",)
 
+# The `crashCancelledCalls` discriminator. Open enum, values `tool` and `userShell`.
+CrashCancelledCallKind = str  # open enum: unknown values stay representable
+CRASH_CANCELLED_CALL_KIND_KNOWN_VALUES: Final[tuple[str, ...]] = ("tool", "userShell",)
+
 # Why a session's drive holder changed. **Open**: a newer host may add a reason; a client keeps an unknown word and treats the frame as a holder change. No `started`: every `session/start`, `fork` and `sideChat` already broadcasts `session/started`, and the starter drives by construction.
 DriveChangedReason = str  # open enum: unknown values stay representable
 DRIVE_CHANGED_REASON_KNOWN_VALUES: Final[tuple[str, ...]] = ("requested", "released", "resumed", "lapsed",)
@@ -192,6 +196,10 @@ EventLogDegradedCode = Literal["enospc"]
 
 # `feedback/submit` classification: the four TUI classes in camelCase wire spelling. **Closed**: a client-selected param vocabulary.
 FeedbackClassification = Literal["bug", "badResult", "goodResult", "other"]
+
+# `feedback/solicited` occasion: the boundary the ask rides. **Open**: a server-produced vocabulary, so a client that does not know a value ignores the notification.
+FeedbackSolicitationOccasion = str  # open enum: unknown values stay representable
+FEEDBACK_SOLICITATION_OCCASION_KNOWN_VALUES: Final[tuple[str, ...]] = ("turnSettle", "compactionWait",)
 
 # `feedback/submit` result `outcome`: how one confirmed submit resolved, mirroring the TUI `FeedbackSubmitOutcome` taxonomy. **Open**: a server-produced result vocabulary — an older client reading a newer value it does not know follows the open-enum tolerance rule instead of rejecting it.
 FeedbackSubmitOutcome = str  # open enum: unknown values stay representable
@@ -317,6 +325,10 @@ ModelCompleteRole = Literal["user", "assistant"]
 # Why the model stopped on a `completed` call. **Open**: a server-produced word, so a word a newer host adds decodes to `Unknown`.
 ModelCompleteStopReason = str  # open enum: unknown values stay representable
 MODEL_COMPLETE_STOP_REASON_KNOWN_VALUES: Final[tuple[str, ...]] = ("end", "maxTokens",)
+
+# What triggered a fallback switch. Open: a newer host's word decodes to `Unknown` and re-encodes verbatim.
+ModelFallbackTrigger = str  # open enum: unknown values stay representable
+MODEL_FALLBACK_TRIGGER_KNOWN_VALUES: Final[tuple[str, ...]] = ("refused",)
 
 # One `needsInputReasons` reason: why a loaded session's input is needed. Open on the wire — clients MUST ignore unknown values; future reasons are additive. The reasons are a pure projection of the pending-request fold's answer in PR 1 (the same read that derives `attention`); `admissionPending` is deliberately not a reason.
 NeedsInputReason = str  # open enum: unknown values stay representable
@@ -523,7 +535,11 @@ SANDBOX_UNAVAILABLE_REASON_KNOWN_VALUES: Final[tuple[str, ...]] = ("userNamespac
 
 # The closed-reason vocabulary. Server-produced and published OPEN by owner ruling — the menu-B pick, which settles that this notification reason enum publishes open rather than resting on E2's result-vocabulary rule by analogy. A crash is deliberately not a reason, because a crash emits no notification at all.
 SessionClosedReason = str  # open enum: unknown values stay representable
-SESSION_CLOSED_REASON_KNOWN_VALUES: Final[tuple[str, ...]] = ("idle", "hostShutdown", "leave", "vacated",)
+SESSION_CLOSED_REASON_KNOWN_VALUES: Final[tuple[str, ...]] = ("idle", "hostShutdown", "leave", "journalError", "vacated",)
+
+# How `developerPrompt` changes the session's developer text. Open: only `replace` exists now and more modes may follow, so a word this build does not know decodes to `Unknown` and the host refuses it for meaning (`commandRejected` reason `developer_prompt_mode_unsupported`), never as a decode failure.
+SessionDeveloperPromptMode = str  # open enum: unknown values stay representable
+SESSION_DEVELOPER_PROMPT_MODE_KNOWN_VALUES: Final[tuple[str, ...]] = ("replace",)
 
 # Whether this host writes its sessions to disk. A property of the host process, fixed at construction and identical for every session and every connection it serves — never requested, granted, or negotiated, which is why it is not a capability. Open: the unrepresented degraded state has candidate resolutions that add a third value here, so closed would make that a breaking change.
 SessionDurability = str  # open enum: unknown values stay representable
@@ -639,6 +655,9 @@ TOOL_RECEIPT_OPERATION_KNOWN_VALUES: Final[tuple[str, ...]] = ("create", "delete
 # What the operation did. Open, and a **single shared vocabulary**: a value appearing in two families means the same thing in both, which is why the permitted `status` values are bound to the value here rather than per family.
 ToolReceiptOutcome = str  # open enum: unknown values stay representable
 TOOL_RECEIPT_OUTCOME_KNOWN_VALUES: Final[tuple[str, ...]] = ("created", "duplicate", "deleted", "missing", "listed", "rejected", "completed", "pending", "failed", "timedOut", "cancelled",)
+
+# Where a `turn/start` input came from. Client-spelled, so closed: an unknown value is invalid params.
+TurnClientOrigin = Literal["composer"]
 
 # Turn failure classes. Open.
 TurnErrorKind = str  # open enum: unknown values stay representable
@@ -1609,6 +1628,17 @@ class ContinuePausedSource(TypedDict):
     sourceInstanceId: str
 
 
+class _CrashCancelledCallBase(TypedDict):
+    kind: CrashCancelledCallKind
+
+
+class CrashCancelledCall(_CrashCancelledCallBase, total=False):
+    """One `crashCancelledCalls` entry on `session/resume`: a call a crash cut off, whose outcome is unknown — it may have run. The protocol defines two kind-discriminated entry shapes (`{kind: \"tool\", name}` / `{kind: \"userShell\", commandText}`). This type is one flat object with both members optional, as for `PendingRequestPointer`, because the v1 model names no object-variant union; the serialized JSON is the same, but the published schema also accepts `{\"kind\":\"tool\",\"commandText\":…}` and an entry carrying neither member. A host never serves either. A client skips an entry it cannot name — a kind it does not know, or one missing its kind's member — and still shows the rest."""
+
+    commandText: str
+    name: str
+
+
 class CronQuarantine(TypedDict):
     """`cronQuarantine` on `session/resume`: this resume's own load opened the session cron store and quarantined a corrupt database."""
 
@@ -1718,12 +1748,16 @@ class EffectiveApprovalModeState(TypedDict):
     source: ApprovalModeSource
 
 
-class EffectiveModel(TypedDict):
-    """The latest effective-model fact in the snapshot."""
-
+class _EffectiveModelBase(TypedDict):
     modelId: str
     providerId: str | None
     source: ModelChangeSource
+
+
+class EffectiveModel(_EffectiveModelBase, total=False):
+    """The latest effective-model fact in the snapshot."""
+
+    fallback: ModelFallbackCause
 
 
 class _EffectivePermissionStateBase(TypedDict):
@@ -1765,6 +1799,7 @@ class ErrorData(_ErrorDataBase, total=False):
     details: dict[str, Any]
     earliestCursor: str | None
     failureKind: str
+    forkValidationError: str
     gate: str
     index: int
     itemId: str
@@ -1820,6 +1855,15 @@ class ExternalWaitView(TypedDict, total=False):
     """The live host-declared external wait as served on a `Session` object (`Session.externalWait`): present exactly while a declaration is live for the loaded session, absent otherwise. Absence is never fabricated — an unloaded row carries no member."""
 
     reason: str
+
+
+class FeedbackSolicitedParams(TypedDict):
+    """`feedback/solicited` params: the host asks an attached client to suggest its own feedback flow. Outside the view stream: no `viewCursor`, no `sourceRange`, no acknowledgement, and no replay or restatement on resume. Delivered only to connections holding the `feedbackSolicitation` capability."""
+
+    message: str
+    occasion: FeedbackSolicitationOccasion
+    sessionId: str
+    solicitationId: str
 
 
 class _FeedbackSubmitParamsBase(TypedDict):
@@ -2174,6 +2218,7 @@ class Item(_ItemBase, total=False):
     strategyId: str
     subagentId: str
     summarizedThrough: str
+    summarizerUsage: TokenUsage
     summary: list[str]
     taskId: str
     terminalRowAfterItemId: str
@@ -2192,6 +2237,7 @@ class Item(_ItemBase, total=False):
     usage: TokenUsage
     visibleOutput: str
     wakeSourceDescriptions: list[str]
+    watchStarted: bool
     workId: str
     workflowRunId: str
     workspacePlacement: WorkspacePlacement
@@ -2484,7 +2530,9 @@ class LastTurn(_LastTurnBase, total=False):
     """The last `turn/completed` the session-view fold applied, restated on `session/resume` and `session/read` so a reopened session can report a failed last turn."""
 
     error: TurnError
+    finishReason: str
     reason: str
+    refusal: TokenUsageRefusal
 
 
 class LaunchContext(TypedDict):
@@ -2952,6 +3000,25 @@ class ModelDescribedReasoningEffort(_ModelDescribedReasoningEffortBase, total=Fa
     """One described reasoning-effort tier of a `model/list` row: a selectable tier plus the catalog's display string for it when declared."""
 
     description: str
+
+
+class ModelFallbackCause(TypedDict):
+    """Why the model changed by policy: the model a refusal switched away from. The provider never changes, so it is the event's `providerId`."""
+
+    fromModelId: str
+    trigger: ModelFallbackTrigger
+
+
+class ModelFallbackPolicy(TypedDict):
+    """The fallback policy: the current model's exact `modelId` maps to the model a refusal switches to on the same provider and profile. `{\"models\":{}}` is set but empty and switches nothing."""
+
+    models: dict[str, ModelFallbackTarget]
+
+
+class ModelFallbackTarget(TypedDict):
+    """The model one policy entry falls back to. Provider and profile are always the current ones, resolved as `session/setModel` resolves a selection that omits them."""
+
+    modelId: str
 
 
 class ModelIdRefusal(TypedDict):
@@ -3569,6 +3636,8 @@ class _PluginInstallResultBase(TypedDict):
 class PluginInstallResult(_PluginInstallResultBase, total=False):
     """`plugin/install` result: the ack envelope plus the installed receipt."""
 
+    fetchedMarketplace: str
+    keptInUseNotice: str
     warning: str
 
 
@@ -4310,7 +4379,7 @@ class SessionClearExternalWaitResult(TypedDict):
 
 
 class SessionClosedParams(TypedDict):
-    """`session/closed` params: a loaded session was unloaded from this host, broadcast to every initialized connection. After it, the session is `notLoaded`; the log remains on disk and `session/resume` reloads it. A crash emits nothing — only the orderly unload paths do (idle unload, host shutdown and a released `session/leave`), and each writes the durable `SessionEnd` record first."""
+    """`session/closed` params: a loaded session was unloaded from this host, broadcast to every initialized connection. After it, the session is `notLoaded`; the log remains on disk and `session/resume` reloads it. A crash emits nothing — only the orderly unload paths do (idle unload, host shutdown and a released `session/leave`), and each writes the durable `SessionEnd` record first. The one exception is a journal fail-stop: the session's writer can no longer write, so that close writes no `SessionEnd`, and the next open infers a crash end from the store. A turn still running or queued when its session closes has ended: no `turn/completed` follows for it."""
 
     reason: SessionClosedReason
     sessionId: str
@@ -4350,6 +4419,7 @@ class SessionConfig(TypedDict, total=False):
     maxToolOutputBytes: int
     mcpServers: dict[str, SessionMcpServerConfig]
     modelEndpointTransportOverride: SessionModelEndpointTransportOverride
+    modelFallback: ModelFallbackPolicy
     settingsOverrides: SessionSettingsOverrides
 
 
@@ -4417,7 +4487,9 @@ class SessionEndpointProviders(TypedDict, total=False):
     """AC-D5: `providers` of the transport override. Closed: a provider this version does not name fails the decode."""
 
     anthropic: SessionEndpointProviderOverride
+    google: SessionEndpointProviderOverride
     meta: SessionEndpointProviderOverride
+    openai: SessionEndpointProviderOverride
 
 
 class _SessionEventLogDegradedParamsBase(TypedDict):
@@ -4601,6 +4673,9 @@ class SessionLoadWarning(_SessionLoadWarningBase, total=False):
 
     items: list[SessionLoadWarningItem]
     keys: list[str]
+    mode: ApprovalMode
+    profileId: str | None
+    requestedMode: ApprovalMode
 
 
 class SessionLoadWarningItem(TypedDict):
@@ -4631,15 +4706,19 @@ class SessionMcpCallPolicy(TypedDict, total=False):
     toolTimeoutSec: float
 
 
-class SessionModelChangedParams(TypedDict):
-    """`session/modelChanged` params: a durable model-selection record landed."""
-
+class _SessionModelChangedParamsBase(TypedDict):
     modelId: str
     providerId: str | None
     sessionId: str
     source: ModelChangeSource
     sourceRange: SourceRange
     viewCursor: str
+
+
+class SessionModelChangedParams(_SessionModelChangedParamsBase, total=False):
+    """`session/modelChanged` params: a durable model-selection record landed."""
+
+    fallback: ModelFallbackCause
 
 
 class SessionModelEndpointTransportOverride(TypedDict, total=False):
@@ -4655,6 +4734,15 @@ class SessionModelEndpointTransportOverride(TypedDict, total=False):
     httpHeaders: dict[str, str]
     providers: SessionEndpointProviders
     proxy: str
+
+
+class SessionModelFallbackChangedParams(TypedDict):
+    """`session/modelFallbackChanged` params: the standard view-event envelope whose source range covers the retained policy record, plus the policy."""
+
+    policy: ModelFallbackPolicy
+    sessionId: str
+    sourceRange: SourceRange
+    viewCursor: str
 
 
 class SessionModelRouteUnservedParams(TypedDict):
@@ -4759,9 +4847,9 @@ class SessionReadResult(_SessionReadResultBase, total=False):
 
 
 class SessionReasoningEffortChangedParams(TypedDict):
-    """`session/reasoningEffortChanged` params: a durable reasoning-effort reconfigure record landed. Replace wholesale, latest wins; the snapshot carries the latest value."""
+    """`session/reasoningEffortChanged` params: a durable reasoning-effort reconfigure or clear record landed. Replace wholesale, latest wins; the snapshot carries the latest value."""
 
-    reasoningEffort: ReasoningEffort
+    reasoningEffort: ReasoningEffort | None
     sessionId: str
     source: ReasoningEffortChangeSource
     sourceRange: SourceRange
@@ -4868,6 +4956,7 @@ class SessionResumeParams(_SessionResumeParamsBase, total=False):
     config: SessionConfig
     continuePausedSource: ContinuePausedSource | None
     cursor: str | None
+    cwd: str
     excludeItems: bool
     history: HistoryPreference
     limits: SessionLimitsChoice
@@ -4895,6 +4984,7 @@ class SessionResumeResult(_SessionResumeResultBase, total=False):
     appliedBuiltInTools: list[str]
     autoRecovery: AutoRecovery
     blockedPrompt: BlockedPrompt
+    crashCancelledCalls: list[CrashCancelledCall]
     cronQuarantine: CronQuarantine
     lastTurn: LastTurn
     missingPredecessor: MissingPredecessor
@@ -4954,6 +5044,33 @@ class SessionSetApprovalRulesResult(TypedDict):
     status: CommandStatus
 
 
+class _SessionSetDeveloperPromptParamsBase(TypedDict):
+    commandId: str
+    mode: SessionDeveloperPromptMode
+    sessionId: str
+
+
+class SessionSetDeveloperPromptParams(_SessionSetDeveloperPromptParamsBase, total=False):
+    """`session/setDeveloperPrompt` params. Same `commandId` idempotency as the other session setters: a replay with the same text answers `accepted` again and writes nothing; the same id with other text is `commandRejected` reason `command_id_conflict`. Blank text is a clear and replays like text; an absent or `null` `developerPrompt` writes nothing, so its replay is trivially accepted."""
+
+    developerPrompt: str | None
+
+
+class SessionSetDeveloperPromptResult(TypedDict):
+    """`session/setDeveloperPrompt` result: the ack. The text is durable on ack and applies to turns admitted after it."""
+
+    commandId: str
+    status: CommandStatus
+
+
+class SessionSetModelFallbackParams(TypedDict):
+    """`session/setModelFallback` params: replace this session's policy."""
+
+    commandId: str
+    policy: ModelFallbackPolicy
+    sessionId: str
+
+
 class SessionSetModelParams(TypedDict):
     """`session/setModel` params: the model-picker gesture. The selection is durable and applies to subsequent model calls."""
 
@@ -4990,7 +5107,7 @@ class SessionSetReasoningEffortParams(TypedDict):
     """`session/setReasoningEffort` params: set the session's standing reasoning-effort default. A turn carrying its own `reasoningEffort` overrides it for that turn only; the default overrides the host's configured default. Same accept/reject and `commandId` idempotency shape as `session/setModel`."""
 
     commandId: str
-    reasoningEffort: ReasoningEffort
+    reasoningEffort: ReasoningEffort | None
     sessionId: str
 
 
@@ -5060,6 +5177,7 @@ class SessionStartParams(_SessionStartParamsBase, total=False):
     approvalRules: list[ClientApprovalRule]
     clear: bool
     config: SessionConfig
+    cwd: str
     defaultNode: str
     limits: SessionLimitsChoice
     modelId: str
@@ -5176,11 +5294,15 @@ class SessionViewHealthChangedParams(_SessionViewHealthChangedParamsBase, total=
     noneReason: HistoryNoneReason
 
 
-class SessionWorktree(TypedDict):
-    """The Session `worktree` member: path and origin only — the branch stays in the existing `branch` member."""
-
+class _SessionWorktreeBase(TypedDict):
     origin: WorktreeOrigin
     path: str
+
+
+class SessionWorktree(_SessionWorktreeBase, total=False):
+    """The Session `worktree` member: path and origin, plus the folder the session runs in when the run's TUI named its launch folder — the branch stays in the existing `branch` member."""
+
+    cwd: str
 
 
 class SettingsReadParams(TypedDict, total=False):
@@ -5287,13 +5409,18 @@ class SkillChangedParams(TypedDict):
     sessionId: str
 
 
-class SkillImportCounts(TypedDict):
-    """The four receipt-list lengths: a client renders counts without walking lists."""
-
+class _SkillImportCountsBase(TypedDict):
     failed: int
     installed: int
     quarantined: int
     skipped: int
+
+
+class SkillImportCounts(_SkillImportCountsBase, total=False):
+    """The four receipt-list lengths: a client renders counts without walking lists."""
+
+    alreadyImported: int
+    invalid: int
 
 
 class SkillImportFailure(TypedDict):
@@ -5316,11 +5443,15 @@ class SkillImportParams(_SkillImportParamsBase, total=False):
     force: bool
 
 
-class SkillImportQuarantine(TypedDict):
-    """One quarantined import candidate: kept, not loaded."""
-
+class _SkillImportQuarantineBase(TypedDict):
     id: str
     reasons: list[str]
+
+
+class SkillImportQuarantine(_SkillImportQuarantineBase, total=False):
+    """One quarantined import candidate: kept, not loaded."""
+
+    path: str
 
 
 class SkillImportResult(TypedDict):
@@ -5467,6 +5598,21 @@ class SkillProviderUpdatedResult(_SkillProviderUpdatedResultBase, total=False):
     resync: bool
 
 
+class SkillReloadParams(TypedDict):
+    """`skill/reload` params: rescan the session's skill directories and plugin skill sources. Experimental: the stable bundle strips this."""
+
+    commandId: str
+    sessionId: str
+
+
+class SkillReloadResult(TypedDict):
+    """`skill/reload` result: the ack envelope plus whether the reload's detection found a change. Experimental: the stable bundle strips this."""
+
+    changed: bool
+    commandId: str
+    status: CommandStatus
+
+
 class SkillSetActivationParams(TypedDict):
     """`skill/setActivation` params: turn one skill on or off in any scope through the single `SkillsService::set_activation` seam."""
 
@@ -5514,6 +5660,7 @@ class SnapshotState(_SnapshotStateBase, total=False):
     """The complete folded view at the snapshot cursor. Additive-optional evolution applies exactly as everywhere else; unknown members MUST be ignored, and preserved if re-serialized."""
 
     contextUsage: ContextUsage
+    modelFallback: ModelFallbackPolicy
     monitorInbox: list[MonitorInboxSnapshotEntry]
     name: str | None
     reasoningEffort: ReasoningEffortState
@@ -5894,7 +6041,7 @@ class _TokenUsageRefusalBase(TypedDict):
 
 
 class TokenUsageRefusal(_TokenUsageRefusalBase, total=False):
-    """`session/tokenUsage.refusal`: what the provider's safety filter said when it stopped this completion, so a client can word the refusal the way the user saw it."""
+    """A completion's `refusal`, on `session/tokenUsage` and copied to `turn/completed` and `lastTurn` for the turn's last completion: what the provider's safety filter said when it stopped this completion, so a client can word the refusal the way the user saw it."""
 
     category: str
 
@@ -5947,7 +6094,9 @@ class TurnCompletedParams(_TurnCompletedParamsBase, total=False):
     byClient: ClientInfo
     durationMs: int
     error: TurnError
+    finishReason: str
     reason: str
+    refusal: TokenUsageRefusal
     timeToFirstTokenMs: int
     usage: TokenUsage
 
@@ -6098,6 +6247,7 @@ class _TurnStartParamsBase(TypedDict):
 class TurnStartParams(_TurnStartParamsBase, total=False):
     """`turn/start` params. `turn/start.providerRequestOptions` is deliberately absent: **RULED to stay off the published schema.** The schema is the contract, and a free-form-object node kind is revisited only if the experimental field graduates."""
 
+    clientOrigin: TurnClientOrigin
     displayText: str
     ifBusy: IfBusy
     reasoningEffort: ReasoningEffort
@@ -6919,7 +7069,9 @@ METHODS: Final[dict[str, MethodSpec]] = {
     "session/rewindRead": {"description": "Reads rewind availability/source state, with an optional work census and passive attempt observation: no lease, no load, no resume, no selection change.", "params": "RewindReadParams", "result": "RewindReadResult"},
     "session/rewindReadInput": {"description": "Reads the selected rewind point's exact current text refill in bounded chunks: no lease, no load, no resume.", "params": "RewindReadInputParams", "result": "RewindReadInputResult"},
     "session/setApprovalMode": {"description": "Selects a preconfigured approval enforcement mode mid-session; select, never create.", "params": "SessionSetApprovalModeParams", "result": "SessionSetApprovalModeResult"},
+    "session/setDeveloperPrompt": {"description": "Replaces a loaded session's per-session developer text (`mode` `replace`, the one mode so far); journaled as the session's developer-instructions update, it applies from the next turn admitted after the ack while a running turn keeps its text.", "params": "SessionSetDeveloperPromptParams", "result": "SessionSetDeveloperPromptResult"},
     "session/setModel": {"description": "Reconfigures the session's model; the selection is durable and applies to subsequent model calls.", "params": "SessionSetModelParams", "result": "SessionSetModelResult"},
+    "session/setModelFallback": {"description": "Replaces the session's per-model fallback policy; accepted only after the policy is retained. A host that does not apply the policy does not serve it.", "params": "SessionSetModelFallbackParams", "result": "SessionSetModelResult"},
     "session/setPermissionProfile": {"description": "Selects a preconfigured permission profile mid-session; select, never create.", "params": "SessionSetPermissionProfileParams", "result": "SessionSetPermissionProfileResult"},
     "session/setReasoningEffort": {"description": "Sets the session's standing reasoning-effort default; a turn carrying its own tier overrides it for that turn only.", "params": "SessionSetReasoningEffortParams", "result": "SessionSetReasoningEffortResult"},
     "session/sideChat": {"description": "Opens a side chat from a loaded main session, with durable provenance.", "params": "SessionSideChatParams", "result": "SessionSideChatResult"},
@@ -6931,6 +7083,7 @@ METHODS: Final[dict[str, MethodSpec]] = {
     "settings/writeValue": {"description": "Writes one host-owned key path's absolute value (null clears the member to absent); answers the folded effective value.", "params": "SettingsWriteValueParams", "result": "SettingsWriteValueResult"},
     "skill/import": {"description": "Imports foreign skills from the host's own `claude | codex` dirs through the single `SkillsService::import_skills` seam; answers per-skill installed/quarantined/skipped/failed plus counts. `commandId`-idempotent (including `dryRun` previews); each successful write is a `skill/changed` detection point.", "params": "SkillImportParams", "result": "SkillImportResult"},
     "skill/list": {"description": "Reads the session's user-invocable skill rows — one per typed-invocable shortcut spelling, the predicate and shared name resolution by call-through; a query, not a command.", "params": "SkillListParams", "result": "SkillListResult"},
+    "skill/reload": {"description": "Rescans the session's skill directories and plugin skill sources, rebuilds the catalog and admission snapshot, then runs the `skill/changed` detection; answers whether it found a change. `commandId`-idempotent on the skill-write ledger.", "params": "SkillReloadParams", "result": "SkillReloadResult"},
     "skill/setActivation": {"description": "Writes one skill's activation in any scope through the single `SkillsService::set_activation` seam; answers the applied state plus `previous`. `commandId`-idempotent; each successful write is a `skill/changed` detection point.", "params": "SkillSetActivationParams", "result": "SkillSetActivationResult"},
     "skillProvider/updated": {"description": "Pushes a change to the root session's provider catalog: a delta on `baseRevision`, or a `snapshot`. A base mismatch answers `resync: true` and the host lists again; no `commandId`, no durable record.", "params": "SkillProviderUpdatedParams", "result": "SkillProviderUpdatedResult"},
     "subagent/close": {"description": "Owner-close a child; the terminal mapping folds per the protocol spec.", "params": "SubagentOwnerReasonParams", "result": "CommandAcceptedResult"},
@@ -6983,6 +7136,7 @@ NOTIFICATIONS: Final[dict[str, NotificationSpec]] = {
     "computerUse/preview/frame": {"description": "A new picture of a window an open stream captures, scaled to the subscription's limits and sent as JPEG, while the connection subscribes to the session's live view: only to a connection holding computerUseLiveView; outside the view stream, nothing written.", "params": "ComputerUsePreviewFrameParams"},
     "computerUseSetup/changed": {"description": "A computerUseSetup/read or /start observed a session's setup state differ from the last one sent for it, including inProgress when a start begins and the state it settles in. Without sessionId it carries the host's own setup state, delivered only with computerUseHostSetup.", "params": "ComputerUseSetupChanged"},
     "cua/lockChanged": {"description": "A session lost or acquired the per-Mac Computer Use lock: lost (takenOver, reaped, released or lapsed) to the old owner's session, acquired to the new owner's, each with the lock epoch. Only computerUseSetup holders that follow the session receive it.", "params": "CuaLockChanged"},
+    "feedback/solicited": {"description": "The host suggests the client's own feedback flow for a root session, with an occasion and one line of host-owned copy: to the connections attached to that session's view that hold the feedbackSolicitation capability; outside the view stream, no viewCursor, no acknowledgement, nothing written or replayed.", "params": "FeedbackSolicitedParams"},
     "initialized": {"description": "Client-to-server notification closing the handshake; no params.", "params": None},
     "item/completed": {"description": "An item reached its terminal state: the authoritative final object.", "params": "ItemCompletedParams"},
     "item/delta": {"description": "Streaming append to an open item's field path (ephemeral-sourced, no sourceRange; opt-out-able).", "params": "ItemDeltaParams"},
@@ -7020,6 +7174,7 @@ NOTIFICATIONS: Final[dict[str, NotificationSpec]] = {
     "session/listChanged": {"description": "The changed session/list row, full-row replace; opt-in per connection via the sessionListStream capability, never subscription-gated.", "params": "SessionListChangedParams"},
     "session/logFlushDegraded": {"description": "A run's turn-end session-log flush on the host degraded or failed: pushed to the connections attached to the session's view when the run's terminal folded; outside the view stream, no viewCursor.", "params": "SessionLogFlushDegradedParams"},
     "session/modelChanged": {"description": "A durable model selection took effect.", "params": "SessionModelChangedParams"},
+    "session/modelFallbackChanged": {"description": "A durable model-fallback policy change took effect.", "params": "SessionModelFallbackChangedParams"},
     "session/modelRouteUnserved": {"description": "An accepted login credential update installed a provider that cannot serve the session's standing model route; the standing selection is unchanged and a routable session/setModel repairs it.", "params": "SessionModelRouteUnservedParams"},
     "session/nameChanged": {"description": "A durable session-name record landed (rename or first naming): the fold of the session_name record.", "params": "SessionNameChangedParams"},
     "session/permissionProfileChanged": {"description": "The active permission profile changed: the fold of the durable reconfigure audit fact.", "params": "SessionPermissionProfileChangedParams"},
@@ -7105,4 +7260,4 @@ ERRORS: Final[tuple[ErrorSpec, ...]] = (
     {"code": -32082, "kind": "usageRefreshFailed", "retryable": False, "overrideKinds": ()},
 )
 
-GRANTABLE_CAPABILITIES: Final[tuple[str, ...]] = ("userShell", "sessionMcp", "sessionListStream", "feedback", "computerUseSetup", "computerUseHostSetup", "sessionRename", "rawLog", "peerMessaging", "rawLogPhysical", "daemonVacate", "launchContext", "runningHooks", "pluginReplyCalls", "computerUseLiveView", "sessionMcpCallPolicy",)
+GRANTABLE_CAPABILITIES: Final[tuple[str, ...]] = ("userShell", "sessionMcp", "sessionListStream", "feedback", "computerUseSetup", "computerUseHostSetup", "sessionRename", "rawLog", "peerMessaging", "rawLogPhysical", "daemonVacate", "launchContext", "runningHooks", "pluginReplyCalls", "computerUseLiveView", "sessionMcpCallPolicy", "feedbackSolicitation",)

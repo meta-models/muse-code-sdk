@@ -129,6 +129,7 @@ impl SessionClosedReason {
             Self::HostShutdown => "hostShutdown",
             Self::Leave => "leave",
             Self::Vacated => "vacated",
+            Self::JournalError => "journalError",
             Self::Unknown(value) => value,
         }
     }
@@ -154,6 +155,7 @@ impl<'de> Deserialize<'de> for SessionClosedReason {
             "hostShutdown" => Self::HostShutdown,
             "leave" => Self::Leave,
             "vacated" => Self::Vacated,
+            "journalError" => Self::JournalError,
             _ => Self::Unknown(value),
         })
     }

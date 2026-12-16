@@ -146,6 +146,7 @@ export {
   MuseForeignSessionError,
   MuseGapFillError,
   MuseHostDiscoveryError,
+  MuseSessionClosedError,
   MuseSessionDiscardedError,
   PermissionProfileNotApplied,
 } from "./errors.js";

@@ -8,6 +8,8 @@
  * those strings into the package's contract.
  */
 
+import type { SessionClosedReason } from "@muse-code/msp";
+
 /**
  * The session was discarded after an ephemeral host's abnormal death, and the
  * operation attempted would either resurrect it or replay against a new host
@@ -17,6 +19,27 @@ export class MuseSessionDiscardedError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "MuseSessionDiscardedError";
+  }
+}
+
+/**
+ * The session closed while this turn was still open, or before it was claimed
+ * (#107860). A closed session is `notLoaded`, so the host sends no
+ * `turn/completed` for a turn whose session it unloaded. `reason` is the
+ * close's wire word, kept verbatim (an open enum: a newer host's word, such as
+ * the `journalError` a journal fail-stop will send, is kept as sent); a close
+ * with no string reason reads `"unknown"`. `session/resume` (or
+ * `Session.reload`) reopens the session.
+ */
+export class MuseSessionClosedError extends Error {
+  readonly sessionId: string;
+  readonly reason: SessionClosedReason;
+
+  constructor(sessionId: string, reason: SessionClosedReason) {
+    super(`session ${sessionId} closed (${reason}) before this turn ended; resume the session to continue`);
+    this.name = "MuseSessionClosedError";
+    this.sessionId = sessionId;
+    this.reason = reason;
   }
 }
 

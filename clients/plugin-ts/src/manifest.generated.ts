@@ -1,4 +1,4 @@
-// Muse Code plugin API 1.1: the manifest's types, a command's call, the muse/plugin messages, the actions, a view's messages, the TUI's messages and widget trees, the model call, the data layer, and the hook call.
+// Muse Code plugin API 1.1: the manifest's types, a command's call, the muse/plugin messages, the actions, a view's messages, the TUI's messages and widget trees, the model call, the data layer, the hook call, and the TUI's session list, session events and session control.
 // Generated from api/schema by npm run gen; do not edit.
 
 /**
@@ -218,14 +218,21 @@ export type StableCapability =
 export type ProposedCapability = "composer.attach" | "data.projects" | "data.turns" | "data.toolCalls" | "secrets.own" | "model" | "hooks.session" | "hooks.prompt" | "hooks.tool" | "services" | "sessions.mark";
 
 /**
- * A capability that the Muse terminal app (TUI) serves, Proposed: a plugin lists its proposal, and the TUI turns it on
- * only behind its `tui_plugins` gate. `status` sets the plugin's short status lines (`status@1`): the TUI shows them in
- * its status bar, and Muse Code Desktop in a row under the composer, in the builds that its staged proposal reaches.
- * `terminal` runs the commands of the plugin's `Terminal` elements (`terminal@1`): the TUI paints the screen of each
- * command and sends it the keys that the person types into its focused element, so the command that the plugin chooses
- * reads those keys.
+ * A capability that the Muse terminal app (TUI) serves, only behind its `tui_plugins` gate. Each one but
+ * `sessions.control` is Proposed: a plugin lists its proposal too. `status` sets the plugin's short status lines
+ * (`status@1`): the TUI shows them in its status bar, and Muse Code Desktop in a row under the composer, in the builds
+ * that its staged proposal reaches. `terminal` runs the commands of the plugin's `Terminal` elements (`terminal@1`):
+ * the TUI paints the screen of each command. A `Terminal` takes no focus yet, so no key that the person types reaches
+ * its command. `sessions.read` lists the Muse sessions that run on this
+ * computer and follows that list and the events of a session (`sessions.read@1`). `sessions.control` sends messages to
+ * those sessions, answers their questions, and starts and stops sessions (`sessions.control@1`). It is Stable (owner
+ * decision D46), so a plugin that holds it needs no proposal. `plugins.read` reads the plugins and the marketplaces of
+ * the session's host over MSP, opens the TUI's own review of a plugin and follows the host's plugin changes
+ * (`plugins.read@1`). `plugins.manage` asks the host to install a marketplace plugin, to turn a plugin on or off and to
+ * update a marketplace, each after the person confirms it in the TUI (`plugins.manage@1`). Only the TUI of a Meta build
+ * serves the two.
  */
-export type TuiCapability = "status" | "terminal";
+export type TuiCapability = "status" | "terminal" | "sessions.read" | "sessions.control" | "plugins.read" | "plugins.manage";
 
 /** An app service the plugin uses beyond MCP and MCP Apps. Each one is granted on its own. */
 export type Capability = StableCapability | ProposedCapability | TuiCapability;
@@ -2113,7 +2120,7 @@ export interface Tree {
 }
 
 /**
- * One element of a widget tree: one of the 18 element types, or an element of a type that a later plugin API version
+ * One element of a widget tree: one of the 23 element types, or an element of a type that a later plugin API version
  * adds, which the TUI draws as its `fallback`. A malformed element of a known type makes the TUI refuse the whole tree.
  * Each element type or prop that a later version adds carries a version, which `supported.elements` lists when the app
  * draws it. An app ignores a prop that it doesn't know, and it may skip one that it knows but can't draw.
@@ -2137,6 +2144,11 @@ export type TreeElement =
   | SparklineElement
   | SplitElement
   | TerminalElement
+  | BarChartElement
+  | GaugeElement
+  | DiffElement
+  | CheckboxElement
+  | LogViewElement
   | UnknownElement;
 
 /**
@@ -2165,11 +2177,13 @@ export type Cells = number;
 
 /**
  * A role from the app's theme, for a color: `text` for body text, `subtle` and `muted` for less important text, `accent`
- * for emphasis, `success`, `warning` and `error` for a state, and the hues `blue`, `purple`, `teal` and `pink`, which
- * carry no state. Without color, the TUI marks the states with `✓`, `!` and `✗`, and a hue with no mark. Version 1 of
- * `ThemeRole.hues` adds the four hues: an app that draws them lists `ThemeRole.hues@1` in `supported.elements`.
+ * for emphasis, `success`, `warning` and `error` for a state, and the hues `blue`, `purple`, `teal` and `pink` and the
+ * colors `orange`, `yellow`, `green` and `red`, which carry no state. Without color, the TUI marks the states with `✓`,
+ * `!` and `✗`, and a hue or a color with no mark. Version 1 of `ThemeRole.hues` adds the four hues: an app that draws
+ * them lists `ThemeRole.hues@1` in `supported.elements`. The four colors are Stable: an app that draws them lists
+ * `colors@1` in `supported.proposals`, and the plugin does not need to list `colors@1` in its manifest's `proposals`.
  */
-export type ThemeRole = "text" | "subtle" | "muted" | "accent" | "success" | "warning" | "error" | "blue" | "purple" | "teal" | "pink";
+export type ThemeRole = "text" | "subtle" | "muted" | "accent" | "success" | "warning" | "error" | "blue" | "purple" | "teal" | "pink" | "orange" | "yellow" | "green" | "red";
 
 /**
  * A box that holds other elements in a column or a row. Only a box has children. A collapsible box is a section that
@@ -2254,8 +2268,8 @@ export interface BoxElement {
    * a run of digits with one label as one range, such as `1-9 pick`. `keys` on a box below the root or on a root box
    * with no `key`, a repeated key, a key that repeats an `accessKey` of the tree, or a label that holds a whole word, in
    * any case, of the approval-like or destructive lists in `generated/view-key-words.json` makes the tree malformed.
-   * Proposed: an app that binds them lists `keys@1` in `supported.proposals`, and the plugin lists `keys@1` in its
-   * manifest's `proposals`.
+   * Stable: an app that binds them lists `keys@1` in `supported.proposals`, and the plugin does not need to list
+   * `keys@1` in its manifest's `proposals`.
    * @maxItems 62
    */
   keys?: RootKey[];
@@ -2578,6 +2592,13 @@ export interface InputElement {
   change?: "submit" | "debounced";
   /** @default false */
   disabled?: boolean;
+  /**
+   * What is wrong with the value, such as `Use a whole number`: one line under the field, after the mark `✗`, in the
+   * `error` color. The plugin checks the value when it hears `input` or `submit`, and sends the words in its next tree.
+   * The app blocks no Enter while they show. Words that are empty or only white space show nothing. Proposed: an app
+   * that draws it lists `form@1` in `supported.proposals`, and the plugin lists `form@1` in its manifest's `proposals`.
+   */
+  error?: string;
 }
 
 /** A choice among options. The TUI keeps the person's choice, and a new tree doesn't change it unless `revision` rises. */
@@ -2801,7 +2822,8 @@ export type SplitWeight = number;
 
 /**
  * A live terminal. The TUI runs `command` with `args` in a pseudo-terminal that has the size of the element's box,
- * paints what the command writes, and sends the person's keys to the command while the element has the focus.
+ * and paints what the command writes. The element takes no focus yet, so no key that the person types reaches the
+ * command.
  * The command keeps running while the plugin runs, also when the element leaves the tree. An element with the same
  * `key`, `command`, `args` and `cwd` shows the same command again at once. A changed `command`, `args` or `cwd` ends
  * the old command and starts the new one, and a plugin keeps at most 8 commands. It counts as one element toward the
@@ -2837,6 +2859,191 @@ export interface TerminalElement {
   /** Plain text that an app shows in the element's place when it does not run the terminal. */
   fallback?: string;
 }
+
+/**
+ * A chart of 1 to 50 bars that compare values from 0, such as the minutes of each job of a build. A horizontal chart
+ * gives each bar a row: its label, the bar and its text. A vertical chart stands the bars side by side as columns, each
+ * with its label under it. Each bar fills its share of `max`. The chart and each bar count as elements toward the
+ * tree's limit. Proposed: an app that draws it lists `charts@1` in `supported.proposals`, and the plugin lists
+ * `charts@1` in its manifest's `proposals`.
+ */
+export interface BarChartElement {
+  type: "BarChart";
+  key?: ElementKey;
+  /**
+   * The bars, in order.
+   * @minItems 1
+   * @maxItems 50
+   */
+  bars: ChartBar[];
+  /**
+   * The value of a whole bar. The largest value when absent. A bar with a larger value fills the whole bar.
+   * @exclusiveMinimum 0
+   */
+  max?: number;
+  /**
+   * `horizontal`: one row for each bar. `vertical`: the bars side by side as columns.
+   * @default "horizontal"
+   */
+  orientation?: "horizontal" | "vertical";
+  /**
+   * The rows of the columns of a vertical chart. A horizontal chart doesn't use it.
+   * @asType integer
+   * @minimum 1
+   * @maximum 200
+   * @default 8
+   */
+  height?: number;
+  /** The color of each bar that has no role of its own, from the theme. `accent` when absent. */
+  role?: ThemeRole;
+}
+
+/** One bar of a `BarChart`. */
+export interface ChartBar {
+  /** The words that name the bar. In a horizontal chart, the labels take at most a third of the chart's columns. */
+  label: string;
+  value: NonNegativeNumber;
+  /** The bar's color, from the theme. It wins over the chart's `role`. */
+  role?: ThemeRole;
+  /** The words after a horizontal bar, such as `24 s`. The number when absent. */
+  text?: string;
+}
+
+/**
+ * One bar that shows `value` between `min` and `max`, in the plugin's own units, such as the used space of a disk. A
+ * value outside `min` to `max` fills to the near end. From each threshold up, the fill takes the threshold's color, and
+ * a tick on the track marks each threshold between `min` and `max`. It counts as one element toward the tree's limit.
+ * Proposed: an app that draws it lists `charts@1` in `supported.proposals`, and the plugin lists `charts@1` in its
+ * manifest's `proposals`.
+ */
+export interface GaugeElement {
+  type: "Gauge";
+  key?: ElementKey;
+  value: number;
+  /**
+   * The value of an empty bar.
+   * @default 0
+   */
+  min?: number;
+  /** The value of a full bar. A gauge whose `max` isn't above its `min` is malformed. */
+  max: number;
+  /** Words after the bar, which carry the number. */
+  label?: string;
+  /**
+   * The zones of the bar, each `from` above the one before it. Below the first, and without thresholds, the fill is
+   * `accent`.
+   * @minItems 1
+   * @maxItems 4
+   */
+  thresholds?: GaugeThreshold[];
+  /** The bar's width. The free width of its line when absent. */
+  width?: Cells;
+}
+
+/** From `from` up, the fill of a `Gauge` takes `role`. */
+export interface GaugeThreshold {
+  from: number;
+  role: ThemeRole;
+}
+
+/**
+ * A unified diff, which the TUI draws with a title row for each file and its own colors. It counts as one element
+ * toward the tree's limit, and its text counts toward the tree's text. Proposed: an app that draws it lists `diff@1` in
+ * `supported.proposals`, and the plugin lists `diff@1` in its manifest's `proposals`.
+ */
+export interface DiffElement {
+  type: "Diff";
+  key?: ElementKey;
+  /**
+   * The unified diff text, as `git diff` prints it: up to 1,000 lines. More make the tree malformed. The app computes
+   * no diff.
+   */
+  text: string;
+  /**
+   * A gutter with the old and the new number of each line of a hunk.
+   * @default true
+   */
+  lineNumbers?: boolean;
+}
+
+/**
+ * A box with a label that the person ticks and clears, such as `Wrap lines`, which the TUI draws as `[x] Wrap lines` or
+ * `[ ] Wrap lines`. Space and Enter toggle it, and each toggle sends a `change` event with the box's new state. The app
+ * keeps the person's state, and a new tree doesn't change it unless `revision` rises. It counts as one element toward
+ * the tree's limit. Proposed: an app that draws it lists `form@1` in `supported.proposals`, and the plugin lists
+ * `form@1` in its manifest's `proposals`.
+ */
+export interface CheckboxElement {
+  type: "Checkbox";
+  key: ElementKey;
+  /** The words after the box. */
+  label: string;
+  /**
+   * The state of the box at first, and again each time `revision` rises.
+   * @default false
+   */
+  checked?: boolean;
+  /**
+   * Raise it to put `checked` in the box in place of the person's state. 0 when it is absent.
+   * @asType integer
+   * @minimum 1
+   * @maximum 9007199254740991
+   */
+  revision?: number;
+  /**
+   * A disabled box takes no focus, so it doesn't toggle and sends no `change`.
+   * @default false
+   */
+  disabled?: boolean;
+  /**
+   * The checkbox's view key, which moves the focus to it and sends nothing. Version 1 of `Checkbox.accessKey`: an app
+   * that binds it lists `Checkbox.accessKey@1` in `supported.elements`.
+   */
+  accessKey?: AccessKey;
+}
+
+/**
+ * A window on log lines, such as the output of a build: `height` rows, one row for each line, cut and not wrapped. With
+ * `follow`, the window starts at the last line and keeps it in view. `/` opens a find line under the window, which marks
+ * each match and counts the matches. The view counts as two elements toward the tree's limit, and each span of its lines
+ * as one more: a line of text is one span. Proposed: an app that draws it lists `logview@1` in `supported.proposals`, and
+ * the plugin lists `logview@1` in its manifest's `proposals`.
+ */
+export interface LogViewElement {
+  type: "LogView";
+  key: ElementKey;
+  /**
+   * The lines, oldest first: up to 1,000. More make the tree malformed.
+   * @maxItems 1000
+   */
+  lines: LogLine[];
+  /**
+   * The rows of the window.
+   * @asType integer
+   * @minimum 1
+   * @maximum 200
+   */
+  height: number;
+  /**
+   * The window starts at the last line and keeps it in view while it shows. With `false`, it starts at the first line.
+   * @default true
+   */
+  follow?: boolean;
+  /**
+   * The log view's view key, which moves the focus to it and sends nothing. Version 1 of `LogView.accessKey`: an app
+   * that binds it lists `LogView.accessKey@1` in `supported.elements`.
+   */
+  accessKey?: AccessKey;
+}
+
+/** A line of a `LogView`: its text, or a list of spans, which draw in one row. */
+export type LogLine = string | LogSpans;
+
+/**
+ * The spans of one line of a `LogView`: one or more.
+ * @minItems 1
+ */
+export type LogSpans = Span[];
 
 /**
  * A tree of nodes, the `Tree` element: each parent node opens and closes, under guides that the app draws, and each node
@@ -2939,7 +3146,7 @@ export interface TreeNode {
 export interface UnknownElement {
   /**
    * The element's type, which isn't one of the types above.
-   * @pattern ^(?!(?:Box|Text|List|Button|Divider|Table|Input|Select|Tabs|Link|Markdown|Code|Progress|Meter|Tree|Sparkline|Split|Terminal)$)
+   * @pattern ^(?!(?:Box|Text|List|Button|Divider|Table|Input|Select|Tabs|Link|Markdown|Code|Progress|Meter|Tree|Sparkline|Split|Terminal|BarChart|Gauge|Diff|Checkbox|LogView)$)
    */
   type: string;
   key?: ElementKey;
@@ -3114,16 +3321,17 @@ export interface ElementUsed {
    * node of a `Tree`, or a collapsible `Box`. `escape`: the person pressed Esc on a screen whose root `Box` claims it,
    * and `key` is the box's. `exit`, with the proposal `terminal@1`: the command of a `Terminal` ended by itself, and
    * `key` is the terminal's. `key`: the person pressed one of the root `Box`'s `keys` (`keys@1`), and `key` is the
-   * box's.
+   * box's. `change`, with the proposal `form@1`: the person ticked or cleared a `Checkbox`.
    */
-  kind: "press" | "input" | "submit" | "select" | "cursor" | "expand" | "collapse" | "escape" | "exit" | "key";
+  kind: "press" | "input" | "submit" | "select" | "cursor" | "expand" | "collapse" | "escape" | "exit" | "key" | "change";
   /**
    * The text of the `Input`, the `key` of the `List` or `Table` row, of the `Tree` node or of the tab, the `value` of the
    * `Select` option, or the word that the screen claims Esc as: `back`, `cancel` or `pause`. For `key`, the pressed
    * root key: one digit or letter, where an upper case letter is Shift and the letter. None for `press`, nor for a
    * collapsible `Box`, whose `key` is the event's. For `exit`: the command's exit status as decimal text, as a shell
    * gives it in `$?`. That is the exit code, 128 plus the signal's number when a signal ended the command, 127 when the
-   * program was not found, and 126 when it could not start.
+   * program was not found, and 126 when it could not start. For `change`: `true` when the box is now ticked, `false`
+   * when it is now clear.
    */
   value?: string;
 }
@@ -3626,3 +3834,474 @@ export type ToolPreAnswer = ContinueAnswer | DenyAnswer | AskAnswer | RewriteInp
 export type ToolPostAnswer = ContextAnswer;
 /** At `turn-complete`: go on. The hook only sees the event. */
 export type TurnCompleteAnswer = ContinueAnswer;
+
+/**
+ * `muse/sessions/list`, from the server, with the capability `sessions.read`: the Muse sessions that run on this computer,
+ * as the session registry has them, with the TUI's own session and its side chats. A TUI that can't read the session
+ * registry answers -32603, and its message says how to see the error.
+ */
+export interface SessionsList {
+  _meta?: RequestMeta;
+}
+
+/** The answer to `muse/sessions/list`. */
+export interface SessionsListAnswer {
+  sessions: SessionRecord[];
+}
+
+/**
+ * `muse/sessions/subscribe`, from the server, with the capability `sessions.read`. With no `session`, it follows the list:
+ * `muse/notifications/sessions/changed` gives the whole list as soon as a read has it, and again when a session starts or
+ * ends, when a listed fact other than `lastActivityAt` changes, or when the TUI's own session changes. With a `session`,
+ * it follows that session: `muse/notifications/sessions/events` gives its history from its newest compaction, then its
+ * live events. A plugin holds at most 64 subscriptions, and one more gets `tooLarge` (-31801) with the limit 64.
+ */
+export interface SessionsSubscribe {
+  /**
+   * The ID of the session to follow, as `muse/sessions/list` gives it.
+   * @minLength 1
+   */
+  session?: string;
+  _meta?: RequestMeta;
+}
+
+/** The answer to `muse/sessions/subscribe`, which comes before the first push of the subscription. */
+export interface SessionsSubscription {
+  /** The subscription's opaque ID, which its pushes and `muse/sessions/unsubscribe` name. */
+  subscription: string;
+}
+
+/** `muse/sessions/unsubscribe`, from the server: ends a subscription. An unknown or ended one answers `{}` too. */
+export interface SessionsUnsubscribe {
+  subscription: string;
+  _meta?: RequestMeta;
+}
+
+/**
+ * `muse/notifications/sessions/changed`, from the TUI, for a subscription that follows the list: the whole list, or a
+ * read that failed while the TUI keeps no list. A push that the plugin's full event queue refuses does not come again:
+ * the next read gives the subscription the list of that read.
+ */
+export type SessionsChanged = SessionsListed | SessionsListUnread;
+
+/** A push with the whole list. */
+export interface SessionsListed {
+  subscription: string;
+  /** The whole list. */
+  sessions: SessionRecord[];
+  error?: never;
+}
+
+/**
+ * A push after a read whose scan of the session registry failed while the TUI keeps no list of an earlier read. Each
+ * such read sends one. The subscription stays, and the next read that works sends the whole list.
+ */
+export interface SessionsListUnread {
+  subscription: string;
+  sessions: null;
+  /**
+   * The words of the -32603 error that a `muse/sessions/list` request gets for the same fault.
+   * @minLength 1
+   */
+  error: string;
+}
+
+/**
+ * `muse/notifications/sessions/events`, from the TUI, for a subscription of one session. The first pushes give each
+ * dialog that waits, then the history from the session's newest compaction, and they end with a `state` event. Live
+ * events follow, oldest first. A push holds at most 64 events and at most 262,144 UTF-16 code units of JSON, and a
+ * larger event goes alone.
+ */
+export interface SessionsEvents {
+  subscription: string;
+  /**
+   * The events of the push.
+   * @maxItems 64
+   */
+  events: SessionEvent[];
+  /** The first push of the history that the TUI reads again, after events came faster than the plugin took them. */
+  reset?: true;
+  /** The last push of the subscription, with no events: its feed couldn't start, or it stopped. */
+  ended?: true;
+  reason?: SessionFeedEnd;
+}
+
+/**
+ * Why a subscription of one session ended: `unknown` when no running session has the ID, `unreachable` when the TUI
+ * can't reach the session's host, and `refused` when that host refused the feed.
+ */
+export type SessionFeedEnd = "unknown" | "unreachable" | "refused";
+
+/** An event of a session. Its `at` is when it happened, as an RFC 3339 time, or null when the TUI doesn't know. */
+export type SessionEvent =
+  | SessionTurnStarted
+  | SessionTurnEnded
+  | SessionMessage
+  | SessionTool
+  | SessionCompaction
+  | SessionApproval
+  | SessionApprovalSettled
+  | SessionQuestion
+  | SessionQuestionSettled
+  | SessionUsage
+  | SessionStateEvent;
+
+/** A turn started. */
+export interface SessionTurnStarted {
+  type: "turnStarted";
+  at: string | null;
+  /** The turn's ID. */
+  turn: string | null;
+}
+
+/** A turn ended. */
+export interface SessionTurnEnded {
+  type: "turnEnded";
+  at: string | null;
+  turn: string | null;
+  /** How it ended, as MSP names it: `completed`, `failed` or `cancelled`. A newer host can send another word. */
+  outcome: string | null;
+}
+
+/** A message of the person or of the agent, when it completes. */
+export interface SessionMessage {
+  type: "message";
+  at: string | null;
+  /** The ID of the message's item. */
+  item: string | null;
+  turn: string | null;
+  role: "user" | "agent";
+  /** The text, cut at 65,536 bytes as UTF-8. */
+  text: string;
+  truncated?: true;
+}
+
+/** A tool call, when it starts and when it ends. */
+export interface SessionTool {
+  type: "tool";
+  at: string | null;
+  item: string | null;
+  turn: string | null;
+  /** The tool's name. */
+  tool: string | null;
+  /** The input, cut at 8,192 bytes as UTF-8. */
+  input: string;
+  /** The output or the failure, cut at 8,192 bytes as UTF-8. Null while the call runs, or when it has none. */
+  output: string | null;
+  /** `unknown` stands for an MSP status that the TUI doesn't know. */
+  outcome: "running" | "succeeded" | "failed" | "cancelled" | "denied" | "unknown";
+  /** The input or the output was cut. */
+  truncated?: true;
+}
+
+/** A compaction of the session's context. */
+export interface SessionCompaction {
+  type: "compaction";
+  at: string | null;
+  item: string | null;
+}
+
+/** An approval that waits for an answer. A dialog that the history holds too comes twice, and the newer one wins. */
+export interface SessionApproval {
+  type: "approval";
+  at: string | null;
+  /** The dialog's ID. */
+  dialog: string;
+  turn: string | null;
+  tool: string | null;
+  /** The tool's input, cut at 8,192 bytes as UTF-8. */
+  input: string;
+  choices: SessionApprovalChoice[];
+  truncated?: true;
+}
+
+/** A choice of an approval. */
+export interface SessionApprovalChoice {
+  id: string | null;
+  label: string | null;
+  /** What the choice decides, as MSP names it, such as `approved` or `denied`. A newer host can send another word. */
+  decision: string | null;
+}
+
+/** An approval settled. */
+export interface SessionApprovalSettled {
+  type: "approvalSettled";
+  at: string | null;
+  dialog: string | null;
+  /** The decision, as MSP names it. */
+  decision: string | null;
+}
+
+/** A question that waits for an answer. A dialog that the history holds too comes twice, and the newer one wins. */
+export interface SessionQuestion {
+  type: "question";
+  at: string | null;
+  dialog: string;
+  turn: string | null;
+  questions: SessionAskedQuestion[];
+}
+
+/** One question of a dialog. */
+export interface SessionAskedQuestion {
+  id: string | null;
+  header: string | null;
+  text: string | null;
+  /** The person can choose more than one option. */
+  multiple: boolean;
+  options: SessionAskedOption[];
+}
+
+/** An option of a question. */
+export interface SessionAskedOption {
+  label: string | null;
+  description: string | null;
+}
+
+/** A question settled. */
+export interface SessionQuestionSettled {
+  type: "questionSettled";
+  at: string | null;
+  dialog: string | null;
+  /** How it settled, as MSP names it, such as `answered` or `cancelled`. A newer host can send another word. */
+  outcome: string | null;
+}
+
+/** The session's token totals and its context use. */
+export interface SessionUsage {
+  type: "usage";
+  at: string | null;
+  input: SessionTokens;
+  output: SessionTokens;
+  cacheRead: SessionTokens;
+  cacheWrite: SessionTokens;
+  /** Null before the session's host gives it. */
+  context: SessionContextUse | null;
+}
+
+/** The tokens in the context, and the size of the context window. */
+export interface SessionContextUse {
+  used: SessionTokens;
+  /** The size of the context window in tokens, a whole number, or null when the session's host doesn't give it. */
+  window: number | null;
+}
+
+/**
+ * A count of tokens.
+ * @asType integer
+ */
+export type SessionTokens = number;
+
+/** The session's state changed. The last push of the history ends with one. */
+export interface SessionStateEvent {
+  type: "state";
+  at: string | null;
+  state: SessionState;
+}
+
+/** How a session stands: `waiting` while a dialog waits for an answer, `running` while a turn runs, and `idle` after. */
+export type SessionState = "idle" | "running" | "waiting";
+
+/** The approval mode of a session, as MSP names it. */
+export type ApprovalMode = "allowAll" | "onRequest" | "promptUnmatched" | "denyUnmatched";
+
+/** A Muse session that runs on this computer. A fact that the TUI can't read is null. */
+export interface SessionRecord {
+  /**
+   * The session's ID.
+   * @minLength 1
+   */
+  id: string;
+  /** The session's name. */
+  name: string | null;
+  /** The session's folder. */
+  folder: string | null;
+  /** The TUI's own session, or a side chat of it. */
+  own: boolean;
+  /** The session registry names a socket of the session's host, so the TUI can reach the session. */
+  attachable: boolean;
+  state: SessionState | null;
+  /** The ID of the session's model. */
+  model: string | null;
+  /** The git branch of the session's folder. */
+  branch: string | null;
+  /** The folder of the session's worktree, when the session runs in one. */
+  worktree: string | null;
+  /** When the session last did something, as an RFC 3339 time. */
+  lastActivityAt: string | null;
+  mode: ApprovalMode | null;
+}
+
+/**
+ * `muse/sessions/send`, from the server, with the capability `sessions.control`: sends `text` to the session as a
+ * message. The session's transcript shows "From plugin <display name>: <text>", and its model gets only the text. A call
+ * that names the TUI's own session, or a side chat of it, gets `sessionRefused` with the reason `own`. In any 60 s, a
+ * plugin sends at most 60 messages and answers, and one more gets `rateLimited` (-31804). The answer is `{}`.
+ */
+export interface SessionsSend {
+  /**
+   * The session's ID, as `muse/sessions/list` gives it.
+   * @minLength 1
+   */
+  session: string;
+  /**
+   * The message: at most 32,768 bytes as UTF-8. A longer one gets `tooLarge` (-31801) with the limit 32768.
+   * @minLength 1
+   * @maxLength 32768
+   */
+  text: string;
+  /** While a turn runs: `queue`, the default, runs the message after that turn, and `steer` gives it to the running turn. */
+  ifBusy?: "queue" | "steer";
+  _meta?: RequestMeta;
+}
+
+/**
+ * `muse/sessions/answer`, from the server, with the capability `sessions.control`: answers the questions of a dialog that
+ * waits in the session. The first answer wins, and a later one gets `sessionRefused` with the reason `noDialog`. A plugin
+ * can't answer an approval: only the person's press on a `Button` bound to it does, and an answer with a `choice`
+ * gets -32602. An answer counts toward the 60 messages and answers of any 60 s. The answer is `{}`.
+ */
+export interface SessionsAnswer {
+  /**
+   * The session's ID.
+   * @minLength 1
+   */
+  session: string;
+  /**
+   * The ID of the dialog that waits in the session.
+   * @minLength 1
+   */
+  dialog: string;
+  /**
+   * The replies to the questions of the dialog.
+   * @minItems 1
+   */
+  answers: QuestionReply[];
+  _meta?: RequestMeta;
+}
+
+/** The reply to one question of a dialog: the labels of its chosen options, a free text, or both. */
+export type QuestionReply = OptionsReply | TextReply;
+
+/** A reply with one or more chosen options, and an optional free text. */
+export interface OptionsReply {
+  /**
+   * The question's ID.
+   * @minLength 1
+   */
+  question: string;
+  /**
+   * The labels of the chosen options: one or more.
+   * @minItems 1
+   */
+  options: OptionLabel[];
+  /**
+   * A free reply: at most 500 Unicode code points, the bound of MSP. A longer one gets `tooLarge` (-31801) with the
+   * limit 500.
+   * @minLength 1
+   * @maxLength 500
+   */
+  text?: string;
+}
+
+/** A reply with a free text, and the chosen options, if any. */
+export interface TextReply {
+  /**
+   * The question's ID.
+   * @minLength 1
+   */
+  question: string;
+  /** The labels of the chosen options. */
+  options?: OptionLabel[];
+  /**
+   * A free reply: at most 500 Unicode code points, the bound of MSP. A longer one gets `tooLarge` (-31801) with the
+   * limit 500.
+   * @minLength 1
+   * @maxLength 500
+   */
+  text: string;
+}
+
+/**
+ * The label of an option of a question, as the question gives it.
+ * @minLength 1
+ */
+export type OptionLabel = string;
+
+/**
+ * `muse/sessions/start`, from the server, with the capability `sessions.control`: starts a session in a new host of its
+ * own on this computer, and sends `prompt` as its first message. The host outlives the TUI, and any Muse app can open the
+ * session. The host has 30 s to start, and then the rest of the start has 30 s. A start that fails gets
+ * `sessionRefused`, and its message says what to do. In any 60 s, a plugin starts at most 8 sessions, and one more gets
+ * `rateLimited` (-31804). The answer is `SessionsStarted`.
+ */
+export interface SessionsStart {
+  /**
+   * The first message: at most 32,768 bytes as UTF-8. A longer one gets `tooLarge` (-31801) with the limit 32768.
+   * @minLength 1
+   * @maxLength 32768
+   */
+  prompt: string;
+  /**
+   * The session's folder, as an absolute path. Without it, the folder of the TUI.
+   * @minLength 1
+   */
+  folder?: string;
+  /** The session's worktree: a new one, or one that exists. Without it, the session runs in no worktree. */
+  worktree?: NewWorktree | ExistingWorktree;
+  /**
+   * The ID of the session's model. Without it, the default model.
+   * @minLength 1
+   */
+  model?: string;
+  /**
+   * The session's approval mode. The new host refuses a mode that the person's settings or the managed policy don't
+   * allow, with `sessionRefused` and the reason `refused`. Without it, the default mode.
+   */
+  mode?: ApprovalMode;
+  _meta?: RequestMeta;
+}
+
+/** A new worktree for a started session, from the git ref `base`, or from HEAD without it. */
+export interface NewWorktree {
+  /** @minLength 1 */
+  base?: string;
+}
+
+/** A worktree that exists, for a started session. */
+export interface ExistingWorktree {
+  /**
+   * The worktree's folder, as an absolute path.
+   * @minLength 1
+   */
+  path: string;
+}
+
+/** The answer to `muse/sessions/start`. */
+export interface SessionsStarted {
+  /**
+   * The ID of the new session.
+   * @minLength 1
+   */
+  session: string;
+}
+
+/**
+ * `muse/sessions/stop`, from the server, with the capability `sessions.control`: stops the turn that runs in the
+ * session, and the turns that sends of this TUI queued there. The turns that other apps queued stay, and the session
+ * stays on this computer. A stop counts toward no rate. The answer is `{}`.
+ */
+export interface SessionsStop {
+  /**
+   * The session's ID.
+   * @minLength 1
+   */
+  session: string;
+  _meta?: RequestMeta;
+}
+
+/**
+ * Why a session refuses an act, in `sessionRefused`. `own`: the TUI's own session, or a side chat of it. `unknown`: no
+ * running session has the ID. `unreachable`: the TUI can't reach the session's host. `noDialog`: the dialog doesn't wait
+ * now, so an earlier answer won. `refused`: the session's host refused the act. A plugin reads these as an open set.
+ */
+export type SessionRefusedReason = "own" | "unknown" | "unreachable" | "noDialog" | "refused";

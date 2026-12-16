@@ -50,6 +50,23 @@ pub struct SessionStartParams {
         skip_serializing_if = "Option::is_none"
     )]
     pub workspace_roots: Option<Vec<String>>,
+    /// The folder the client was launched in: absolute and existing. With a
+    /// `worktree` ask it names the launch folder in the source checkout: the
+    /// host runs the session in its place in the worktree and hides it from the
+    /// session's sandbox unless the session's folder is that folder or lies
+    /// inside it, as the TUI with its switches off does; it stands in for an
+    /// omitted `workspaceRoot`. Without a `worktree` ask it must name the
+    /// folder `workspaceRoot` names (canonical forms), or the request is
+    /// invalid params. Explicit `null` is invalid params. **Experimental,
+    /// served only by the per-run host a TUI run starts, to the TUI that
+    /// started it** (`session/start.cwd`; unopted callers are refused `-32602`,
+    /// as is every other client).
+    #[serde(
+        default,
+        deserialize_with = "super::deserialize_non_null_optional",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub cwd: Option<String>,
     /// Initial model; server default when omitted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
@@ -255,7 +272,11 @@ pub struct SessionLoadWarning {
     /// `mcp_automatic_yield_config_ignored`: a session MCP server spells
     /// `automaticYieldAfterSec` where automatic yield is off, so the time is
     /// ignored; value-free, at most one per load, only with
-    /// `sessionMcpCallPolicy` granted.
+    /// `sessionMcpCallPolicy` granted. `approval_mode_ceiling`: on a host that
+    /// caps the approval mode at the permission profile's approval level, the
+    /// start asked for a mode that level does not allow (above it, or different
+    /// in kind), so the session runs at another mode (`requestedMode`, `mode`,
+    /// `profileId`); `session/start` only, at most one.
     pub code: String,
     /// Human-readable text.
     pub message: String,
@@ -267,6 +288,31 @@ pub struct SessionLoadWarning {
     /// unavailable.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<SessionLoadWarningItem>,
+    /// For `approval_mode_ceiling`: the approval mode the start asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_mode: Option<ApprovalMode>,
+    /// For `approval_mode_ceiling`: the approval mode the session runs at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<ApprovalMode>,
+    /// For `approval_mode_ceiling`: the session's permission profile id,
+    /// `null` for a profile with no id (present either way).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_member"
+    )]
+    pub profile_id: Option<Option<String>>,
+}
+
+/// Deserialize a PRESENT member into the presence-tracking double-`Option`,
+/// as `ErrorData`'s members do: an explicit JSON null becomes `Some(None)`,
+/// while an absent key stays `None` via `#[serde(default)]`.
+fn present_member<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 /// One `selection_unavailable` item. **Experimental.**

@@ -122,6 +122,7 @@ impl MuseClient {
             session_id: options.session_id,
             workspace_root: options.workspace_root,
             workspace_roots: options.workspace_roots,
+            cwd: None,
             model_id: options.model_id,
             provider_id: options.provider_id,
             approval_mode: options.approval_mode,
@@ -301,6 +302,7 @@ impl MuseClient {
             workspace_root: None,
             // Not exposed by the facade yet.
             workspace_roots: None,
+            cwd: None,
             // Not exposed by the facade yet.
             worktree: None,
         };

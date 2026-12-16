@@ -7,8 +7,9 @@
 // belongs to the server, which sends it to every open instance in both apps: patch.ts makes its patches.
 
 export type * from "./manifest.generated.ts";
-import type { Action, Caller, CallThread, CommandRun, SlashArguments, HookAnswers, HookEvent, HookInputs, DataProject, DataResource, DataToolCall, DataTurn, Machine, ModelComplete, ModelCompletion, ServiceCall, ServiceCallReason, Project, ProjectFilter, SessionMark, SettingValue, StatusUpdate, Surface, ThreadNotFound, ThreadStarted, ToolCallFilter, Tree, TurnFilter, ElementUsed, ReplyToolResult, ReplyView, TreeRefused, ViewClosed, ViewOpen, ViewResized, WhenValue } from "./manifest.generated.ts";
+import type { Action, Caller, CallThread, CommandRun, SlashArguments, HookAnswers, HookEvent, HookInputs, DataProject, DataResource, DataToolCall, DataTurn, Machine, ModelComplete, ModelCompletion, ServiceCall, ServiceCallReason, Project, ProjectFilter, QuestionReply, SessionEvent, SessionFeedEnd, SessionMark, SessionRecord, SessionsSend, SessionsStart, SettingValue, StatusUpdate, Surface, ThreadNotFound, ThreadStarted, ToolCallFilter, Tree, TurnFilter, ElementUsed, ReplyToolResult, ReplyView, TreeRefused, ViewClosed, ViewOpen, ViewResized, WhenValue } from "./manifest.generated.ts";
 import { InvalidParams, ProtocolError, ServiceCallError } from "./errors.ts";
+import { EarlyPushes } from "./early-pushes.ts";
 import { applyPatch, diff, type PatchOp } from "./patch.ts";
 import { treeProblem } from "./tree-limits.ts";
 export { InvalidParams, ProtocolError, ServiceCallError };
@@ -324,6 +325,18 @@ export interface DataRecords<R> {
  */
 export type DataChange<R> = { records: R[]; reset?: undefined } | { records: []; reset: true };
 
+/**
+ * A push of `host.sessions.subscribe`: the whole list of the sessions that run on this computer, or null and the TUI's
+ * words after a read of its session registry that failed while it kept no list.
+ */
+export type SessionListChange = { sessions: SessionRecord[]; error?: undefined } | { sessions: null; error: string };
+
+/**
+ * A push of `host.sessions.follow`: the session's events, oldest first, with `reset` on the first push of a history that
+ * the TUI reads again; or its last push, with `ended` and why the feed ended.
+ */
+export type SessionEventsPush = { events: SessionEvent[]; reset?: true; ended?: undefined } | { events: []; ended: true; reason?: SessionFeedEnd };
+
 /** One resource of the data layer: its records, read a page at a time, and their changes. */
 export interface DataSource<R, F> {
   /**
@@ -462,7 +475,10 @@ export interface PluginHost {
     /** Runs `listener` with the whole list at each push, the first one included. */
     onChanged(listener: (machines: readonly Machine[]) => void): Disposable;
   };
-  /** The threads that the plugin starts, with the `sessions.start` capability. */
+  /**
+   * The threads that the plugin starts, with the `sessions.start` capability, and the sessions that the TUI lists, with
+   * the `sessions.read` capability.
+   */
   readonly sessions: {
     /**
      * Runs `listener` each time a `host.actions.startThread` with `options.ref` started its thread, with the `ref` and
@@ -485,6 +501,62 @@ export interface PluginHost {
      * `supports("sessions.mark@1")` says whether this one does. Sends nothing for an empty `marks`.
      */
     mark(thread: string, marks: Omit<SessionMark, "thread">): void;
+    /**
+     * The Muse sessions that run on this computer, the TUI's own session and its side chats among them, with the
+     * `sessions.read` capability and the proposal `sessions.read@1`, which only the Muse terminal app (TUI) serves:
+     * `supports("sessions.read@1")` says whether this one does. It waits for `ready` before it sends. Without the
+     * proposal it rejects with -32601 and sends nothing. A list that the app refuses rejects with a `ProtocolError` that
+     * holds the app's code, message and data, such as -32603 when the TUI can't read its session registry.
+     */
+    list(): Promise<SessionRecord[]>;
+    /**
+     * Follows that list, with the same capability and proposal: runs `listener` with the whole list as soon as the TUI
+     * has it, and again when a session starts or ends, when a listed fact other than `lastActivityAt` changes, or when
+     * the TUI's own session changes, until the dispose. After a read that failed while the TUI keeps no list, the
+     * listener gets null and the TUI's words. It waits for `ready` before it sends. A subscription that the app refuses,
+     * or doesn't serve, writes one line to stderr and tells its listener nothing.
+     */
+    subscribe(listener: (change: SessionListChange) => void): Disposable;
+    /**
+     * Follows the session `session`, an ID that `list()` or `subscribe()` gives, with the same capability and proposal:
+     * runs `listener` with each push of its events until the dispose. The first pushes give each dialog that waits, then
+     * the history from the session's newest compaction, and end with a `state` event. Live events follow. A push with
+     * `reset` starts that history again. The last push has `ended` and why, such as `unknown` for an ID that no running
+     * session has, and the listener hears nothing after it. It waits for `ready` before it sends. A follow that the app
+     * refuses, or doesn't serve, writes one line to stderr and tells its listener nothing.
+     */
+    follow(session: string, listener: (push: SessionEventsPush) => void): Disposable;
+    /**
+     * Sends `text` to the session `session` as a message, with the `sessions.control` capability (Stable, so no
+     * proposal is needed), which only the TUI serves: `supports("sessions.control@1")` says whether this one does. The
+     * session's transcript shows it as from the plugin, and its model gets only the text. While a turn runs, `ifBusy`
+     * `queue`, the default, runs it after that turn, and `steer` gives it to the running turn. It waits for `ready`
+     * before it sends. If the app does not serve it, it rejects with -32601 and sends nothing. A call that the app
+     * refuses rejects with a `ProtocolError` that holds the app's code, message and data, such as `sessionRefused`
+     * (-31810) with the reason `own` for the TUI's own session or a side chat of it, or `rateLimited` (-31804) past 60
+     * messages and answers in 60 s.
+     */
+    send(session: string, text: string, options?: Pick<SessionsSend, "ifBusy">): Promise<void>;
+    /**
+     * Answers the questions of the dialog `dialog` that waits in the session `session`, with the same capability, and
+     * waits and rejects as `send` does. The first answer wins, and a later one rejects with
+     * `sessionRefused` and the reason `noDialog`. It can't answer an approval: only the person's press on a `Button`
+     * bound to it does. An answer counts toward the 60 messages and answers of any 60 s.
+     */
+    answer(session: string, dialog: string, answers: QuestionReply[]): Promise<void>;
+    /**
+     * Starts a session in a new host on this computer, with `prompt` as its first message, and resolves with the new
+     * session's ID, with the same capability. It waits and rejects as `send` does. `options` can name its
+     * folder, worktree, model and approval mode. A start that fails rejects with `sessionRefused`, and the new host
+     * refuses a mode that the person's settings or the managed policy don't allow. In any 60 s a plugin starts at most 8
+     * sessions.
+     */
+    start(prompt: string, options?: Omit<SessionsStart, "prompt" | "_meta">): Promise<string>;
+    /**
+     * Stops the turn that runs in the session `session`, and the turns that sends of this TUI queued there, with the same
+     * capability. It waits and rejects as `send` does. The session stays on this computer.
+     */
+    stop(session: string): Promise<void>;
   };
   /**
    * The plugin's side-panel tabs in Muse Code, and its views in the terminal app (TUI), with the proposal
@@ -749,7 +821,7 @@ const STATE_EVERY = 50;
 const TOO_LARGE = -31801;
 const OPS: readonly unknown[] = ["add", "remove", "replace"] satisfies PatchOp["op"][];
 /** The handler prop that runs for each kind of element event. */
-const HANDLER = { press: "onPress", input: "onInput", submit: "onSubmit", select: "onSelect", cursor: "onCursor", expand: "onExpand", collapse: "onCollapse", escape: "onEscape", exit: "onExit" } as const;
+const HANDLER = { press: "onPress", input: "onInput", submit: "onSubmit", select: "onSelect", cursor: "onCursor", expand: "onExpand", collapse: "onCollapse", escape: "onEscape", exit: "onExit", key: "onKey", change: "onChange" } as const;
 /** The pushes of the open project folders and of the machines. */
 const PROJECTS_CHANGED = "muse/notifications/workspace/projects-changed";
 const MACHINES_CHANGED = "muse/notifications/machines/changed";
@@ -773,6 +845,15 @@ const SERVICE_REASONS: readonly unknown[] = ["NOT_ALLOWED", "UNREACHABLE", "TIME
 const DATA_READ = "muse/data/read", DATA_SUBSCRIBE = "muse/data/subscribe", DATA_UNSUBSCRIBE = "muse/data/unsubscribe";
 const DATA_CHANGED = "muse/notifications/data/changed";
 const DATA_PROPOSAL = "data@1";
+/** The session list's requests and push (FR-127160-2), and the proposal that a TUI which serves them lists. */
+const SESSIONS_LIST = "muse/sessions/list", SESSIONS_SUBSCRIBE = "muse/sessions/subscribe", SESSIONS_UNSUBSCRIBE = "muse/sessions/unsubscribe";
+const SESSIONS_CHANGED = "muse/notifications/sessions/changed", SESSIONS_EVENTS = "muse/notifications/sessions/events";
+/** The reasons for the end of a feed that the SDK knows: one key for each word of `SessionFeedEnd`, as the compiler checks. */
+const FEED_ENDS: Record<SessionFeedEnd, true> = { unknown: true, unreachable: true, refused: true };
+const SESSIONS_READ_PROPOSAL = "sessions.read@1";
+/** The session control's requests (FR-127160-3), and the proposal that a TUI which serves them lists. */
+const SESSIONS_SEND = "muse/sessions/send", SESSIONS_ANSWER = "muse/sessions/answer", SESSIONS_START = "muse/sessions/start", SESSIONS_STOP = "muse/sessions/stop";
+const SESSIONS_CONTROL_PROPOSAL = "sessions.control@1";
 /** The plugin API's `dataUnavailable` error code. */
 const DATA_UNAVAILABLE = -31805;
 /** A completion's stop reasons. */
@@ -799,6 +880,13 @@ const isTurnShaped = (value: unknown): value is Record<string, unknown> =>
   isObject(value) && texts(value, ["id", "thread", "project", "outcome"]) && textOrNull(value.startedAt) && textOrNull(value.endedAt);
 const isDataTurn = (value: unknown): value is DataTurn => isTurnShaped(value);
 const isDataToolCall = (value: unknown): value is DataToolCall => isTurnShaped(value) && texts(value, ["turn", "tool"]);
+// A listed session has a real ID. A fact that the TUI can't read is null, and states and members that a newer app adds
+// come through.
+const SESSION_FACTS = ["name", "folder", "state", "model", "branch", "worktree", "lastActivityAt", "mode"];
+const isSessionRecord = (value: unknown): value is SessionRecord =>
+  isObject(value) && typeof value.id === "string" && value.id !== "" && typeof value.own === "boolean" && typeof value.attachable === "boolean" && SESSION_FACTS.every((key) => textOrNull(value[key]));
+// An event has a type and a time or null. Types and members that a newer app adds come through.
+const isSessionEvent = (value: unknown): value is SessionEvent => isObject(value) && typeof value.type === "string" && textOrNull(value.at);
 /** A tool result that carries one action for the app. */
 const acting = (action: Action): ToolResult => ({ content: [], _meta: { "muse/actions": [action] } });
 /**
@@ -887,8 +975,8 @@ function oneRoot(tree: Tree): Tree {
 type Handlers = Partial<Record<(typeof HANDLER)[keyof typeof HANDLER], (value?: string) => unknown>>;
 
 /** The kinds whose event always carries a value, such as a Terminal's exit status; a press never does, and an expand or a collapse may. */
-const VALUED: ReadonlySet<string> = new Set(["input", "submit", "select", "cursor", "escape", "exit"]);
-/** The kinds that have a handler prop. The SDK drops an element event of another kind, as `key` (`keys@1`) for now. */
+const VALUED: ReadonlySet<string> = new Set(["input", "submit", "select", "cursor", "escape", "exit", "key", "change"]);
+/** The kinds that have a handler prop. The SDK drops an element event of another kind. */
 type HandledKind = keyof typeof HANDLER;
 /** An element event whose kind has a handler prop. */
 type HandledEvent = ViewEvent & { kind: HandledKind };
@@ -898,6 +986,8 @@ const isKind = (kind: unknown): kind is HandledKind => typeof kind === "string" 
 function elementEvent({ version, key, kind, value }: Message): (Omit<ElementUsed, "instance"> & { kind: HandledKind }) | null {
   if (!whole(version, 1) || typeof key !== "string" || !isKind(kind) || (value !== undefined && typeof value !== "string")) return null;
   if (kind === "press" ? value !== undefined : VALUED.has(kind) && value === undefined) return null;
+  // A `change` (form@1) carries the box's new state as the text `true` or `false`.
+  if (kind === "change" && value !== "true" && value !== "false") return null;
   return { version, key, kind, ...(value === undefined ? {} : { value }) };
 }
 
@@ -915,7 +1005,8 @@ function strip(tree: Tree): { tree: Tree; handlers: Map<string, Handlers> } {
     const own: Handlers = {};
     for (const prop of Object.values(HANDLER)) {
       const handler = element[prop];
-      if (typeof handler === "function") own[prop] = (...value: [string?]) => handler(...value);
+      // `onChange` gets the box's new state as a boolean, which the event carries as text.
+      if (typeof handler === "function") own[prop] = prop === "onChange" ? (value?: string) => handler(value === "true") : (...value: [string?]) => handler(...value);
     }
     if (typeof element.key === "string" && Object.keys(own).length) handlers.set(element.key, own);
     return Array.isArray(element.children) ? { ...json, children: element.children.map((child) => (isObject(child) ? copy(child) : child)) } : json;
@@ -1090,6 +1181,8 @@ async function serve(definition: PluginDefinition, transport: Transport): Promis
   const resources = new Map<string, { resource: Resource; read: ResourceReader }>();
   // The settings of the app's `muse/plugin` offer, null until it offers the extension; and what the app pushes, by method.
   let offered: Message | null = null;
+  // Whether the offer serves `name`. Every list counts, so a list that a later API version adds works here too.
+  const offerServes = (name: string) => isObject(offered?.supported) && Object.values(offered.supported).some((names) => Array.isArray(names) && names.includes(name));
   const heard = new Map<string, Set<(params: Message) => void>>();
   // Each progress item that the person may cancel, by its ID.
   const cancels = new Map<string, () => void>();
@@ -1282,6 +1375,124 @@ async function serve(definition: PluginDefinition, transport: Transport): Promis
       };
     },
   });
+  // The session list of `sessions.read@1` (FR-127160-2). Its calls wait for the app to listen, as the data layer's do.
+  // Without the extension the app serves no proposal, and a close keeps its own error.
+  const unservedSessions = (proposal = SESSIONS_READ_PROPOSAL) => new ProtocolError(-32601, `The app doesn't serve ${proposal}.`);
+  const sessionsReady = async (proposal = SESSIONS_READ_PROPOSAL) => {
+    await Promise.race([ready, dataStopped]).catch((error: unknown) => {
+      throw error instanceof ProtocolError && error.code === DATA_UNAVAILABLE ? unservedSessions(proposal) : error;
+    });
+    if (!host.supports(proposal)) throw unservedSessions(proposal);
+  };
+  // The session control of `sessions.control@1` (FR-127160-3): a call waits as a list does, and a refusal of the app
+  // rejects with its code, message and data.
+  const control = async (method: string, params: Message): Promise<Message> => {
+    await sessionsReady(SESSIONS_CONTROL_PROPOSAL);
+    return request(method, params);
+  };
+  const startSession = async (prompt: string, options: Omit<SessionsStart, "prompt" | "_meta"> = {}): Promise<string> => {
+    const { session } = await control(SESSIONS_START, { ...named(options), prompt });
+    // `SessionsStarted.session` has the minimum length 1, so an empty ID is no session either.
+    if (typeof session !== "string" || session === "") throw new ProtocolError(-32603, `The app's answer to ${SESSIONS_START} has no session.`);
+    return session;
+  };
+  // Each subscription's handler of its pushes, by the app's ID for it: the lists' and the followed sessions'.
+  type Feeds = Map<string, (params: Message) => void>;
+  const sessionLists: Feeds = new Map();
+  const sessionEvents: Feeds = new Map();
+  // The pushes for a subscription that the SDK doesn't know yet, while a subscribe waits for its answer: that answer
+  // gives its own to its listener first, in order (FR-127160-2). The store takes an answer's own pushes with no walk
+  // over the others. All of them go when no answer waits. While answers overlap with no gap, the stray pushes of that
+  // time stay, with no other limit: the app answers each subscribe, with a result or an error.
+  let subscribing = 0;
+  const early = new EarlyPushes<Feeds, Message>();
+  /** Gives a push to the handler of its subscription in `feeds`, or keeps it while a subscribe waits for its answer. */
+  const route = (feeds: Feeds, subscription: string, params: Message) => {
+    const feed = feeds.get(subscription);
+    if (feed) return feed(params);
+    if (subscribing) early.keep(feeds, subscription, params);
+  };
+  /** Takes the kept pushes of `subscription` in `feeds` out of the waiting ones, in order. */
+  const keptFor = (feeds: Feeds, subscription: string) => early.take(feeds, subscription);
+  const answered = () => {
+    if (--subscribing === 0) early.clear();
+  };
+  const listSessions = async (): Promise<SessionRecord[]> => {
+    await sessionsReady();
+    const records = listOf((await request(SESSIONS_LIST, {})).sessions, isSessionRecord);
+    if (!records) throw new ProtocolError(-32603, `The app's answer to ${SESSIONS_LIST} isn't a list of sessions.`);
+    return records;
+  };
+  /**
+   * `muse/sessions/subscribe` with `params`, once the app listens and serves `sessions.read@1`: `take` gets each push of
+   * the subscription, which `feeds` routes, until the dispose. For the push that ends the subscription, `take` calls its
+   * `end` before it tells the listener, so a dispose then or later sends nothing. `call` names the SDK's call in the
+   * stderr lines.
+   */
+  const sessionFeed = (call: string, params: Message, feeds: Feeds, take: (push: Message, end: () => void) => void): Disposable => {
+    // The app's ID for the subscription, once it answers and until the push that ends it, and whether the plugin disposed of it.
+    let id: string | undefined;
+    let disposed = false;
+    const unsubscribe = (subscription: string) =>
+      void request(SESSIONS_UNSUBSCRIBE, { subscription }).catch((error) => console.error(`host.sessions.${call}'s dispose failed: ${messageOf(error)}`));
+    void (async () => {
+      try {
+        await sessionsReady();
+        if (disposed) return;
+        subscribing++;
+        let result: Message;
+        try {
+          result = await request(SESSIONS_SUBSCRIBE, params);
+        } catch (error) {
+          answered();
+          throw error;
+        }
+        // This runs in the turn of the app's answer, before a push that came right after it, so the listener hears the
+        // pushes that came before the answer first.
+        const subscription = result.subscription;
+        const kept = typeof subscription === "string" ? keptFor(feeds, subscription) : [];
+        answered();
+        if (typeof subscription !== "string") throw new ProtocolError(-32603, `The app's answer to ${SESSIONS_SUBSCRIBE} has no subscription.`);
+        if (disposed) return unsubscribe(subscription);
+        id = subscription;
+        const feed = (push: Message) =>
+          take(push, () => {
+            feeds.delete(subscription);
+            id = undefined;
+          });
+        feeds.set(subscription, feed);
+        // A kept push that ends the feed, or a dispose in its listener, ends the replay too.
+        for (const push of kept) if (feeds.get(subscription) === feed) feed(push);
+      } catch (error) {
+        if (!disposed) console.error(`host.sessions.${call} failed: ${messageOf(error)}${error instanceof ProtocolError ? ` (${error.code})` : ""}`);
+      }
+    })();
+    return {
+      dispose: () => {
+        if (disposed) return;
+        disposed = true;
+        if (id === undefined) return;
+        feeds.delete(id);
+        if (!ended) unsubscribe(id);
+      },
+    };
+  };
+  // A push whose list isn't a list of sessions, or whose events aren't events, tells the listener nothing.
+  const subscribeSessions = (listener: (change: SessionListChange) => void): Disposable =>
+    sessionFeed("subscribe", {}, sessionLists, ({ sessions, error }) => {
+      const records = listOf(sessions, isSessionRecord);
+      if (sessions === null) listener({ sessions: null, error: typeof error === "string" ? error : "" });
+      else if (records) listener({ sessions: records });
+    });
+  const followSession = (session: string, listener: (push: SessionEventsPush) => void): Disposable =>
+    sessionFeed("follow", { session }, sessionEvents, ({ events, reset, ended: last, reason }, end) => {
+      if (last === true) {
+        end();
+        return listener({ events: [], ended: true, ...(typeof reason === "string" && Object.hasOwn(FEED_ENDS, reason) ? { reason: reason as SessionFeedEnd } : {}) });
+      }
+      const checked = listOf(events, isSessionEvent);
+      if (checked) listener(reset === true ? { events: checked, reset: true } : { events: checked });
+    });
   const host: PluginHost = {
     subscriptions: [],
     ready,
@@ -1355,6 +1566,13 @@ async function serve(definition: PluginDefinition, transport: Transport): Promis
         const set = named(marks);
         if (Object.keys(set).length) notify("muse/threads/mark", { ...set, thread });
       },
+      list: listSessions,
+      subscribe: subscribeSessions,
+      follow: followSession,
+      send: async (session, text, options = {}) => void (await control(SESSIONS_SEND, { session, text, ...named(options) })),
+      answer: async (session, dialog, answers) => void (await control(SESSIONS_ANSWER, { session, dialog, answers })),
+      start: startSession,
+      stop: async (session) => void (await control(SESSIONS_STOP, { session })),
     },
     machines: {
       get list() {
@@ -1425,7 +1643,8 @@ async function serve(definition: PluginDefinition, transport: Transport): Promis
             const made = draw({ surface: "desktop" });
             const { tree, handlers } = made === null ? { tree: null, handlers: new Map<string, Handlers>() } : strip(oneRoot(made));
             const json = JSON.stringify(tree);
-            const problem = tree && treeProblem(tree, json);
+            // The check drops a bar span where the app does not serve the bar, as the app does.
+            const problem = tree && treeProblem(tree, json, offered ? offerServes : undefined);
             // As in the TUI, the pages keep the last good tree, and a press on it runs its handlers. A tree over
             // Muse Code's limit would cost them the whole push, state included.
             if (problem) console.error(`${viewId}: the tree for state version ${version} ${problem}, so Muse Code's pages keep the tree before it.`);
@@ -1621,8 +1840,7 @@ async function serve(definition: PluginDefinition, transport: Transport): Promis
       const surface = offered?.surface;
       return surface === "desktop" || surface === "tui" ? surface : null;
     },
-    // Every list counts, so a list that a later API version adds works here too.
-    supports: (name) => isObject(offered?.supported) && Object.values(offered.supported).some((names) => Array.isArray(names) && names.includes(name)),
+    supports: offerServes,
   };
   // The person cancelled an item: its `onCancel` runs once.
   heard.set(PROGRESS_CANCELLED, new Set([({ id }) => {
@@ -1719,6 +1937,14 @@ async function serve(definition: PluginDefinition, transport: Transport): Promis
   // the plugin ended, tells no one.
   heard.set(DATA_CHANGED, new Set([(params) => {
     if (typeof params.subscription === "string" && Array.isArray(params.records)) changes.get(params.subscription)?.(params);
+  }]));
+  // A push of a session subscription: its listener hears it, or the answer to its subscribe gives it (`route`). A push
+  // of the wrong shape, or of a subscription that the plugin ended, tells no one.
+  heard.set(SESSIONS_CHANGED, new Set([(params) => {
+    if (typeof params.subscription === "string" && (params.sessions === null || Array.isArray(params.sessions))) route(sessionLists, params.subscription, params);
+  }]));
+  heard.set(SESSIONS_EVENTS, new Set([(params) => {
+    if (typeof params.subscription === "string") route(sessionEvents, params.subscription, params);
   }]));
   // The app read the echo: from now on it acts on the plugin's notifications. Without the offer, it never will.
   heard.set(INITIALIZED, new Set([() => {

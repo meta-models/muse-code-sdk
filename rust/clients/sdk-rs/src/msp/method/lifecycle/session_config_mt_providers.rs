@@ -41,6 +41,18 @@ pub struct SessionEndpointProviders {
     /// `baseUrl`. Absent: the host's Anthropic route.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anthropic: Option<SessionEndpointProviderOverride>,
+    /// The session's own Google endpoint, which serves its Gemini models; like
+    /// `anthropic`, it inherits nothing from the top level and needs a
+    /// `baseUrl`. Absent: the host's Google route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub google: Option<SessionEndpointProviderOverride>,
+    /// The session's own OpenAI endpoint, which serves its GPT models; like
+    /// `anthropic`, it inherits nothing from the top level and needs a
+    /// `baseUrl`. Absent: the host's OpenAI route. Present: it replaces the
+    /// host's OpenAI route for this session, so the top-level `allowOpenai` has
+    /// no effect on this session's `openai` provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub openai: Option<SessionEndpointProviderOverride>,
 }
 
 impl fmt::Debug for SessionEndpointProviders {
@@ -49,6 +61,8 @@ impl fmt::Debug for SessionEndpointProviders {
             .debug_struct("SessionEndpointProviders")
             .field("meta", &self.meta)
             .field("anthropic", &self.anthropic)
+            .field("google", &self.google)
+            .field("openai", &self.openai)
             .finish()
     }
 }

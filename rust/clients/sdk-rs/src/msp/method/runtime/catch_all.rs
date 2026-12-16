@@ -10,6 +10,7 @@ impl CompactStatus {
             Self::Accepted => "accepted",
             Self::Noop => "noop",
             Self::Queued => "queued",
+            Self::Steered => "steered",
             Self::Unknown(word) => word,
         }
     }
@@ -28,6 +29,7 @@ impl<'de> Deserialize<'de> for CompactStatus {
             "accepted" => Self::Accepted,
             "noop" => Self::Noop,
             "queued" => Self::Queued,
+            "steered" => Self::Steered,
             _ => Self::Unknown(word),
         })
     }

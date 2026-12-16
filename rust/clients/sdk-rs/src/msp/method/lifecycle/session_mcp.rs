@@ -40,8 +40,11 @@ pub struct SessionConfig {
     /// a positive value must be at least 9. The budget applies only on a host
     /// whose default-off `tool_output_budget` gate serves it: there, each
     /// model-visible tool result, from workspace and MCP tools alike, is
-    /// bounded at this many bytes from the runtime's construction. Other hosts
-    /// accept a valid value and ignore it.
+    /// bounded at this many bytes from the runtime's construction. Below the
+    /// host's default limit (32 KiB), a `bash` or `bash_input` result's raw
+    /// output is cut to this many bytes, but its JSON wrapper and escaping may
+    /// take the result up to that default. Other hosts accept a valid value and
+    /// ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_tool_output_bytes: Option<u64>,
     /// Experimental (owner decision: build tools and MCP first, design kt-2n1z):
@@ -65,14 +68,21 @@ pub struct SessionConfig {
     /// Developer instructions for this session only, on `session/start` and
     /// `session/resume`. The text is trimmed. A nonblank value replaces the
     /// settings-derived developer instructions; an omitted member is no
-    /// override and keeps the full developer context. Explicit `null` and blank
-    /// text are the explicit clear (the Rust value is an empty string): no
-    /// override, and on a host that serves developer instructions they also
-    /// turn off the session's suppressible developer context (the agent catalog
-    /// and the memory snapshot). Any other type fails the decode. A host that
-    /// does not serve developer instructions ignores a valid member.
+    /// override. Explicit `null` and blank text are the explicit clear (the
+    /// Rust value is an empty string): no override, and nothing else; the
+    /// session keeps its full developer context. To turn developer-context
+    /// blocks off, use the `prompt.surfaces` settings. Any other type fails the
+    /// decode. A host that does not serve developer instructions ignores a
+    /// valid member.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub developer_prompt: Option<String>,
+    /// Experimental: the per-model fallback policy for `session/start`,
+    /// `session/resume` and `session/fork`.
+    /// Omitted defers to the next source. An opted-in host that does not
+    /// apply it ignores it, malformed forms and explicit `null` included;
+    /// an unopted connection keeps `experimentalRequired`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_fallback: Option<crate::msp::method::model_fallback::ModelFallbackPolicy>,
 }
 
 impl fmt::Debug for SessionConfig {
@@ -98,6 +108,13 @@ impl fmt::Debug for SessionConfig {
                 "developer_prompt_bytes",
                 &self.developer_prompt.as_ref().map(String::len),
             )
+            .field(
+                "model_fallback_entry_count",
+                &self
+                    .model_fallback
+                    .as_ref()
+                    .map(|policy| policy.models.len()),
+            )
             .finish()
     }
 }
@@ -120,6 +137,8 @@ impl<'de> Deserialize<'de> for SessionConfig {
             max_tool_output_bytes: Option<u64>,
             #[serde(default)]
             allowed_built_in_tools: Option<Vec<String>>,
+            #[serde(default)]
+            model_fallback: Option<crate::msp::method::model_fallback::ModelFallbackPolicy>,
         }
 
         let value = serde_json::Value::deserialize(deserializer)?;
@@ -148,6 +167,14 @@ impl<'de> Deserialize<'de> for SessionConfig {
         {
             return Err(D::Error::custom(
                 "session config modelEndpointTransportOverride must be an object",
+            ));
+        }
+        if object
+            .get("modelFallback")
+            .is_some_and(|policy| !policy.is_object())
+        {
+            return Err(D::Error::custom(
+                "session config modelFallback must be an object",
             ));
         }
         if object
@@ -197,6 +224,7 @@ impl<'de> Deserialize<'de> for SessionConfig {
             allowed_built_in_tools: wire.allowed_built_in_tools,
             admit_session_mcp_servers,
             developer_prompt,
+            model_fallback: wire.model_fallback,
         })
     }
 }

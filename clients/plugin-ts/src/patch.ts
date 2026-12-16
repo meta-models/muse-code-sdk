@@ -78,32 +78,35 @@ export function diff(from: Json, to: Json, work?: CompareWork): PatchOp[] {
 
 /**
  * A count of the copy work of one `applyPatch` call: the copies that it made, and the keys and items that they took.
- * `entries` also has the items that each add or remove of a list item moved.
+ * `entries` also has the items that an add or a remove of a list item moved, each node of a list's tree that an
+ * operation visited, and the items that the end of the call wrote back to a list from its tree.
  */
 export type CopyWork = { copies: number; entries: number };
 
 /**
  * `ops` applied to `state`, which stays as it was: each changed object or list is a copy. A bad path throws. One call
- * copies an object or a list one time at most, and then writes to its copy. So the copy work grows with the size of the
- * state plus the count of `ops`, not with their product. An add or a remove of a list item is the exception: it also
- * moves each item after the added or removed one, because RFC 6902 applies the index of each operation in turn. So k
- * of them at the start of a list of n items move about k × n items. `diff` makes no such operation: only a patch that
- * a plugin writes can have them. A test of the growth passes `work` and reads the count, which has those moves in
- * `entries`. A plugin that changes many items of a list can set the state, and `diff` then replaces the list as one
- * value.
+ * copies an object or a list one time at most, and then writes to its copy. An add or a remove of a list item moves
+ * each item after it, because RFC 6902 applies the index of each operation in turn. So when such an operation would
+ * move items of a list that the call copied before, the list goes into an AVL tree by position, where each later
+ * operation finds its place at a cost that grows with the logarithm of the length. The end of the call writes each
+ * such list one time. So the copy work of k operations on a list of n items grows with (n + k) log(n + k), not with
+ * k × n (Constitution XIV). A test of the growth passes `work` and reads the count.
  */
 export function applyPatch(state: Json, ops: readonly PatchOp[], work?: CopyWork): Json {
-  // The k × n moves of list adds and removes are a known cost under Constitution XIV, tracked in #121917. No check
-  // limits the count of operations, so the product has no bound. A design that applies a sequence of adds and removes
-  // on one list in one pass removes it: that design translates each index to a position in the first list, and it
-  // must still refuse a bad index in the middle of the sequence.
   const own = new Set<Json>();
+  // Each list of this call whose items a tree holds, until the end of the call.
+  const trees = new Map<Json[], { root: ListTree | undefined }>();
   let doc = state;
-  for (const op of ops) doc = applyOne(doc, op, own, work);
+  for (const op of ops) doc = applyOne(doc, op, own, trees, work);
+  for (const [list, tree] of trees) {
+    list.length = 0;
+    writeItems(tree.root, list);
+    if (work) work.entries += list.length;
+  }
   return doc;
 }
 
-function applyOne(doc: Json, op: PatchOp, own: Set<Json>, work: CopyWork | undefined): Json {
+function applyOne(doc: Json, op: PatchOp, own: Set<Json>, trees: Map<Json[], { root: ListTree | undefined }>, work: CopyWork | undefined): Json {
   if (op.path === "") {
     if (op.op === "remove") throw new TypeError("A patch can't remove the whole state.");
     return op.value;
@@ -127,12 +130,33 @@ function applyOne(doc: Json, op: PatchOp, own: Set<Json>, work: CopyWork | undef
     const token = tokens[at];
     const last = at === tokens.length - 1;
     if (Array.isArray(node)) {
-      const index = token === "-" && op.op === "add" && last ? node.length : /^(0|[1-9]\d*)$/.test(token) ? Number(token) : -1;
-      const bound = op.op === "add" && last ? node.length : node.length - 1;
+      const tree = trees.get(node);
+      const length = tree ? size(tree.root) : node.length;
+      const index = token === "-" && op.op === "add" && last ? length : /^(0|[1-9]\d*)$/.test(token) ? Number(token) : -1;
+      const bound = op.op === "add" && last ? length : length - 1;
       if (index < 0 || index > bound) throw new TypeError(`A patch path names no item of a list: ${op.path}`);
-      const copy = mine(node);
+      if (tree) {
+        if (!last) {
+          const item = nodeAt(tree.root!, index, work);
+          item.value = write(item.value, at + 1);
+        } else if (op.op === "remove") tree.root = removeAt(tree.root!, index, work);
+        else if (op.op === "add") tree.root = insertAt(tree.root, index, op.value, work);
+        else nodeAt(tree.root!, index, work).value = op.value;
+        return node;
+      }
       // An add moves each item from its index on. A remove moves each item after its index.
-      if (work && last && op.op !== "replace") work.entries += copy.length - index - (op.op === "remove" ? 1 : 0);
+      const moves = last && op.op !== "replace" ? length - index - (op.op === "remove" ? 1 : 0) : 0;
+      if (moves > 0 && own.has(node)) {
+        // The tree takes the items of the list, which this call copied before.
+        trees.set(node, { root: treeOf(node, 0, node.length) });
+        if (work) {
+          work.copies += 1;
+          work.entries += node.length;
+        }
+        return write(node, at);
+      }
+      const copy = mine(node);
+      if (work) work.entries += moves;
       if (!last) copy[index] = write(node[index], at + 1);
       else if (op.op === "remove") copy.splice(index, 1);
       else if (op.op === "add") copy.splice(index, 0, op.value);
@@ -150,3 +174,69 @@ function applyOne(doc: Json, op: PatchOp, own: Set<Json>, work: CopyWork | undef
   };
   return write(doc, 0);
 }
+
+// The items of a list in their order, in an AVL tree: the heights of the two sides of each node differ by 1 at most,
+// so the height grows with the logarithm of the size. `size` is the count of items of the node and its two sides.
+type ListTree = { value: Json; size: number; height: number; left?: ListTree; right?: ListTree };
+
+const size = (tree: ListTree | undefined) => tree?.size ?? 0;
+const height = (tree: ListTree | undefined) => tree?.height ?? 0;
+const fix = (tree: ListTree): ListTree => {
+  tree.size = size(tree.left) + 1 + size(tree.right);
+  tree.height = Math.max(height(tree.left), height(tree.right)) + 1;
+  return tree;
+};
+// A rotation: the child on `side` becomes the top of this part of the tree.
+const rotate = (tree: ListTree, side: "left" | "right"): ListTree => {
+  const other = side === "left" ? "right" : "left";
+  const top = tree[side]!;
+  tree[side] = top[other];
+  top[other] = fix(tree);
+  return fix(top);
+};
+// `tree` with sides whose heights differ by 1 at most again, after one add or remove below it.
+const balance = (tree: ListTree): ListTree => {
+  const lean = height(fix(tree).left) - height(tree.right);
+  if (Math.abs(lean) < 2) return tree;
+  const [high, low] = lean > 0 ? (["left", "right"] as const) : (["right", "left"] as const);
+  if (height(tree[high]![high]) < height(tree[high]![low])) tree[high] = rotate(tree[high]!, low);
+  return rotate(tree, high);
+};
+const treeOf = (items: readonly Json[], from: number, to: number): ListTree | undefined => {
+  if (from === to) return undefined;
+  const middle = (from + to) >>> 1;
+  return fix({ value: items[middle], size: 0, height: 0, left: treeOf(items, from, middle), right: treeOf(items, middle + 1, to) });
+};
+const writeItems = (tree: ListTree | undefined, into: Json[]): void => {
+  if (!tree) return;
+  writeItems(tree.left, into);
+  into.push(tree.value);
+  writeItems(tree.right, into);
+};
+// The node of the item at `index`. `work` counts each node on the way as a visit, also in `insertAt` and `removeAt`.
+const nodeAt = (tree: ListTree, index: number, work: CopyWork | undefined): ListTree => {
+  if (work) work.entries += 1;
+  const left = size(tree.left);
+  return index === left ? tree : index < left ? nodeAt(tree.left!, index, work) : nodeAt(tree.right!, index - left - 1, work);
+};
+const insertAt = (tree: ListTree | undefined, index: number, value: Json, work: CopyWork | undefined): ListTree => {
+  if (!tree) return { value, size: 1, height: 1 };
+  if (work) work.entries += 1;
+  const left = size(tree.left);
+  if (index <= left) tree.left = insertAt(tree.left, index, value, work);
+  else tree.right = insertAt(tree.right, index - left - 1, value, work);
+  return balance(tree);
+};
+const removeAt = (tree: ListTree, index: number, work: CopyWork | undefined): ListTree | undefined => {
+  if (work) work.entries += 1;
+  const left = size(tree.left);
+  if (index < left) tree.left = removeAt(tree.left!, index, work);
+  else if (index > left) tree.right = removeAt(tree.right!, index - left - 1, work);
+  else if (!tree.left || !tree.right) return tree.left ?? tree.right;
+  else {
+    // The next item takes the place of the removed one.
+    tree.value = nodeAt(tree.right, 0, work).value;
+    tree.right = removeAt(tree.right, 0, work);
+  }
+  return balance(tree);
+};

@@ -988,8 +988,14 @@ class MuseClient(Generic[_I]):
         # The frames that named this session while its verb was in flight
         # fold NOW, in arrival order — synchronously, so nothing the pump
         # routes next can overtake them.
-        for held in self._held.pop(session_id, ()):
-            session.apply(held)
+        # A ``session/closed`` held here came before the open's result, so it
+        # closed the load before this one and must not close this session.
+        session._replaying_open = True
+        try:
+            for held in self._held.pop(session_id, ()):
+                session.apply(held)
+        finally:
+            session._replaying_open = False
         return session
 
     def _follow_subagent(

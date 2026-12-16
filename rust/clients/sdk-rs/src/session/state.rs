@@ -96,10 +96,16 @@ pub(super) struct SessionState {
     pub(super) pending_commands: HashSet<String>,
     pub(super) discarded: bool,
     pub(super) event_source_failure: Option<TurnWaitError>,
+    // The `session/closed` this session applied; a later claim fails with it.
+    pub(super) session_closed: Option<TurnWaitError>,
     pub(super) settled_turns: HashMap<String, Turn>,
     pub(super) settled_turn_order: VecDeque<String>,
     pub(super) retired_turns: HashMap<String, Option<String>>,
     pub(super) retired_turn_order: VecDeque<String>,
+    // Retired turns whose server terminal settled them here: the server ran
+    // them, so a `turn/start` answer read later drops their input even after
+    // a close or a lost source, instead of leaving it to resend.
+    completed_retired_turns: HashSet<String>,
     // Turns a claim failed at the active-turn cap. Only approval routing reads
     // them, as settled: unlike `retired_turns`, they leave notification
     // acceptance and the pending submission as they were.
@@ -239,11 +245,13 @@ impl SessionState {
     pub(super) fn acknowledge_submission(&mut self, command_id: &str, turn_id: &str) {
         let route = self.turns.get(turn_id).map(|route| route.handle.clone());
         // Forget it only when the turn already settled here. A lost event
-        // source or a refused route (the active-turn cap) proves nothing about
-        // the server's turn, so the submission stays pending for a reconnect.
+        // source, a session close or a refused route (the active-turn cap)
+        // proves nothing about the server's turn, so the submission stays
+        // pending for a reconnect.
         let settled_here = route.is_none()
-            && self.event_source_failure.is_none()
-            && self.retired_turns.contains_key(turn_id);
+            && self.retired_turns.contains_key(turn_id)
+            && (self.completed_retired_turns.contains(turn_id)
+                || (self.event_source_failure.is_none() && self.session_closed.is_none()));
         if settled_here {
             self.submissions.remove(command_id);
             return;
@@ -286,6 +294,9 @@ impl SessionState {
 
     fn retire_turn(&mut self, turn_id: String, turn: TurnRoute) {
         self.remember_retired(&turn_id, turn.handle.discarded_command_id());
+        if turn.handle.has_server_outcome() {
+            self.completed_retired_turns.insert(turn_id.clone());
+        }
         if self.last_turn_id.as_deref() == Some(turn_id.as_str()) {
             self.last_turn_settled = Some(turn.handle.clone());
         }
@@ -320,6 +331,7 @@ impl SessionState {
             let Some(oldest) = self.retired_turn_order.pop_front() else {
                 break;
             };
+            self.completed_retired_turns.remove(&oldest);
             if self.retired_turns.remove(&oldest).is_some() {
                 break;
             }

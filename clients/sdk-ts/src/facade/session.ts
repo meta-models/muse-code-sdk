@@ -29,7 +29,7 @@ import type {
   ReplayAnswer,
   SnapshotJoinFacts,
 } from "../pending/pending-command-set.js";
-import { ProtocolError } from "../connection/connection.js";
+import { commandReplyRouted, ProtocolError } from "../connection/connection.js";
 import type { Connection } from "../connection/connection.js";
 import { ApprovalRouter } from "./approval.js";
 import type { ApprovalFailureHandler, ApprovalHandler } from "./approval.js";
@@ -46,6 +46,7 @@ import {
 import {
   MuseCapabilityNotGrantedError,
   MuseForeignSessionError,
+  MuseSessionClosedError,
   MuseSessionDiscardedError,
 } from "../errors.js";
 import type { DiscardedSessions } from "./discarded.js";
@@ -609,6 +610,28 @@ export class Session<I = unknown> {
   #discharge: HostDeathDischarge<I> | undefined;
   /** Set on a durable abnormal death, so late handles inherit the rejection. */
   #deathError: MuseHostDiedError | undefined;
+  /** The `session/closed` this session folded, until a reload reopens it (#107860). */
+  #closedError: MuseSessionClosedError | undefined;
+  /** Completed reloads: each reopened the session on the host. */
+  #reopens = 0;
+  /**
+   * For each of this session's `session/closed` frames `apply` received, the
+   * reopen count when it arrived, keyed by the frame itself (a gap fill
+   * re-feeds the same object). A fill can hold a close past a reload; folded
+   * then, it belongs to the session before the reopen and must not close the
+   * reopened one.
+   */
+  readonly #closeArrivals = new WeakMap<object, number>();
+  /**
+   * Set when the in-flight reload's reply has been routed, so a close routed
+   * after it (the same chunk, before the reload's continuation runs) belongs
+   * to the reopened session, not the one before.
+   */
+  #reloadReplied = false;
+  /** A close folded for the session a reload is reopening, latched once that reload completes. */
+  #reopenedClose: MuseSessionClosedError | undefined;
+  /** The reopen count when each turn handle was minted, so a close from before a reopen still ends the turns open then. */
+  readonly #mintedAt = new WeakMap<TurnHandle<I>, number>();
   /** The cursor of the last view notification folded, else the opening's head: where `reload()` resumes. */
   #viewCursor: string | undefined;
   /** The in-flight `reload()`, shared by concurrent calls. */
@@ -1020,6 +1043,11 @@ export class Session<I = unknown> {
       };
     }
 
+    const params = (event as { params?: unknown }).params;
+    if (event.method === "session/closed" && isRecord(params) && params.sessionId === this.sessionId) {
+      this.#closeArrivals.set(event, this.#reloadReplied ? this.#reopens + 1 : this.#reopens);
+    }
+
     // An SS4.8 fill is in flight, so the live tail waits for the paged prefix
     // (tdd SS4.8's "buffer live events … splice the buffer after the paged
     // prefix"). Folding it now would run the fold backwards when the older
@@ -1090,8 +1118,9 @@ export class Session<I = unknown> {
    * cursor of the last view notification it folded, so the host loads the
    * session if it was unloaded, re-attaches this connection, and streams the
    * suffix after that cursor into THIS session. Its fold, handlers and
-   * pending turns stay; a frame the suffix repeats is dropped
-   * (`ignoredReplayDuplicate`). Resolves to the resume result once the host
+   * pending commands stay; a turn a `session/closed` already failed stays
+   * failed (`MuseSessionClosedError`, #107860). A frame the suffix repeats is
+   * dropped (`ignoredReplayDuplicate`). Resolves to the resume result once the host
    * replies. Concurrent calls share one resume; a call with `config` while
    * one is in flight is refused (plain `Error`) rather than dropped. `opening`
    * still holds the original open's result. See {@link ReloadOptions}.
@@ -1143,18 +1172,26 @@ export class Session<I = unknown> {
     this.#replayed = new Set(this.#gaps.heldCursors());
     this.#replayAnswered = false;
     try {
-      const raw = await connection.command("session/resume", {
-        sessionId: this.sessionId,
-        cursor,
-        ...(config === undefined ? {} : { config }),
-      });
-      const result = resumeResultOf(raw);
+      const raw = await connection[commandReplyRouted](
+        "session/resume",
+        { sessionId: this.sessionId, cursor, ...(config === undefined ? {} : { config }) },
+        () => (this.#reloadReplied = true),
+      );
+      const result = resumeResultOf(raw as object);
       this.#replayAnswered = true;
+      // A close routed after the reply closes the reopened session.
+      this.#closedError = this.#reopenedClose;
+      this.#reopens += 1;
       if (result.history.noneReason !== "cursorSuffix") this.#reloadGap = true;
       return result;
     } catch (error) {
       this.#replayed = undefined;
+      // Never leave a wait pending on a close the client has seen (INV-014).
+      this.#closedError = this.#reopenedClose ?? this.#closedError;
       throw error;
+    } finally {
+      this.#reloadReplied = false;
+      this.#reopenedClose = undefined;
     }
   }
 
@@ -1189,6 +1226,26 @@ export class Session<I = unknown> {
     // `ignoredUnrecognizedMethod`, a sanctioned interim like `session/started`'s
     // (#62835 owns a dedicated outcome); one with no params object falls through
     // to the fold's `ignoredMissingParams`, like every other frame.
+    // #107860 (tdd SS2.6.2): a turn still open when its session closes has
+    // ended — the host sends no `turn/completed` for it — so its wait settles
+    // failed, naming the close. A turn that already settled keeps its outcome
+    // (`fail` no-ops on it), and a turn claimed or acked after the close fails
+    // the same way (`#closedError`). The close then reaches the fold like any
+    // frame, so a fold extension registered for it still runs; the fold applies
+    // no state for it (its `ignoredUnrecognizedMethod` lifecycle interim).
+    if (event.method === "session/closed" && isRecord(event.params) && event.params.sessionId === this.sessionId) {
+      const arrived = this.#closeArrivals.get(event) ?? this.#reopens;
+      const reason = typeof event.params.reason === "string" ? event.params.reason : "unknown";
+      const closed = new MuseSessionClosedError(this.sessionId, reason);
+      // The host sends no terminal after a close, so every turn open when it
+      // arrived ends with it, even if a gap fill folds it after a reload; only
+      // a close of the current load closes the session for later turns.
+      for (const handle of this.#turns.values()) {
+        if ((this.#mintedAt.get(handle) ?? 0) <= arrived) handle.fail(closed);
+      }
+      if (arrived === this.#reopens) this.#closedError = closed;
+      else if (arrived > this.#reopens) this.#reopenedClose = closed;
+    }
     if (event.method === "approval/request" && isRecord(event.params)) {
       const params = event.params;
       if (isRoutableApprovalRequest(params) && !this.#resolvedApprovalIds.has(params.approvalId)) {
@@ -1351,6 +1408,7 @@ export class Session<I = unknown> {
     // Server-minted handles deliberately skip this — see `#handle`.
     if (this.#discharge?.kind === "discharged") fresh.settleTerminalUnknown();
     else if (this.#deathError !== undefined) fresh.fail(this.#deathError);
+    else if (this.#closedError !== undefined) fresh.fail(this.#closedError);
     return fresh;
   }
 
@@ -1376,6 +1434,7 @@ export class Session<I = unknown> {
   #mint(turnId: string): TurnHandle<I> {
     const fresh = new TurnHandle<I>(turnId, () => this.#itemsOfTurn(turnId), this.#turnControls);
     this.#turns.set(turnId, fresh);
+    this.#mintedAt.set(fresh, this.#reopens);
     return fresh;
   }
 
@@ -1486,7 +1545,10 @@ export class Session<I = unknown> {
    */
   async sendUserTurn(options: SendUserTurnOptions<I>): Promise<Turn<I>> {
     const ack = await this.#submit.submit(options, this.#lastFoldedItemId());
-    return this.#handle(ack.turnId);
+    const handle = this.#handle(ack.turnId);
+    // An ack that lands after the close names a turn the closed host never runs.
+    if (this.#closedError !== undefined) handle.fail(this.#closedError);
+    return handle;
   }
 
   /**
