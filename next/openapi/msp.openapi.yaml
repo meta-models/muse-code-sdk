@@ -6869,6 +6869,9 @@ components:
           type:
             - string
             - "null"
+        otherWorkspacesHaveSessions:
+          description: "Whether other workspaces have sessions. Only the first page of a walk (workspaceRoot, no cursor) carries otherWorkspacesHaveSessions; the client keeps that answer. `true` when the `workspaceRoot` filter leaves out at least one session that the same request without `workspaceRoot` would list; `false` when it leaves out none."
+          type: boolean
         sessions:
           description: "The page of stored sessions."
           items:
