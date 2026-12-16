@@ -10330,8 +10330,6 @@ x-msp-capabilities:
   reserved:
     - name: rawLog
       reference: ""
-    - name: mxp
-      reference: ""
 x-msp-reserved:
   - identifier: "-32060..-32069"
     reference: "raw log & projections error block, deferred whole; a v1 host never emits it"
