@@ -134,7 +134,7 @@
 <td><code dir="auto">string</code></td>
 <td>Experimental</td>
 <td>optional</td>
-<td>The new session’s model (owner D243, M4.6): the same member and rule as <code dir="auto">session/resume.modelId</code>, applied by the load that creates the fork. Nothing is recorded when the fork already runs that model; a model the host refuses, a blank one included, leaves the fork on the model it inherited and the result names it in <code dir="auto">modelIdRefusal</code>. A retry of the same <code dir="auto">commandId</code> reattaches the fork it created and ignores this member. Omitted keeps the inherited model. Explicit <code dir="auto">null</code> is invalid params. <strong>Experimental</strong> (<code dir="auto">session/fork.modelId</code>).</td>
+<td>The new session’s model (owner D243, M4.6): the same member and rule as <code dir="auto">session/resume.modelId</code>, applied by the load that creates the fork. Nothing is recorded when the fork already runs that model; a model the host refuses, a blank one included, leaves the fork on the model it inherited and the result names it in <code dir="auto">modelIdRefusal</code>. A retry of the same <code dir="auto">commandId</code> reattaches the fork it created and ignores this member. Omitted, the inherited model resolves as an omitted <code dir="auto">session/resume.modelId</code> resolves the retained one. Explicit <code dir="auto">null</code> is invalid params. <strong>Experimental</strong> (<code dir="auto">session/fork.modelId</code>).</td>
 </tr>
 <tr>
 <td><code dir="auto">sessionId</code></td>
