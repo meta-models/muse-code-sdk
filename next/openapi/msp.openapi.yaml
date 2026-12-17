@@ -6851,6 +6851,9 @@ components:
           description: "Page size; default 50, max 200 — the schema publishes the cap."
           maximum: 200
           type: integer
+        sort:
+          "$ref": "#/components/schemas/SessionListSort"
+          description: "The order of the listing. `updated`, the default, lists sessions by last activity, newest first. `created` lists them by creation time, newest first. A cursor is valid only under the sort that minted it."
         updatedAfter:
           description: "Only sessions with log activity after this RFC3339 instant."
           type: string
@@ -6864,6 +6867,9 @@ components:
         appliedFilter:
           "$ref": "#/components/schemas/SessionListFilter"
           description: "The canonical filter the server applied, present exactly when the\nrequest carried `filter`. The probe is\nper-predicate PRESENCE (ADR 42035 D6): a client that requires\nfiltering checks that every predicate it sent comes back as a member\nhere, and treats a missing member as unsupported. Value equality is\nthe wrong test — canonicalization trims, lowercases, NFC-normalizes,\ndedupes and sorts, so the echoed values often differ from the sent\nones on a correctly filtered page."
+        appliedSort:
+          "$ref": "#/components/schemas/SessionListSort"
+          description: "The sort that the host applied. Present exactly when the request carried `sort`."
         nextCursor:
           description: "The next page's cursor; `null` on the last page."
           type:
@@ -6892,6 +6898,13 @@ components:
       required:
         - anyOf
       type: object
+    SessionListSort:
+      description: "The order of a `session/list` listing. The\nformat names exactly two values, so the set is closed."
+      enum:
+        - updated
+        - created
+      type: string
+      x-msp-openness: closed
     SessionListTextField:
       description: "A served session field `session/list` text search reads. The client selects it, so the set is closed."
       enum:
