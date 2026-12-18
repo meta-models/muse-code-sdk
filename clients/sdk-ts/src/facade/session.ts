@@ -21,7 +21,7 @@
  */
 
 import type { FoldExtension } from "../fold/extension.js";
-import { SessionFold } from "../fold/session-fold.js";
+import { approvalPresentations, SessionFold } from "../fold/session-fold.js";
 import type { DeepReadonly, FoldOutcome, ViewEvent } from "../fold/session-fold.js";
 import { PendingCommandSet } from "../pending/pending-command-set.js";
 import type {
@@ -623,9 +623,10 @@ export class Session<I = unknown> {
    */
   readonly #closeArrivals = new WeakMap<object, number>();
   /**
-   * Set when the in-flight reload's reply has been routed, so a close routed
+   * Set when the in-flight reload's result has been routed, so a close routed
    * after it (the same chunk, before the reload's continuation runs) belongs
-   * to the reopened session, not the one before.
+   * to the reopened session, not the one before. A refused resume sets
+   * nothing: that session never reopened.
    */
   #reloadReplied = false;
   /** A close folded for the session a reload is reopening, latched once that reload completes. */
@@ -877,7 +878,13 @@ export class Session<I = unknown> {
         : { discardedCommandIds: options.discarded.commandIds },
     );
     this.#submit = new TurnSubmitter<I>(options.sessionId, options.connection, this.#pending);
-    this.#approvals = new ApprovalRouter(options.sessionId, options.connection);
+    // The fold's own ledger, not a second one: an `approval/request` skips
+    // the fold, so the router has to see the retractions the fold applied.
+    this.#approvals = new ApprovalRouter(
+      options.sessionId,
+      options.connection,
+      this.#fold[approvalPresentations](),
+    );
     this.#gaps = new GapFiller<I>({
       apply: (frame, into) => this.#spliced(frame, into),
       connection: options.connection,
@@ -1175,7 +1182,9 @@ export class Session<I = unknown> {
       const raw = await connection[commandReplyRouted](
         "session/resume",
         { sessionId: this.sessionId, cursor, ...(config === undefined ? {} : { config }) },
-        () => (this.#reloadReplied = true),
+        (reply) => {
+          if ("result" in reply) this.#reloadReplied = true;
+        },
       );
       const result = resumeResultOf(raw as object);
       this.#replayAnswered = true;
@@ -1218,8 +1227,8 @@ export class Session<I = unknown> {
     const tasks = sink.tasks;
     // A re-sent `approval/request` server request skips the fold, which lists
     // only the `approval/requested` notification, and reaches approval routing
-    // like that notification: the per-stage latch decides each stage once, and
-    // an approval already resolved authors nothing.
+    // like that notification: the latch decides each stage once per
+    // presentation, and a retracted or resolved approval authors nothing.
     // A request missing the members the router reads is dropped, never thrown
     // on (SS1.5.4), whichever path applies it: a held frame replayed inside
     // `resumeSession` included. A routed or dropped request reports
@@ -1305,9 +1314,8 @@ export class Session<I = unknown> {
 
       case "approval/requested":
         // FR-019's outbound half. Gated on the fold's own verdict: a request
-        // the fold IGNORED (a redelivery for an approval already durably
-        // resolved) must author no decision — no second resolution is coming,
-        // so a decide against it can only bounce.
+        // the fold IGNORED — already durably resolved, or an opening a review
+        // retracted — must author no decision.
         if (outcome.kind === "approvalPending") this.#approvalRequested(known.params, tasks);
         break;
 
@@ -1316,7 +1324,7 @@ export class Session<I = unknown> {
         // this frame alone on the notification plane, so it must drive the
         // handler — the why and the request merge live on
         // `ApprovalRouter.updated`. The same fold verdict gates it: an update
-        // the fold IGNORED (unknown or already-resolved approval) authors
+        // the fold IGNORED (unknown, resolved, or retracted approval) authors
         // nothing, and the verdict itself carries the retained request the
         // merge needs.
         if (outcome.kind === "approvalPending") {
@@ -1340,7 +1348,7 @@ export class Session<I = unknown> {
       case "turn/modelRetryScheduled": // non-terminal by contract (SS4.5.1)
       case "turn/modelAttemptStarted": // non-terminal by contract (SS4.5.1)
       case "turn/foregroundCompleted": // non-terminal by contract (SS4.5.12)
-      case "approval/reviewing": // reviewer-held twin of approval/requested (tdd SS5.5.1): a notice, no decide is open
+      case "approval/reviewing": // the fold already withdrew the card (#144882), so nothing routes
       case "approval/resolved":
       case "userInput/requested":
       case "userInput/settled":

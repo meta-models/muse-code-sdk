@@ -11,11 +11,16 @@
  * enrolled `approval/request` server request (`RequestReceipt`), which the host
  * sends beside it and re-sends after a resume (tdd SS5.6). A client-owned
  * connection routes both here (ADR 42116 D18), and the per-stage latch decides
- * each stage once, whichever arrives first. The decision goes out as the
- * `approval/decide` command FR-019 names.
+ * each stage once per presentation, whichever arrives first. A review can
+ * take a presented card back and hand the same requirement back, sometimes
+ * with the judge's reason (#144882), so the router shares the fold's
+ * presentation ledger. The decision goes out as the `approval/decide`
+ * command FR-019 names.
  */
 
+import { commandDropped, commandWhileCurrent } from "../connection/connection.js";
 import type { Connection } from "../connection/connection.js";
+import type { ApprovalPresentations } from "../fold/approval-presentations.js";
 import type { DeepReadonly } from "../fold/session-fold.js";
 
 import type {
@@ -98,7 +103,21 @@ export type _RefreshIsExhaustive = AssertNever<
  */
 export type ApprovalDecisionInput = Readonly<Pick<ApprovalDecideParams, "choiceId" | "feedback">>;
 
-/** FR-019: the consumer's decision callback. May be sync or async. */
+/**
+ * FR-019: the consumer's decision callback. May be sync or async.
+ *
+ * A review can take a presented card back and hand the same requirement
+ * back (#144882), so this can be asked twice about one requirement. The
+ * release can carry the judge's reason, but a failure, a timeout and some
+ * other outcomes carry none. The second ask doesn't wait for the first
+ * promise, and the SDK can't cancel that promise for you, so a handler that
+ * shows a dialog should close the first one itself: the cue is the
+ * `approvalReviewing` fold outcome for that approval, or a second ask naming
+ * the same approval and requirement. An answer to the retracted card that
+ * hadn't reached the transport is dropped rather than deciding the card
+ * that replaced it, even when it was already queued behind another frame or
+ * waiting to retry a refusal that admitted nothing.
+ */
 export type ApprovalHandler = (
   request: ApprovalRequestParams,
 ) => ApprovalDecisionInput | Promise<ApprovalDecisionInput>;
@@ -144,18 +163,23 @@ export type ApprovalFailureHandler = (failure: ApprovalFailure) => void;
 export class ApprovalRouter {
   readonly #sessionId: string;
   readonly #connection: Connection | undefined;
+  /** The fold's ledger, shared because `approval/request` skips the fold. */
+  readonly #presentations: ApprovalPresentations;
   #handler: ApprovalHandler | undefined;
   #onFailure: ApprovalFailureHandler | undefined;
   /**
-   * Approval STAGES already decided, keyed by `approvalId` + `requirementId`.
+   * Approval STAGES already decided, keyed by `approvalId` + `requirementId`
+   * + presentation generation.
    *
    * Not `approvalId` alone: `requirementId` is SS5.4's multi-stage race guard,
    * so a stage-2 request must get its own decision or the approval pends
    * forever. Not per-request either: a redelivered `approval/requested` for the
    * SAME stage must author no second decide, or a two-stage approval races
-   * itself. The key is kept on FAILURE too — a genuinely advancing stage brings
-   * a new `requirementId` and therefore a new key, so "ask the consumer once
-   * per stage" holds absolutely.
+   * itself. The generation lets a release ask again at the requirement a
+   * retraction took back (#144882); clearing the latch on the retraction
+   * instead would lose the record that keeps a redelivery from asking twice.
+   * The key is kept on FAILURE too, so "ask the consumer once per stage per
+   * presentation" holds absolutely.
    */
   readonly #decidedStages = new Set<string>();
   /**
@@ -165,6 +189,10 @@ export class ApprovalRouter {
    * the stage latch because the runtime records only the RESOLVED stage
    * (#37538), letting the view fold emit one trailing `stageResolved` update
    * with a frontier the host already closed, right before `approval/resolved`.
+   * {@link #stillCurrent} checks it for every presentation, since a gap fill
+   * can fold a reviewing/release pair after the ack lands, and a live release
+   * can claim a handler while the decide that closes it is still on the wire
+   * (#144882).
    */
   readonly #terminalApprovals = new Set<string>();
   /**
@@ -177,9 +205,14 @@ export class ApprovalRouter {
    */
   readonly #inFlight = new Map<string, Promise<void>>();
 
-  constructor(sessionId: string, connection: Connection | undefined) {
+  constructor(
+    sessionId: string,
+    connection: Connection | undefined,
+    presentations: ApprovalPresentations,
+  ) {
     this.#sessionId = sessionId;
     this.#connection = connection;
+    this.#presentations = presentations;
   }
 
   /**
@@ -208,15 +241,36 @@ export class ApprovalRouter {
    * parks nothing — no queued decision, no synthesized denial, no local hold.
    */
   requested(params: ApprovalRequestParams): Promise<void> | undefined {
+    // Recorded before the handler check, because an opening nobody answers
+    // still has to be one a retraction can take back. The fold may already
+    // have recorded a notification, which the ledger takes twice harmlessly;
+    // a stale server request carrying a retracted cursor stops here.
+    if (!this.#presentations.noteRequested(params.approvalId, params.viewCursor)) return undefined;
+    return this.#claim(params, this.#presentations.generation(params.approvalId));
+  }
+
+  /**
+   * Claim one stage of one presentation for the handler. Separate from
+   * {@link requested} because a stage update carries its own cursor, and
+   * recording that as an opening would be a lie about what presented the card.
+   *
+   * The liveness check lives here, not in callers, so a claim delayed past
+   * our own ack fails on its own when a retraction or a `terminal: true` ack
+   * landed in between (#144882). The same-stage latch used to cover a later
+   * request by accident, but a new generation walks past it, and asking
+   * about a closed approval could only bounce -32051.
+   */
+  #claim(params: ApprovalRequestParams, generation: number): Promise<void> | undefined {
+    if (!this.#stillCurrent(params.approvalId, generation)) return undefined;
     const handler = this.#handler;
     if (handler === undefined) return undefined;
-    const stage = ApprovalRouter.#stageKey(params);
+    const stage = ApprovalRouter.#stageKey(params, generation);
     if (this.#decidedStages.has(stage)) return undefined;
     // Latched BEFORE the first await: a redelivery folded on the very next
     // frame must find the stage already claimed, and an `await` boundary here
     // would let both pass the check.
     this.#decidedStages.add(stage);
-    return this.#decide(params, handler);
+    return this.#decide(params, handler, generation);
   }
 
   /**
@@ -233,10 +287,10 @@ export class ApprovalRouter {
    * The update alone carries none of the request-shape members the handler is
    * typed on, but the fold retains the original request and every identity
    * member is stable across the stages of ONE approval, so the merged request
-   * below is honest (`REFRESH_FROM_*` above pins the split). Feeding it
-   * through {@link requested} reuses the per-stage latch, so an update whose
-   * requirement was already decided — and any later re-issued request for the
-   * stage this update decided — authors nothing.
+   * below is honest (`REFRESH_FROM_*` above pins the split). Claiming it
+   * reuses the per-stage latch, so an update whose requirement was already
+   * decided — and any later re-issued request for the stage this update
+   * decided — authors nothing.
    */
   updated(
     requested: DeepReadonly<ApprovalRequestParams>,
@@ -246,12 +300,6 @@ export class ApprovalRouter {
     // frame has not landed yet; a decision against it can only bounce -32051,
     // so asking the consumer for one would be a pointless question.
     if (params.change.kind === "alreadyTerminal") return undefined;
-    // Same fact, learned from OUR OWN decide ack: `terminal: true` means the
-    // host closed the whole approval on that decision, and the one trailing
-    // `stageResolved` update the fold can still emit (#37538) names a frontier
-    // that no longer exists — re-asking would prompt the consumer for a stage
-    // the host already closed, and the decide could only bounce -32051.
-    if (this.#terminalApprovals.has(requested.approvalId)) return undefined;
     const refreshed: ApprovalRequestParams = {
       approvalId: requested.approvalId,
       availableChoices: params.availableChoices,
@@ -282,24 +330,49 @@ export class ApprovalRouter {
     if (requested.reviewerReason !== undefined) {
       refreshed.reviewerReason = requested.reviewerReason as ApprovalRequestParams["reviewerReason"];
     }
+    // Captured now, while the fold still holds this presentation: the wait
+    // below can span a retraction, and the stage the judge has since taken
+    // isn't this client's to present.
+    const generation = this.#presentations.generation(requested.approvalId);
     const acked = this.#inFlight.get(requested.approvalId);
-    if (acked !== undefined) return this.#afterAck(acked, refreshed);
-    return this.requested(refreshed);
+    if (acked !== undefined) return this.#afterAck(acked, refreshed, generation);
+    return this.#claim(refreshed, generation);
   }
 
   /** {@link updated}'s same-chunk arm: decide only once our own ack is in. */
-  async #afterAck(acked: Promise<void>, refreshed: ApprovalRequestParams): Promise<void> {
+  async #afterAck(
+    acked: Promise<void>,
+    refreshed: ApprovalRequestParams,
+    generation: number,
+  ): Promise<void> {
     await acked;
-    if (this.#terminalApprovals.has(refreshed.approvalId)) return;
-    await this.requested(refreshed);
+    await this.#claim(refreshed, generation);
   }
 
-  static #stageKey(params: ApprovalRequestParams): string {
+  /**
+   * Whether work started for a presentation may still act on it: no
+   * retraction has taken it back, and our own `terminal: true` ack hasn't
+   * closed the whole approval. Both can land while a claim waits or a
+   * handler is open, so every recheck asks both questions.
+   */
+  #stillCurrent(approvalId: string, generation: number): boolean {
+    return (
+      this.#presentations.generation(approvalId) === generation &&
+      !this.#terminalApprovals.has(approvalId)
+    );
+  }
+
+  static #stageKey(params: ApprovalRequestParams, generation: number): string {
     const requirement = params.currentRequirementId;
-    return `${params.approvalId} ${requirement.approvalId}:${String(requirement.sourceIndex)}`;
+    const stage = `${requirement.approvalId}:${String(requirement.sourceIndex)}`;
+    return `${params.approvalId} ${stage}:${String(generation)}`;
   }
 
-  async #decide(params: ApprovalRequestParams, handler: ApprovalHandler): Promise<void> {
+  async #decide(
+    params: ApprovalRequestParams,
+    handler: ApprovalHandler,
+    generation: number,
+  ): Promise<void> {
     const connection = this.#connection;
     // Checked BEFORE the handler runs: asking a consumer to decide and then
     // dropping the answer is worse than not asking, and on a fold-only session
@@ -324,9 +397,20 @@ export class ApprovalRouter {
     try {
       decision = await handler(params);
     } catch (error) {
+      // A handler a retraction or our own terminal ack overtook reports
+      // nothing, the same as one that answered: its question is gone.
+      if (!this.#stillCurrent(params.approvalId, generation)) return;
       this.#report({ approvalId: params.approvalId, error, kind: "handlerThrew" });
       return;
     }
+    // Checked as soon as the handler settles, before the choice is validated.
+    // An answer to a retracted card mustn't decide the card the judge hands
+    // back at the same requirement, and an answer claimed before our own
+    // `terminal: true` ack landed mustn't decide an approval this client
+    // knows the host closed. This check alone can't carry that promise to
+    // the wire, though, so the connection asks the same question again when
+    // its write tail reaches the frame.
+    if (!this.#stillCurrent(params.approvalId, generation)) return;
 
     const availableChoiceIds = params.availableChoices.map((choice) => choice.choiceId);
     const chosen = params.availableChoices.find((choice) => choice.choiceId === decision.choiceId);
@@ -388,12 +472,23 @@ export class ApprovalRouter {
     this.#inFlight.set(approvalId, acked);
     try {
       // No explicit `commandId`: unlike `sendUserTurn`, nothing here needs the
-      // id before the ack, so `Connection.command()` mints and stamps it — and
-      // its own SS3.1.1 retry then reuses that id for free.
-      const ack = await connection.command("approval/decide", decideParams);
-      // A `terminal: true` ack closed the WHOLE approval; remember it so the
-      // trailing stale-frontier update #37538 permits cannot re-prompt.
-      if (ack.terminal === true) this.#terminalApprovals.add(approvalId);
+      // id before the ack, so the connection mints and stamps it — and its own
+      // SS3.1.1 retry then reuses that id for free. The currency predicate
+      // rides into the write tail, because this decide can queue behind a
+      // slow frame, or wait out a nothing-admitted backoff and then queue,
+      // while a retraction or our own terminal ack lands. Only a frame the
+      // tail already handed to the transport keeps its receipt handling,
+      // since the host may hold that one.
+      const ack = await connection[commandWhileCurrent]("approval/decide", decideParams, () =>
+        this.#stillCurrent(approvalId, generation),
+      );
+      // A dropped decide isn't a failure to report: its question is gone,
+      // exactly as when the handler itself was overtaken.
+      if (ack !== commandDropped && ack.terminal === true) {
+        // A `terminal: true` ack closed the WHOLE approval; remember it so
+        // the trailing stale-frontier update #37538 permits cannot re-prompt.
+        this.#terminalApprovals.add(approvalId);
+      }
     } catch (error) {
       this.#report({ approvalId, error, kind: "submitFailed" });
     } finally {

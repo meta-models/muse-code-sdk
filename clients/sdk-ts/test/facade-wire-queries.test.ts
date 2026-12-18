@@ -179,6 +179,7 @@ test("MuseClient.listSessions forwards every option and resolves the result", as
     cursor: "cur-1",
     filter: { text: { allOf: ["check"], fields: ["title"] } },
     limit: 5,
+    sort: "created",
     updatedAfter: "2026-01-01T00:00:00Z",
     workspaceRoot: "/repo",
   };

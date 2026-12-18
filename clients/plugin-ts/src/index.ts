@@ -503,14 +503,15 @@ export interface PluginHost {
     mark(thread: string, marks: Omit<SessionMark, "thread">): void;
     /**
      * The Muse sessions that run on this computer, the TUI's own session and its side chats among them, with the
-     * `sessions.read` capability and the proposal `sessions.read@1`, which only the Muse terminal app (TUI) serves:
-     * `supports("sessions.read@1")` says whether this one does. It waits for `ready` before it sends. Without the
-     * proposal it rejects with -32601 and sends nothing. A list that the app refuses rejects with a `ProtocolError` that
-     * holds the app's code, message and data, such as -32603 when the TUI can't read its session registry.
+     * `sessions.read` capability (Stable, so no proposal is needed), which only the Muse terminal app (TUI) serves:
+     * `supports("sessions.read@1")` says whether this one does. It waits for `ready` before it sends. If the app does
+     * not serve it, it rejects with -32601 and sends nothing. A list that the app refuses rejects with a
+     * `ProtocolError` that holds the app's code, message and data, such as -32603 when the TUI can't read its session
+     * registry.
      */
     list(): Promise<SessionRecord[]>;
     /**
-     * Follows that list, with the same capability and proposal: runs `listener` with the whole list as soon as the TUI
+     * Follows that list, with the same capability: runs `listener` with the whole list as soon as the TUI
      * has it, and again when a session starts or ends, when a listed fact other than `lastActivityAt` changes, or when
      * the TUI's own session changes, until the dispose. After a read that failed while the TUI keeps no list, the
      * listener gets null and the TUI's words. It waits for `ready` before it sends. A subscription that the app refuses,
@@ -518,7 +519,7 @@ export interface PluginHost {
      */
     subscribe(listener: (change: SessionListChange) => void): Disposable;
     /**
-     * Follows the session `session`, an ID that `list()` or `subscribe()` gives, with the same capability and proposal:
+     * Follows the session `session`, an ID that `list()` or `subscribe()` gives, with the same capability:
      * runs `listener` with each push of its events until the dispose. The first pushes give each dialog that waits, then
      * the history from the session's newest compaction, and end with a `state` event. Live events follow. A push with
      * `reset` starts that history again. The last push has `ended` and why, such as `unknown` for an ID that no running

@@ -105,6 +105,12 @@ pub enum CapabilityName {
     /// enabled; gates no method. Distinct from `feedback`, which gates
     /// `feedback/submit`.
     FeedbackSolicitation,
+    /// The bundled skill packages a session's frozen plugin cut admitted: the
+    /// gate for `bundledSkills/list` and `bundledSkills/readFile`.
+    /// Experimental-tier only; granted only to an `experimentalApi` connection
+    /// on a host whose composition binds the source, so an absent grant means
+    /// the client shouldn't call.
+    BundledSkills,
     /// A value from a newer host, kept verbatim so an older client decodes the
     /// rest of the message. Never construct it with a known word.
     Unknown(String),

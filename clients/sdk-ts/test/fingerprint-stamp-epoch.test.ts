@@ -72,7 +72,7 @@ test("TEST-22936-16: the stamp step refuses a bundle without a usable root compa
     assert.equal(stampedModule(), before, "the real stamped module is not the test's output");
 
     // The pin is read from the bundle, never a constant: the committed
-    // bundle's own epoch is 0 today, so the control alone cannot tell a
+    // bundle's own epoch is one fixed value, so the control alone cannot tell a
     // hard-coded stamp apart; a copy at epoch 3 must stamp 3.
     const bumped: Record<string, unknown> = { ...bundle, compatibilityEpoch: 3 };
     const bumpedPath = join(dir, "bumped.json");

@@ -31,10 +31,12 @@ from muse_code import (
     read_session_durability,
 )
 from muse_code.connection import Connection
+from muse_code.connection import connection as connection_module
 from muse_code.facade import (
     ApprovalDecisionInput,
     ApprovalFailure,
 )
+from muse_code.fold import ApprovalPending, ApprovalReviewingNotice, IgnoredStaleFrame
 
 from helpers_connection import (
     FakeDuplex,
@@ -124,8 +126,9 @@ def decide_result(command_id: str, approval_id: str = "a-1") -> Params:
     }
 
 
-def wired() -> tuple[FakeDuplex, "Session[str]", List[str]]:
-    transport = FakeDuplex()
+def wired_connection(
+    transport: FakeDuplex,
+) -> tuple[Connection, "Session[str]", List[str]]:
     minted: List[str] = []
 
     def mint() -> str:
@@ -138,6 +141,12 @@ def wired() -> tuple[FakeDuplex, "Session[str]", List[str]]:
         read_session_durability({"sessionDurability": "durable"}),
         connection=connection,
     )
+    return connection, session, minted
+
+
+def wired() -> tuple[FakeDuplex, "Session[str]", List[str]]:
+    transport = FakeDuplex()
+    _connection, session, minted = wired_connection(transport)
     return transport, session, minted
 
 
@@ -254,7 +263,13 @@ async def test_a_new_requirement_id_is_a_new_stage_and_gets_its_own_decision() -
 
     first = session.apply(approval_requested())
     await wait_for_writes(transport, 1)
-    answer(transport, 0, decide_result("mint-0"))
+    # The stage is accepted but the approval isn't terminal, or no later
+    # stage could need this consumer.
+    answer(
+        transport,
+        0,
+        {"approvalId": "a-1", "commandId": "mint-0", "status": "accepted", "terminal": False},
+    )
     await settled_io(first.io)
 
     second = session.apply(
@@ -893,6 +908,7 @@ async def test_a_stage_update_while_the_earlier_handler_is_open_is_asked() -> No
     # waits on a human. Stage 2 must not wait for that answer.
     transport, session, _minted = wired()
     seen: List[int] = []
+    failures: List[ApprovalFailure] = []
     human = asyncio.get_running_loop().create_future()
 
     async def handler(request: Any) -> ApprovalDecisionInput:
@@ -902,6 +918,7 @@ async def test_a_stage_update_while_the_earlier_handler_is_open_is_asked() -> No
             await human
         return ApprovalDecisionInput(choice_id="allow_once")
 
+    session.on_approval_error(failures.append)
     session.on_approval(handler)
     first = session.apply(approval_requested())
     await pump()
@@ -913,19 +930,14 @@ async def test_a_stage_update_while_the_earlier_handler_is_open_is_asked() -> No
     assert sent_params(transport, 0)["requirementId"] == {"approvalId": "a-1", "sourceIndex": 2}
     answer(transport, 0, decide_result("mint-0"))
     await settled_io(updated.io)
-    # The late stage-0 answer still authors its own decide; refuse it.
+    # The late stage-0 answer sends nothing: our own terminal ack already
+    # told this client the host closed the approval, so a decide could only
+    # bounce and report a failure for a question that's gone.
     human.set_result(None)
-    await wait_for_writes(transport, 2)
-    answer_error(
-        transport,
-        1,
-        {
-            "code": -32051,
-            "message": "approval already resolved",
-            "data": {"kind": "approvalAlreadyResolved", "retryable": False},
-        },
-    )
     await settled_io(first.io)
+    await pump()
+    assert len(transport.writes) == 1
+    assert failures == []
 
 
 @pytest.mark.asyncio
@@ -1124,6 +1136,667 @@ async def test_a_redelivery_during_an_in_flight_decide_authors_no_second_decide(
     assert calls == 1, "one stage asks the consumer once"
     answer(transport, 0, decide_result("mint-0"))
     await asyncio.gather(settled_io(first.io), settled_io(second.io))
+
+
+# ---- review retractions ----------------------
+
+REVIEW_REASON = "pipes a downloaded script into sh"
+
+
+class HeldWriteDuplex(FakeDuplex):
+    """Parks one write until the test frees it, so a later frame really sits
+    in the connection's write tail instead of reaching the wire."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._held: asyncio.Event | None = None
+
+    def hold_next_write(self) -> asyncio.Event:
+        gate = asyncio.Event()
+        self._held = gate
+        return gate
+
+    async def write(self, chunk: str) -> None:
+        held = self._held
+        self._held = None
+        if held is not None:
+            await held.wait()
+        await super().write(chunk)
+
+
+def approval_reviewing(**overrides: Any) -> Params:
+    return {
+        "method": "approval/reviewing",
+        "params": approval_requested(**overrides)["params"],
+    }
+
+
+def approval_updated(change: Params, view_cursor: str, source_index: int = 0) -> Params:
+    return {
+        "method": "approval/updated",
+        "params": {
+            "approvalId": "a-1",
+            "availableChoices": CHOICES,
+            "change": change,
+            "currentRequirementId": {"approvalId": "a-1", "sourceIndex": source_index},
+            "sessionId": SESSION,
+            "sourceRange": SOURCE,
+            "subject": {"kind": "shell", "command": "ls"},
+            "viewCursor": view_cursor,
+        },
+    }
+
+
+def escalated_release(view_cursor: str, **overrides: Any) -> Params:
+    # The judge's release: the same approval, handed back with its reason.
+    return approval_requested(
+        judgeEscalated=True,
+        reviewerReason=REVIEW_REASON,
+        viewCursor=view_cursor,
+        **overrides,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_review_retraction_drops_the_open_answer_and_the_release_asks_again() -> None:
+    transport, session, minted = wired()
+    seen: List[Params] = []
+    failures: List[ApprovalFailure] = []
+    gates: List[asyncio.Event] = []
+
+    async def handler(request: Any) -> ApprovalDecisionInput:
+        seen.append(dict(request))
+        gate = asyncio.Event()
+        gates.append(gate)
+        index = len(gates) - 1
+        await gate.wait()
+        return ApprovalDecisionInput(choice_id="allow_once" if index == 0 else "deny")
+
+    session.on_approval_error(failures.append)
+    session.on_approval(handler)
+
+    first = session.apply(approval_requested())
+    await pump()
+    assert len(seen) == 1, "the first handler really started and is still open"
+
+    reviewing = approval_reviewing(viewCursor="v:2")
+    assert session.apply(reviewing).fold == ApprovalReviewingNotice(approval_id="a-1")
+    assert session.fold.pending_approvals() == [], "the retraction withdraws the card"
+    # The start update refreshes nothing, because an update never opens an entry.
+    assert session.apply(approval_updated({"kind": "reviewStarted"}, "v:3")).fold == (
+        IgnoredStaleFrame("approval/updated", "a-1")
+    )
+    # Both stale forms carry the opening cursor this client already saw, so
+    # neither the notification nor the server request brings the card back.
+    assert session.apply(approval_requested()).fold == IgnoredStaleFrame(
+        "approval/requested", "a-1"
+    )
+    session.apply({"method": "approval/request", "params": approval_requested()["params"]})
+    await pump()
+    assert session.fold.pending_approvals() == []
+    assert len(seen) == 1
+
+    release = session.apply(escalated_release("v:4"))
+    assert [a.approval_id for a in session.fold.pending_approvals()] == ["a-1"]
+    await pump()
+    assert len(seen) == 2, "the same requirement reaches the handler again"
+    assert seen[1]["currentRequirementId"] == {"approvalId": "a-1", "sourceIndex": 0}
+    assert seen[1]["judgeEscalated"] is True
+    assert seen[1]["reviewerReason"] == REVIEW_REASON
+    # A repeated reviewing cursor can't take back the released card.
+    assert session.apply(reviewing).fold == IgnoredStaleFrame("approval/reviewing", "a-1")
+    assert len(session.fold.pending_approvals()) == 1
+
+    gates[1].set()
+    await wait_for_writes(transport, 1)
+    assert sent_frame(transport, 0)["method"] == "approval/decide"
+    assert sent_params(transport, 0)["choiceId"] == "deny", "the decide answers the release"
+    answer(transport, 0, decide_result("mint-0"))
+    await settled_io(release.io)
+
+    gates[0].set()
+    await settled_io(first.io)
+    await pump()
+    assert len(transport.writes) == 1, "the retracted handler sends nothing"
+    assert failures == [], "dropping an unsent answer isn't a failure to report"
+    assert minted == ["mint-0"]
+
+
+@pytest.mark.asyncio
+async def test_a_stage_update_waiting_on_our_own_ack_does_not_present_a_taken_stage() -> None:
+    # The same-chunk wait can span a retraction: the update was read while
+    # the card stood, but by the time our ack lands the judge holds the
+    # next stage, so only the release may ask about it.
+    transport, session, _minted = wired()
+    seen: List[Params] = []
+
+    def handler(request: Any) -> ApprovalDecisionInput:
+        seen.append(dict(request))
+        return ApprovalDecisionInput(choice_id="allow_once")
+
+    session.on_approval(handler)
+    first = session.apply(approval_requested())
+    await wait_for_writes(transport, 1)
+
+    updated = session.apply(
+        approval_updated(
+            {
+                "choiceId": "allow_once",
+                "decision": "approved",
+                "kind": "stageResolved",
+                "requirementId": {"approvalId": "a-1", "sourceIndex": 0},
+            },
+            "v:2",
+            source_index=1,
+        )
+    )
+    assert len(seen) == 1, "the update is waiting on our ack"
+    session.apply(
+        approval_reviewing(
+            currentRequirementId={"approvalId": "a-1", "sourceIndex": 1},
+            viewCursor="v:3",
+        )
+    )
+    assert session.fold.pending_approvals() == []
+
+    # The decide was already on the wire, so its receipt still lands.
+    answer(
+        transport,
+        0,
+        {"approvalId": "a-1", "commandId": "mint-0", "status": "accepted", "terminal": False},
+    )
+    await settled_io(first.io)
+    # Assert before awaiting the update's io: a regression authors a decide
+    # nobody answers, and that io would pend instead of failing cleanly.
+    await pump(40)
+    assert len(seen) == 1, "the retracted stage isn't presented when the ack lands"
+    assert len(transport.writes) == 1
+    await settled_io(updated.io)
+
+    release = session.apply(
+        escalated_release("v:4", currentRequirementId={"approvalId": "a-1", "sourceIndex": 1})
+    )
+    await wait_for_writes(transport, 2)
+    assert len(seen) == 2, "the release asks about the advanced stage"
+    assert seen[1]["currentRequirementId"]["sourceIndex"] == 1
+    assert seen[1]["reviewerReason"] == REVIEW_REASON
+    answer(transport, 1, decide_result("mint-1"))
+    await settled_io(release.io)
+
+
+@pytest.mark.asyncio
+async def test_a_server_request_only_opening_is_retracted_before_its_task_runs() -> None:
+    # A resume re-issue skips the fold, so only the router can record this
+    # opening; the main journey can't prove that, because the fold already
+    # recorded its cursor. The decide coroutine also doesn't start until
+    # the loop yields, so a retraction read in between means the handler
+    # never sees the card at all.
+    transport, session, _minted = wired()
+    seen: List[Params] = []
+
+    def handler(request: Any) -> ApprovalDecisionInput:
+        seen.append(dict(request))
+        return ApprovalDecisionInput(choice_id="deny")
+
+    session.on_approval(handler)
+    first = session.apply(
+        {"method": "approval/request", "params": approval_requested()["params"]}
+    )
+    assert session.fold.pending_approvals() == [], "the server request lists nothing"
+    session.apply(approval_reviewing(viewCursor="v:2"))
+    await pump()
+    assert seen == [], "the retracted card never reached the handler"
+    assert transport.writes == []
+    await settled_io(first.io)
+
+    session.apply({"method": "approval/request", "params": approval_requested()["params"]})
+    assert session.apply(approval_requested()).fold == IgnoredStaleFrame(
+        "approval/requested", "a-1"
+    )
+    await pump()
+    assert seen == [], "the stale opening asks nothing in either form"
+
+    release = session.apply(escalated_release("v:3"))
+    await wait_for_writes(transport, 1)
+    assert len(seen) == 1, "only the release asks"
+    assert seen[0]["judgeEscalated"] is True
+    assert seen[0]["reviewerReason"] == REVIEW_REASON
+    assert sent_params(transport, 0)["choiceId"] == "deny"
+    answer(transport, 0, decide_result("mint-0"))
+    await settled_io(release.io)
+
+
+@pytest.mark.asyncio
+async def test_a_live_held_card_asks_once_and_a_terminal_ack_closes_later_presentations() -> None:
+    # Reviewing first, with no prior request, is today's live-held path: it
+    # needs no special case, and the release still asks exactly once.
+    transport, session, _minted = wired()
+    seen: List[Params] = []
+
+    def handler(request: Any) -> ApprovalDecisionInput:
+        seen.append(dict(request))
+        return ApprovalDecisionInput(choice_id="allow_once")
+
+    session.on_approval(handler)
+    assert session.apply(approval_reviewing(viewCursor="v:1")).fold == (
+        ApprovalReviewingNotice(approval_id="a-1")
+    )
+    assert session.fold.pending_approvals() == []
+    assert session.apply(approval_updated({"kind": "reviewStarted"}, "v:2")).fold == (
+        IgnoredStaleFrame("approval/updated", "a-1")
+    )
+    release = session.apply(escalated_release("v:3"))
+    await wait_for_writes(transport, 1)
+    assert len(seen) == 1, "the release asks exactly once"
+    assert seen[0]["reviewerReason"] == REVIEW_REASON
+    answer(transport, 0, decide_result("mint-0"))  # terminal: true
+    await settled_io(release.io)
+
+    # The ack can land while a gap fill is walking, so the page can then
+    # fold a reviewing/release pair this client hadn't seen, ahead of the
+    # resolution. The fold doesn't know the ack, so the card withdraws and
+    # re-lists — but a new generation mustn't walk past the terminal
+    # record and ask about an approval the host already closed.
+    assert session.apply(approval_reviewing(viewCursor="v:4")).fold == (
+        ApprovalReviewingNotice(approval_id="a-1")
+    )
+    assert session.fold.pending_approvals() == []
+    paged = session.apply(escalated_release("v:5"))
+    assert [a.approval_id for a in session.fold.pending_approvals()] == ["a-1"]
+    # Assert before awaiting its io, since a regression's decide pends.
+    await pump(40)
+    assert len(seen) == 1, "the paged release doesn't ask again"
+    assert len(transport.writes) == 1
+    await settled_io(paged.io)
+
+    session.apply(approval_resolved("mint-0", view_cursor="v:6"))
+    assert session.fold.pending_approvals() == []
+    assert session.apply(approval_reviewing(viewCursor="v:7")).fold == IgnoredStaleFrame(
+        "approval/reviewing", "a-1"
+    )
+    assert session.apply(approval_requested(viewCursor="v:8")).fold == IgnoredStaleFrame(
+        "approval/requested", "a-1"
+    )
+    session.apply(
+        {"method": "approval/request", "params": approval_requested(viewCursor="v:9")["params"]}
+    )
+    await pump()
+    assert session.fold.pending_approvals() == []
+    assert len(seen) == 1, "nothing after the resolution asks"
+    assert len(transport.writes) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_bare_review_started_update_leaves_the_presented_card_where_it_is() -> None:
+    # The old-server control: only `approval/reviewing` retracts, because a
+    # bare start doesn't know whether anything was withheld, and the open
+    # answer must still land.
+    transport, session, _minted = wired()
+    seen: List[Params] = []
+    gate = asyncio.Event()
+
+    async def handler(request: Any) -> ApprovalDecisionInput:
+        seen.append(dict(request))
+        await gate.wait()
+        return ApprovalDecisionInput(choice_id="allow_once")
+
+    session.on_approval(handler)
+    first = session.apply(approval_requested())
+    await pump()
+    assert len(seen) == 1
+
+    updated = session.apply(approval_updated({"kind": "reviewStarted"}, "v:2"))
+    assert isinstance(updated.fold, ApprovalPending), "the bare start refreshes, not retracts"
+    assert [a.approval_id for a in session.fold.pending_approvals()] == ["a-1"]
+    await pump()
+    assert len(seen) == 1, "the same stage isn't asked twice"
+
+    gate.set()
+    await wait_for_writes(transport, 1)
+    assert sent_params(transport, 0)["choiceId"] == "allow_once"
+    answer(transport, 0, decide_result("mint-0"))
+    await settled_io(first.io)
+
+
+@pytest.mark.asyncio
+async def test_a_release_with_no_reason_asks_again_and_a_retracted_handler_that_raises_reports_nothing() -> None:
+    # A failure, a timeout, a blank escalation and an approved decision that
+    # wasn't applied all release with no reason, so the second ask can't
+    # depend on one. The overtaken handler's raise is the twin of its dropped
+    # answer: its question no longer exists.
+    transport, session, _minted = wired()
+    seen: List[Params] = []
+    failures: List[ApprovalFailure] = []
+    gates: List[asyncio.Event] = []
+
+    async def handler(request: Any) -> ApprovalDecisionInput:
+        seen.append(dict(request))
+        gate = asyncio.Event()
+        gates.append(gate)
+        index = len(gates) - 1
+        await gate.wait()
+        if index == 0:
+            raise RuntimeError("the consumer gave up on a card that was taken back")
+        return ApprovalDecisionInput(choice_id="deny")
+
+    session.on_approval_error(failures.append)
+    session.on_approval(handler)
+    first = session.apply(approval_requested())
+    await pump()
+    assert len(seen) == 1, "the first handler really started"
+    session.apply(approval_reviewing(viewCursor="v:2"))
+
+    release = session.apply(approval_requested(judgeEscalated=True, viewCursor="v:3"))
+    await pump()
+    assert len(seen) == 2, "the release asks again without a reason"
+    assert seen[1]["judgeEscalated"] is True
+    assert "reviewerReason" not in seen[1]
+    gates[1].set()
+    await wait_for_writes(transport, 1)
+    assert sent_params(transport, 0)["choiceId"] == "deny"
+    answer(transport, 0, decide_result("mint-0"))
+    await settled_io(release.io)
+
+    gates[0].set()
+    await settled_io(first.io)
+    await pump()
+    assert len(transport.writes) == 1
+    assert failures == [], "a raise for a retracted question isn't a failure to report"
+
+
+@pytest.mark.asyncio
+async def test_a_cursor_less_opening_presents_and_a_cursor_less_reviewing_cant_retract_it() -> None:
+    # Routing doesn't require a cursor, so both frames are reachable. The
+    # opening can't be proven stale and passes unrecorded; the reviewing
+    # frame can't be told from its own repeat, so the ledger rejects it.
+    transport, session, _minted = wired()
+    seen: List[Params] = []
+    gate = asyncio.Event()
+
+    async def handler(request: Any) -> ApprovalDecisionInput:
+        seen.append(dict(request))
+        await gate.wait()
+        return ApprovalDecisionInput(choice_id="allow_once")
+
+    session.on_approval(handler)
+    opening = approval_requested()
+    del opening["params"]["viewCursor"]
+    first = session.apply(opening)
+    assert isinstance(first.fold, ApprovalPending)
+    await pump()
+    assert len(seen) == 1, "the cursor-less opening still asks"
+
+    reviewing = approval_reviewing()
+    del reviewing["params"]["viewCursor"]
+    assert session.apply(reviewing).fold == IgnoredStaleFrame("approval/reviewing", "a-1")
+    assert [a.approval_id for a in session.fold.pending_approvals()] == ["a-1"]
+
+    gate.set()
+    await wait_for_writes(transport, 1)
+    assert sent_params(transport, 0)["choiceId"] == "allow_once"
+    answer(transport, 0, decide_result("mint-0"))
+    await settled_io(first.io)
+
+
+@pytest.mark.asyncio
+async def test_a_server_request_only_opening_nobody_answered_is_taken_back() -> None:
+    # The TypeScript twin's other half: the router records the opening before
+    # the handler check, so an opening that arrived with no handler registered
+    # is still one a retraction can take back.
+    transport, session, _minted = wired()
+    session.apply({"method": "approval/request", "params": approval_requested()["params"]})
+    assert session.fold.pending_approvals() == [], "the server request lists nothing"
+    session.apply(approval_reviewing(viewCursor="v:2"))
+
+    seen: List[Params] = []
+
+    def handler(request: Any) -> ApprovalDecisionInput:
+        seen.append(dict(request))
+        return ApprovalDecisionInput(choice_id="deny")
+
+    session.on_approval(handler)
+    session.apply({"method": "approval/request", "params": approval_requested()["params"]})
+    assert session.apply(approval_requested()).fold == IgnoredStaleFrame(
+        "approval/requested", "a-1"
+    )
+    await pump()
+    assert seen == [], "the stale opening asks nothing in either form"
+    assert transport.writes == []
+
+    release = session.apply(escalated_release("v:3"))
+    await wait_for_writes(transport, 1)
+    assert len(seen) == 1, "only the release asks"
+    assert seen[0]["judgeEscalated"] is True
+    assert seen[0]["reviewerReason"] == REVIEW_REASON
+    assert sent_params(transport, 0)["choiceId"] == "deny"
+    answer(transport, 0, decide_result("mint-0"))
+    await settled_io(release.io)
+
+
+@pytest.mark.asyncio
+async def test_a_release_claimed_on_the_wire_sends_nothing_once_our_decide_closes_it() -> None:
+    # The server emitted the reviewing/release pair before our decide reached
+    # it, so the release claims a second handler while the ack is still out.
+    # A `terminal: true` ack then closes the whole approval, and the open
+    # answer must be rechecked against that record before it sends.
+    transport, session, _minted = wired()
+    seen: List[Params] = []
+    failures: List[ApprovalFailure] = []
+    gate = asyncio.Event()
+
+    async def handler(request: Any) -> ApprovalDecisionInput:
+        seen.append(dict(request))
+        if len(seen) == 1:
+            return ApprovalDecisionInput(choice_id="allow_once")
+        await gate.wait()
+        return ApprovalDecisionInput(choice_id="deny")
+
+    session.on_approval_error(failures.append)
+    session.on_approval(handler)
+    first = session.apply(approval_requested())
+    await wait_for_writes(transport, 1)
+
+    session.apply(approval_reviewing(viewCursor="v:2"))
+    release = session.apply(escalated_release("v:3"))
+    await pump()
+    assert len(seen) == 2, "the release claimed its handler before the ack landed"
+
+    answer(transport, 0, decide_result("mint-0"))  # terminal: true
+    await settled_io(first.io)
+    gate.set()
+    # Assert before awaiting the release's io: a regression authors a decide
+    # nobody answers, and that io would pend instead of failing cleanly.
+    await pump(40)
+    assert len(transport.writes) == 1, "the closed approval gets no second decide"
+    assert failures == [], "dropping the overtaken answer isn't a failure"
+    await settled_io(release.io)
+
+
+@pytest.mark.asyncio
+async def test_a_decide_queued_behind_another_write_doesnt_go_out_after_a_retraction() -> None:
+    # Currency checked only when the handler settles isn't enough: the
+    # decide can sit in the write tail behind a slow frame while the review
+    # takes the card back, and the tail must drop it when it gets there.
+    transport = HeldWriteDuplex()
+    connection, session, minted = wired_connection(transport)
+    failures: List[ApprovalFailure] = []
+    asked: List[Params] = []
+
+    def handler(request: Any) -> ApprovalDecisionInput:
+        asked.append(dict(request))
+        return ApprovalDecisionInput(
+            choice_id="allow_once" if len(asked) == 1 else "deny"
+        )
+
+    session.on_approval_error(failures.append)
+    session.on_approval(handler)
+
+    gate = transport.hold_next_write()
+    connection.notify("test/blocker")
+    await pump()
+    first = session.apply(approval_requested())
+    await pump()
+    assert transport.writes == [], "the decide is queued behind the held write"
+    assert minted == ["mint-0"], "the command was built, so only the tail can drop it"
+
+    session.apply(approval_reviewing(viewCursor="v:2"))
+    gate.set()
+    # Assert before awaiting the first io: a regression writes a decide
+    # nobody answers, and that io would pend instead of failing.
+    await pump(40)
+    assert len(transport.writes) == 1, "only the blocker reaches the wire"
+    assert sent_frame(transport, 0)["method"] == "test/blocker"
+    assert failures == [], "a queued drop isn't a submit failure"
+    await settled_io(first.io)
+    await connection.flush()
+
+    # The drop doesn't wedge or finish the connection: the release still
+    # asks again, and its answer goes out.
+    release = session.apply(escalated_release("v:3"))
+    await wait_for_writes(transport, 2)
+    assert sent_params(transport, 1)["choiceId"] == "deny"
+    assert sent_params(transport, 1)["commandId"] == "mint-1"
+    answer(transport, 1, decide_result("mint-1"))
+    await settled_io(release.io)
+
+
+@pytest.mark.asyncio
+async def test_a_nothing_admitted_retry_in_the_write_tail_doesnt_go_out_after_a_retraction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The host admitted nothing on the first attempt, so the same-id retry
+    # is a fresh submission rather than a frame already on the wire. The
+    # retraction lands after that retry has joined the tail, which is later
+    # than any check that only runs when the backoff ends. The backoff parks
+    # on an event, so no arm sleeps.
+    parked: List[asyncio.Event] = []
+
+    async def backoff(_attempt: int, _error: Any) -> None:
+        wait = asyncio.Event()
+        parked.append(wait)
+        await wait.wait()
+
+    monkeypatch.setattr(connection_module, "_default_retry_delay", backoff)
+    transport = HeldWriteDuplex()
+    connection, session, _minted = wired_connection(transport)
+    failures: List[ApprovalFailure] = []
+    session.on_approval_error(failures.append)
+    session.on_approval(lambda _r: ApprovalDecisionInput(choice_id="allow_once"))
+
+    first = session.apply(approval_requested())
+    await wait_for_writes(transport, 1)
+    assert sent_frame(transport, 0)["method"] == "approval/decide"
+
+    gate = transport.hold_next_write()
+    connection.notify("test/blocker")
+    await pump()
+    answer_error(
+        transport,
+        0,
+        {
+            "code": -32031,
+            "message": "full",
+            "data": {"kind": "backpressured", "capacity": 4},
+        },
+    )
+    await pump()
+    assert len(parked) == 1, "the retry waits out its backoff first"
+    parked[0].set()
+    await pump()
+    assert len(transport.writes) == 1, "the retry is queued behind the held write"
+
+    session.apply(approval_reviewing(viewCursor="v:2"))
+    gate.set()
+    await pump(40)
+    assert len(transport.writes) == 2, "the retry never follows the blocker out"
+    assert sent_frame(transport, 1)["method"] == "test/blocker"
+    assert failures == [], "dropping a retracted retry isn't a submit failure"
+    await settled_io(first.io)
+
+
+@pytest.mark.asyncio
+async def test_another_approvals_queued_decide_still_goes_out_behind_a_dropped_one() -> None:
+    # The control for the queued drop: currency belongs to one approval, so
+    # a retraction mustn't take a neighbour's answer with it, and dropping
+    # a frame mustn't wedge the tail the neighbour is waiting in.
+    transport = HeldWriteDuplex()
+    connection, session, _minted = wired_connection(transport)
+    failures: List[ApprovalFailure] = []
+    session.on_approval_error(failures.append)
+    session.on_approval(
+        lambda request: ApprovalDecisionInput(
+            choice_id="allow_once" if request["approvalId"] == "a-1" else "deny"
+        )
+    )
+
+    gate = transport.hold_next_write()
+    connection.notify("test/blocker")
+    await pump()
+    first = session.apply(approval_requested())
+    second = session.apply(approval_requested(approvalId="a-2", viewCursor="v:2"))
+    await pump()
+    assert transport.writes == [], "both decides are queued behind the held write"
+
+    session.apply(approval_reviewing(viewCursor="v:3"))
+    gate.set()
+    await wait_for_writes(transport, 2)
+    await pump(40)
+    assert len(transport.writes) == 2, "the blocker and the neighbour go out, nothing else"
+    assert sent_frame(transport, 0)["method"] == "test/blocker"
+    assert sent_frame(transport, 1)["method"] == "approval/decide"
+    assert sent_params(transport, 1)["approvalId"] == "a-2"
+    assert sent_params(transport, 1)["choiceId"] == "deny"
+    assert failures == []
+    answer(transport, 1, decide_result("mint-1", "a-2"))
+    await settled_io(first.io)
+    await settled_io(second.io)
+
+
+@pytest.mark.asyncio
+async def test_a_retraction_leaves_a_second_pending_approval_and_its_open_handler_alone() -> None:
+    # Every other retraction arm uses one approval, so a ledger, currency
+    # check or pending delete keyed by session would pass them all while
+    # quietly dropping the answer to a card nobody took back.
+    transport, session, _minted = wired()
+    failures: List[ApprovalFailure] = []
+    gates: dict[str, asyncio.Event] = {}
+
+    async def handler(request: Any) -> ApprovalDecisionInput:
+        gate = asyncio.Event()
+        gates[str(request["approvalId"])] = gate
+        await gate.wait()
+        return ApprovalDecisionInput(
+            choice_id="allow_once" if request["approvalId"] == "a-1" else "deny"
+        )
+
+    session.on_approval_error(failures.append)
+    session.on_approval(handler)
+
+    first = session.apply(approval_requested())
+    second = session.apply(approval_requested(approvalId="a-2", viewCursor="v:2"))
+    await pump()
+    assert [a.approval_id for a in session.fold.pending_approvals()] == ["a-1", "a-2"], (
+        "both handlers are still open"
+    )
+
+    session.apply(approval_reviewing(viewCursor="v:3"))
+    assert [a.approval_id for a in session.fold.pending_approvals()] == ["a-2"], (
+        "only the reviewed card leaves the pending set"
+    )
+
+    gates["a-2"].set()
+    await wait_for_writes(transport, 1)
+    assert sent_frame(transport, 0)["method"] == "approval/decide"
+    assert sent_params(transport, 0)["approvalId"] == "a-2"
+    assert sent_params(transport, 0)["choiceId"] == "deny"
+    answer(transport, 0, decide_result("mint-0", "a-2"))
+    await settled_io(second.io)
+
+    gates["a-1"].set()
+    await settled_io(first.io)
+    await pump()
+    assert len(transport.writes) == 1, "the retracted handler still sends nothing"
+    assert failures == []
 
 
 # ---- the transcript arms ----------------------

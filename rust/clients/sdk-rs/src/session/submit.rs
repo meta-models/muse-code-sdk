@@ -161,6 +161,8 @@ impl SessionInner {
             workspace_roots: options.workspace_roots,
             // Experimental-gated: never sent by this SDK.
             client_origin: None,
+            // Experimental-gated: never sent by this SDK.
+            reply: None,
         };
         let result = self
             .client

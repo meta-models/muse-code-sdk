@@ -4,9 +4,12 @@
   "scenario": "handshake-usershell-granted",
   "provenance": "host-generated",
   "regenerationJustification": {
-    "cite": "ADR 22936 D2; OWNER-DECISION https://github.com/mslsrc/tbh/pull/101168#issuecomment-6838032057 (exact member ack, \"Ack as written (Recommended)\")",
-    "rationale": "Re-record the owner-acked additive SchemaInfo.compatibilityEpoch member in the handshake frame (the replay host serves its fixed fixture value); no other wire byte changes.",
-    "trackingIssue": "#22936"
+    "cite": "ADR 146433 D1, repository owner shown the exact encoding package first (docs/adr/146433-json-member-order.md, Authority); prior justification preserved: ADR 22936 D2; OWNER-DECISION https://github.com/mslsrc/tbh/pull/101168#issuecomment-6838032057 (exact member ack, \"Ack as written (Recommended)\")",
+    "rationale": "MSP frames may reorder members with no field, type, meaning or version change, and the host now emits insertion order because serde_json preserve_order is on. This regeneration re-records only those bytes: the replay finding is $bytes, with every frame's fields, values and order of frames unchanged. The owner-acked SchemaInfo.compatibilityEpoch member from the prior justification stays as recorded.",
+    "trackingIssue": "#146433",
+    "scope": [
+      "$bytes"
+    ]
   },
   "viewSchemaVersion": 1,
   "serverConfig": {

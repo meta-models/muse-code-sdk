@@ -80,8 +80,8 @@ export type SplitProps = Omit<SplitElement, "type" | "children"> & { children: C
 /**
  * Two to four panes side by side, or one over another, each with its weight's share of the room. A pane that is nothing
  * (`null`, `undefined`, `true` or `false`) drops out, as a box's child does, but its weight in `sizes` stays: give
- * `sizes` only for the panes that the split shows. Proposed: the plugin lists `split@1` in its manifest's `proposals`,
- * and `host.supports("split@1")` says whether the app draws it.
+ * `sizes` only for the panes that the split shows. Stable: the plugin does not need to list `split@1` in its manifest's
+ * `proposals`, and `host.supports("split@1")` says whether the app draws it.
  */
 export function Split({ children, ...props }: SplitProps): SplitElement {
   return { type: "Split", ...props, children: flat(children) };

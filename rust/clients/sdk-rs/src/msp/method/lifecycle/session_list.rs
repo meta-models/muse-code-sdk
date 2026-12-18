@@ -29,6 +29,11 @@ pub struct SessionListParams {
     /// behavior.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filter: Option<SessionListFilter>,
+    /// The order of the listing. `updated`, the default, lists sessions by last
+    /// activity, newest first. `created` lists them by creation time, newest
+    /// first. A cursor is valid only under the sort that minted it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sort: Option<SessionListSort>,
 }
 
 /// `session/list` result. The default order is content activity:
@@ -55,6 +60,28 @@ pub struct SessionListResult {
     /// from the sent ones on a correctly filtered page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub applied_filter: Option<SessionListFilter>,
+    /// Whether other workspaces have sessions. Only the first page of a walk
+    /// (workspaceRoot, no cursor) carries otherWorkspacesHaveSessions; the
+    /// client keeps that answer. `true` when the `workspaceRoot` filter leaves
+    /// out at least one session that the same request without `workspaceRoot`
+    /// would list; `false` when it leaves out none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub other_workspaces_have_sessions: Option<bool>,
+    /// The sort that the host applied. Present exactly when the request carried
+    /// `sort`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub applied_sort: Option<SessionListSort>,
+}
+
+/// The order of a `session/list` listing. The format names exactly two values,
+/// so the set is closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SessionListSort {
+    /// Last activity, newest first: the order of today.
+    Updated,
+    /// Creation time, newest first, and session ID for the same creation time.
+    Created,
 }
 
 /// The `session/list` filter. Members are ANDed with each other and with the

@@ -114,7 +114,7 @@ BODY_COMPLETION_CORRELATION_KNOWN_VALUES: Final[tuple[str, ...]] = ("resolved", 
 
 # A grantable capability name. Open: the experimental-only `rawLog` entry joins the stable domain as an additive open-enum extension when it graduates — closed would make that a retype.
 CapabilityName = str  # open enum: unknown values stay representable
-CAPABILITY_NAME_KNOWN_VALUES: Final[tuple[str, ...]] = ("userShell", "sessionMcp", "sessionListStream", "feedback", "computerUseSetup", "computerUseHostSetup", "sessionRename", "peerMessaging", "rawLog", "rawLogPhysical", "journal", "daemonVacate", "launchContext", "runningHooks", "pluginReplyCalls", "computerUseLiveView", "skillProvider", "sessionMcpCallPolicy", "feedbackSolicitation",)
+CAPABILITY_NAME_KNOWN_VALUES: Final[tuple[str, ...]] = ("userShell", "sessionMcp", "sessionListStream", "feedback", "computerUseSetup", "computerUseHostSetup", "sessionRename", "peerMessaging", "rawLog", "rawLogPhysical", "journal", "daemonVacate", "launchContext", "runningHooks", "pluginReplyCalls", "computerUseLiveView", "skillProvider", "sessionMcpCallPolicy", "feedbackSolicitation", "bundledSkills",)
 
 # The language a Code Mode cell ran in. Open: values are lowercase VS Code language identifiers, and only `javascript` (the V8 engine) is minted today.
 CodeModeLanguage = str  # open enum: unknown values stay representable
@@ -427,15 +427,31 @@ PluginDataToolOutcome = Literal["running", "succeeded", "failed", "cancelled", "
 # A turn's outcome; `running` until it ends.
 PluginDataTurnOutcome = Literal["running", "completed", "failed", "cancelled"]
 
+# A diagnostic's severity. Open (server-produced). **Experimental** (`plugin/list.detail`).
+PluginDiagnosticSeverity = str  # open enum: unknown values stay representable
+PLUGIN_DIAGNOSTIC_SEVERITY_KNOWN_VALUES: Final[tuple[str, ...]] = ("error", "warning",)
+
 # The `plugin/install` local-path scope. Closed: an unknown scope is `-32602 invalidParams`.
 PluginInstallScope = Literal["default", "user", "project"]
+
+# The manifest family a package was read as. Open (server-produced). **Experimental** (`plugin/list.detail`).
+PluginManifestFamily = str  # open enum: unknown values stay representable
+PLUGIN_MANIFEST_FAMILY_KNOWN_VALUES: Final[tuple[str, ...]] = ("muse", "codex", "claude", "agent",)
 
 # What happened to a marketplace. Closed: an unknown change is a contract violation, never tolerated.
 PluginMarketplaceChange = Literal["added", "updated", "removed"]
 
+# The list a failed read feeds. Open (server-produced). **Experimental** (`plugin/marketplaceList`).
+PluginMarketplaceReadArea = str  # open enum: unknown values stay representable
+PLUGIN_MARKETPLACE_READ_AREA_KNOWN_VALUES: Final[tuple[str, ...]] = ("marketplaces", "discover",)
+
 # A plugin row's source provenance: camelCase of `PluginSourceProvenance`. Open: a future provenance is additive.
 PluginSource = str  # open enum: unknown values stay representable
 PLUGIN_SOURCE_KNOWN_VALUES: Final[tuple[str, ...]] = ("curated", "marketplaceUserAdded", "foreignImport", "nativeLocal", "package",)
+
+# Where an install trusts a plugin from. Open (server-produced). **Experimental** (`plugin/list.detail`).
+PluginTrust = str  # open enum: unknown values stay representable
+PLUGIN_TRUST_KNOWN_VALUES: Final[tuple[str, ...]] = ("userLocal", "projectTrusted",)
 
 # Why a points page is empty.
 PointsEmptyReason = Literal["notRewindUnit", "inputsPredateRewindSupport"]
@@ -483,6 +499,9 @@ RECOVERY_QUALIFICATION_KNOWN_VALUES: Final[tuple[str, ...]] = ("qualified", "una
 # Why a `toolCall` item's foreground wait ended while its call kept running. Open — runtime vocabulary; new causes are additive. A user's release stays `background`/`backgroundInitiator`, which this never replaces.
 ReleaseCause = str  # open enum: unknown values stay representable
 RELEASE_CAUSE_KNOWN_VALUES: Final[tuple[str, ...]] = ("automaticYield",)
+
+# Whether a `turn/start` or `turn/steer` input needs an agent reply. Client-spelled, so closed: an unknown value is invalid params.
+ReplyExpectation = Literal["expected", "optional"]
 
 # A request id: client-chosen string or integer. `1` and `"1"` do not compare equal; each direction owns its own id space.
 RequestId = int | str
@@ -559,6 +578,9 @@ SESSION_LEAVE_FAILURE_REASON_KNOWN_VALUES: Final[tuple[str, ...]] = ("timeout", 
 # Current producer outcomes for `session/leaveCompleted`; receiver-open.
 SessionLeaveOutcome = str  # open enum: unknown values stay representable
 SESSION_LEAVE_OUTCOME_KNOWN_VALUES: Final[tuple[str, ...]] = ("released", "failed",)
+
+# The order of a `session/list` listing. The format names exactly two values, so the set is closed.
+SessionListSort = Literal["updated", "created"]
 
 # A served session field `session/list` text search reads. The client selects it, so the set is closed.
 SessionListTextField = Literal["name", "title"]
@@ -662,6 +684,10 @@ TurnClientOrigin = Literal["composer"]
 # Turn failure classes. Open.
 TurnErrorKind = str  # open enum: unknown values stay representable
 TURN_ERROR_KIND_KNOWN_VALUES: Final[tuple[str, ...]] = ("stepLimit", "configError", "projectionError", "logError", "workflowLaunchError", "environmentError", "modelError", "launchError", "authRequired", "mcpLinkError", "reasoningReplayRefused", "contextOverflow",)
+
+# Where a `text` part's text came from. Open: the host owns the meaning, and a value it does not know acts as `person`, so nothing a person wrote is ever summarized away by mistake.
+TurnInputOrigin = str  # open enum: unknown values stay representable
+TURN_INPUT_ORIGIN_KNOWN_VALUES: Final[tuple[str, ...]] = ("person", "delivery",)
 
 # The `type` discriminator of a turn input part. Closed: an unknown part type is `invalidParams`.
 TurnInputPartType = Literal["text", "image", "skill", "video"]
@@ -1048,7 +1074,6 @@ class ApprovalRequestParams(_ApprovalRequestParamsBase, total=False):
     """Full params shared by `approval/request` and `approval/requested`."""
 
     cuaCardFacts: ApprovalCuaCardFacts
-    node: str
     reviewerReason: str
     subagentOrigin: ApprovalSubagentOrigin
 
@@ -1281,6 +1306,74 @@ class BranchState(_BranchStateBase, total=False):
     """The latest branch observation in the snapshot."""
 
     vcs: Vcs
+
+
+class _BundledSkillEntryBase(TypedDict):
+    description: str
+    modelInvocable: bool
+    name: str
+    packageDigest: str
+    pluginId: str
+    skillId: str
+    userInvocable: bool
+
+
+class BundledSkillEntry(_BundledSkillEntryBase, total=False):
+    """One bundled skill package in a session's cut. No executable bit exists anywhere in the entry, so scripts run through their interpreter."""
+
+    argumentHint: str
+    files: list[BundledSkillFile]
+    title: str
+
+
+class BundledSkillFile(TypedDict):
+    """One file in a bundled skill package."""
+
+    digest: str
+    path: str
+    size: int
+
+
+class _BundledSkillsListParamsBase(TypedDict):
+    sessionId: str
+
+
+class BundledSkillsListParams(_BundledSkillsListParamsBase, total=False):
+    """`bundledSkills/list` params: the bundled packages one loaded session's frozen cut admitted."""
+
+    knownPackageDigests: list[str]
+
+
+class BundledSkillsListResult(TypedDict):
+    """`bundledSkills/list` result: every package in the cut, sorted by `(pluginId, skillId)`. There's no paging; a listing past the whole-response bound refuses instead."""
+
+    skills: list[BundledSkillEntry]
+
+
+class BundledSkillsReadFileParams(TypedDict):
+    """`bundledSkills/readFile` params: one exact file from one package in the session's cut, pinned by the digest the client imported."""
+
+    packageDigest: str
+    path: str
+    pluginId: str
+    sessionId: str
+    skillId: str
+
+
+class _BundledSkillsReadFileResultBase(TypedDict):
+    digest: str
+    packageDigest: str
+    path: str
+    pluginId: str
+    size: int
+    skillId: str
+
+
+class BundledSkillsReadFileResult(_BundledSkillsReadFileResultBase, total=False):
+    """`bundledSkills/readFile` result: the whole file, which the package caps already bound. Ranges and script materialization belong to the client's door tool, where its result cap lives. Exactly one of `text` or `blob` is present."""
+
+    blob: str
+    text: str
 
 
 class CheckpointBoundary(TypedDict):
@@ -1810,6 +1903,7 @@ class ErrorData(_ErrorDataBase, total=False):
     marketplace: str
     name: str
     nextAvailable: RecordPosition
+    nextStep: str
     outputRef: str
     path: str
     paths: list[str]
@@ -1999,6 +2093,7 @@ class HookDeclaration(_HookDeclarationBase, total=False):
     """One declared plugin hook."""
 
     matcher: str
+    statusMessage: str
     timeoutMs: int
 
 
@@ -2052,6 +2147,7 @@ class HookRequestResult(_HookRequestResultBase, total=False):
     input: dict[str, Any]
     prompt: str
     reason: str
+    systemMessage: str
 
 
 class HostReadLimitsResult(TypedDict):
@@ -2170,7 +2266,6 @@ class Item(_ItemBase, total=False):
     monitorDescription: str
     monitorId: str
     nextFireAtMs: int
-    node: str
     noticeKind: str
     noticeOrigin: NoticeOrigin
     noticeSeverity: NoticeSeverity
@@ -3466,6 +3561,19 @@ class PluginApproveResult(TypedDict):
     status: CommandStatus
 
 
+class PluginAvailableEntry(TypedDict):
+    """One plugin a marketplace offers. **Experimental** (`plugin/marketplaceList`)."""
+
+    default: bool
+    digest: str
+    marketplace: str
+    name: str
+    source: str
+    status: str
+    transport: str
+    version: str
+
+
 class _PluginCatalogEntryBase(TypedDict):
     enabled: bool
     id: str
@@ -3476,6 +3584,7 @@ class _PluginCatalogEntryBase(TypedDict):
 class PluginCatalogEntry(_PluginCatalogEntryBase, total=False):
     """One installed plugin record."""
 
+    detail: PluginDetail
     origin: PluginOrigin
 
 
@@ -3487,6 +3596,23 @@ class PluginChangedParams(TypedDict):
     sessionId: str
     source: PluginSource
     version: str
+
+
+class PluginContributedHook(TypedDict):
+    """One hook a plugin declares. **Experimental** (`plugin/list.detail`)."""
+
+    event: HookEventName
+    id: str
+
+
+class PluginContributes(TypedDict):
+    """The ids an installed plugin's validated package declares, each list in manifest order. **Experimental** (`plugin/list.detail`)."""
+
+    commands: list[str]
+    hooks: list[PluginContributedHook]
+    mcpServers: list[str]
+    reminders: list[str]
+    skills: list[str]
 
 
 class _PluginDataChangedParamsBase(TypedDict):
@@ -3591,6 +3717,42 @@ class PluginDataUnsubscribeResult(TypedDict):
     pass
 
 
+class _PluginDetailBase(TypedDict):
+    cachePath: str
+    defaultInstalled: bool
+    description: str
+    diagnostics: list[PluginDiagnosticEntry]
+    installedAt: str
+    managed: bool
+    manifestFamily: PluginManifestFamily
+    manifestSha256: str
+    packageSha256: str
+    reviewNeeded: int
+    sourcePath: str
+    trust: PluginTrust
+    valid: bool
+
+
+class PluginDetail(_PluginDetailBase, total=False):
+    """What the host's `/plugins` manager shows for one installed plugin, computed as the TUI computes it (the compiled product, the managed roster and the settings' runtime-capability review). **Experimental** (`plugin/list.detail`)."""
+
+    contributes: PluginContributes
+    displayName: str
+    updatedAt: str
+
+
+class _PluginDiagnosticEntryBase(TypedDict):
+    code: str
+    message: str
+    severity: PluginDiagnosticSeverity
+
+
+class PluginDiagnosticEntry(_PluginDiagnosticEntryBase, total=False):
+    """One plugin diagnostic. **Experimental** (`plugin/list.detail`)."""
+
+    path: str
+
+
 class _PluginInstallLocalPathTargetBase(TypedDict):
     path: str
 
@@ -3649,16 +3811,24 @@ class PluginInstallTarget(TypedDict, total=False):
     package: PluginInstallPackageTarget
 
 
-class PluginListParams(TypedDict):
-    """`plugin/list` params. Per-session params; rows are the installed plugin records."""
-
+class _PluginListParamsBase(TypedDict):
     sessionId: str
 
 
-class PluginListResult(TypedDict):
+class PluginListParams(_PluginListParamsBase, total=False):
+    """`plugin/list` params. Per-session params; rows are the installed plugin records."""
+
+    detail: bool
+
+
+class _PluginListResultBase(TypedDict):
+    plugins: list[PluginCatalogEntry]
+
+
+class PluginListResult(_PluginListResultBase, total=False):
     """`plugin/list` result: one row per installed plugin record; the spec promises the set, not an order."""
 
-    plugins: list[PluginCatalogEntry]
+    managedRosterInForce: bool
 
 
 class PluginMarketplaceAddParams(TypedDict):
@@ -3681,6 +3851,45 @@ class PluginMarketplaceChangedParams(_PluginMarketplaceChangedParamsBase, total=
 
     pluginCount: int
     skippedCount: int
+
+
+class _PluginMarketplaceEntryBase(TypedDict):
+    fetched: bool
+    name: str
+    pluginCount: int
+    skipped: list[PluginMarketplaceSkippedEntry]
+    source: PluginMarketplaceSourceShape
+
+
+class PluginMarketplaceEntry(_PluginMarketplaceEntryBase, total=False):
+    """One configured marketplace, as `plugin/marketplaceUpdate` answers its record, plus when the store last updated it. **Experimental** (`plugin/marketplaceList`)."""
+
+    lastUpdatedAt: str
+
+
+class PluginMarketplaceListParams(TypedDict, total=False):
+    """`plugin/marketplaceList` params. **Experimental** (`plugin/marketplaceList`)."""
+
+    sessionId: str
+
+
+class PluginMarketplaceListResult(TypedDict):
+    """`plugin/marketplaceList` result: both lists are empty while an enterprise managed roster is in force. **Experimental** (`plugin/marketplaceList`)."""
+
+    available: list[PluginAvailableEntry]
+    marketplaces: list[PluginMarketplaceEntry]
+    warnings: list[PluginMarketplaceReadWarning]
+
+
+class _PluginMarketplaceReadWarningBase(TypedDict):
+    area: PluginMarketplaceReadArea
+    reason: str
+
+
+class PluginMarketplaceReadWarning(_PluginMarketplaceReadWarningBase, total=False):
+    """One read that failed. **Experimental** (`plugin/marketplaceList`)."""
+
+    marketplace: str
 
 
 class PluginMarketplaceRecordResult(TypedDict):
@@ -4104,6 +4313,7 @@ class _RewindParamsBase(TypedDict):
 class RewindParams(_RewindParamsBase, total=False):
     """`session/rewind` params: admit Keep/Stop and publish through the existing rewind engine when needed. The small response acknowledges actual existing rewind intake admission."""
 
+    missingInputAssets: MissingInputAssets
     selection: str
 
 
@@ -4416,6 +4626,7 @@ class SessionConfig(TypedDict, total=False):
     admitSessionMcpServers: bool
     allowedBuiltInTools: list[str]
     developerPrompt: str | None
+    hostedPluginDeveloperPrompts: bool
     maxToolOutputBytes: int
     mcpServers: dict[str, SessionMcpServerConfig]
     modelEndpointTransportOverride: SessionModelEndpointTransportOverride
@@ -4515,6 +4726,7 @@ class SessionForkParams(_SessionForkParamsBase, total=False):
     config: SessionConfig
     cutPoint: ForkCutPoint
     excludeItems: bool
+    missingInputAssets: MissingInputAssets
     modelId: str
 
 
@@ -4529,6 +4741,7 @@ class SessionForkResult(_SessionForkResultBase, total=False):
     """`session/fork` result: the `session/resume` envelope for the **new** session, whose `session.forkedFrom` carries the provenance."""
 
     modelIdRefusal: ModelIdRefusal
+    unavailableInputAssets: list[UnavailableInputAsset]
     warnings: list[SessionLoadWarning]
 
 
@@ -4631,6 +4844,7 @@ class SessionListParams(TypedDict, total=False):
     cursor: str | None
     filter: SessionListFilter
     limit: int
+    sort: SessionListSort
     updatedAfter: str
     workspaceRoot: str
 
@@ -4644,6 +4858,8 @@ class SessionListResult(_SessionListResultBase, total=False):
     """`session/list` result. The default order is content activity: `lastActivityAt` descending, then `sessionId` ascending. The order is the session index's key, so a row's displayed timestamps do not always show its position: a row the index has not yet derived keeps its `updatedAt` position, a derived row with no content orders by `createdAt`, and a loaded row can show newer values. Do not re-sort or validate a page from them. `updatedAfter` still filters on `updatedAt`."""
 
     appliedFilter: SessionListFilter
+    appliedSort: SessionListSort
+    otherWorkspacesHaveSessions: bool
 
 
 class SessionListSessionIdFilter(TypedDict):
@@ -5151,21 +5367,6 @@ class SessionSpawnedBy(_SessionSpawnedByBase, total=False):
     thread: str
 
 
-class SessionStartNode(TypedDict):
-    """One node a `session/start` names: where the session's tool calls run. The host validates the three strings; this shape only carries them."""
-
-    name: str
-    root: str
-    target: str
-
-
-class SessionStartNodeRoster(TypedDict):
-    """The roster a session started with, echoed on the `session/start` result. A client that named nodes and reads no echo sends no turn: the host did not attach them, or no longer holds the roster it started with."""
-
-    defaultNode: str
-    nodes: list[SessionStartRosterNode]
-
-
 class _SessionStartParamsBase(TypedDict):
     commandId: str
 
@@ -5178,10 +5379,8 @@ class SessionStartParams(_SessionStartParamsBase, total=False):
     clear: bool
     config: SessionConfig
     cwd: str
-    defaultNode: str
     limits: SessionLimitsChoice
     modelId: str
-    nodes: list[SessionStartNode]
     permissionProfile: str
     previousSessionId: str
     providerId: str | None
@@ -5204,17 +5403,7 @@ class SessionStartResult(_SessionStartResultBase, total=False):
 
     admittedSessionMcpServers: list[str]
     appliedBuiltInTools: list[str]
-    nodeRoster: SessionStartNodeRoster
     warnings: list[SessionLoadWarning]
-
-
-class SessionStartRosterNode(TypedDict):
-    """One attached node of a [`SessionStartNodeRoster`]."""
-
-    name: str
-    resolvedTarget: str
-    root: str
-    target: str
 
 
 class SessionStartedParams(TypedDict):
@@ -5266,6 +5455,7 @@ class SessionTokenUsageParams(_SessionTokenUsageParamsBase, total=False):
     durationMs: int
     finishReason: str
     refusal: TokenUsageRefusal
+    reportedModelId: str
 
 
 class SessionUserShellParams(TypedDict):
@@ -5480,10 +5670,14 @@ class SkillListResult(TypedDict):
     skills: list[SkillCatalogEntry]
 
 
-class SkillProviderCapability(TypedDict):
+class _SkillProviderCapabilityBase(TypedDict):
+    version: int
+
+
+class SkillProviderCapability(_SkillProviderCapabilityBase, total=False):
     """`capabilities.skillProvider` in `initialize` params, and the host's echo of the effective value in the result."""
 
-    version: int
+    loaderTool: str
 
 
 class _SkillProviderEntryBase(TypedDict):
@@ -6136,6 +6330,7 @@ class TurnInputPart(_TurnInputPartBase, total=False):
     clientRef: ClientRef
     height: int
     mediaType: str
+    origin: TurnInputOrigin
     selector: str
     source: SkillInvocationSource
     sourcePath: str
@@ -6251,6 +6446,7 @@ class TurnStartParams(_TurnStartParamsBase, total=False):
     displayText: str
     ifBusy: IfBusy
     reasoningEffort: ReasoningEffort
+    reply: ReplyExpectation
     tokenBudget: int
     userShell: TurnUserShell
     workspaceRoots: list[str]
@@ -6291,6 +6487,7 @@ class TurnSteerParams(_TurnSteerParamsBase, total=False):
     """`turn/steer` params: exact-target steering into the currently running turn."""
 
     reasoningEffort: ReasoningEffort
+    reply: ReplyExpectation
     tokenBudget: int
 
 
@@ -6986,6 +7183,8 @@ METHODS: Final[dict[str, MethodSpec]] = {
     "admission/listPending": {"description": "Lists the session's open peer-admission requests with full request payloads.", "params": "AdmissionListPendingParams", "result": "AdmissionListPendingResult"},
     "approval/decide": {"description": "Decides a pending approval, guarded by the current requirement id against the multi-stage race.", "params": "ApprovalDecideParams", "result": "ApprovalDecideResult"},
     "approval/listPending": {"description": "Reads the full pending approval and user-input payloads for a session; a lease-free fold read.", "params": "ApprovalListPendingParams", "result": "ApprovalListPendingResult"},
+    "bundledSkills/list": {"description": "Lists the bundled skill packages a loaded session's frozen plugin cut admitted, with per-file digests unless the client named the package digest it already holds; a direct read behind the `bundledSkills` grant, no `commandId` and no durable record.", "params": "BundledSkillsListParams", "result": "BundledSkillsListResult"},
+    "bundledSkills/readFile": {"description": "Reads one file from a bundled skill package in a loaded session's frozen cut, by exact listed path and pinned package digest; the result carries exactly one of `text` or `blob`.", "params": "BundledSkillsReadFileParams", "result": "BundledSkillsReadFileResult"},
     "computerUse/preview/subscribe": {"description": "Records or replaces this connection's live view of one session's Computer Use: while it lasts, each new picture of a window an open stream captures is sent as computerUse/preview/frame, scaled to the limits. Opens, keeps and closes no stream. Needs computerUseLiveView; computerUseUnavailable for a session that runs no Computer Use.", "params": "ComputerUsePreviewSubscribeParams", "result": "ComputerUsePreviewSubscribeResult"},
     "computerUse/preview/unsubscribe": {"description": "Ends this connection's live view of one session; answers {} also when there was none. Needs computerUseLiveView.", "params": "ComputerUsePreviewUnsubscribeParams", "result": "ComputerUsePreviewUnsubscribeResult"},
     "computerUseSettings/read": {"description": "Reads the computer-use Settings: each capability's Always allow switch and the user's blocked apps from the approval policy store, plus the built-in blocks as locked rows when asked; computerUseUnavailable while the CUA gate is off.", "params": "ComputerUseSettingsReadParams", "result": "ComputerUseSettings"},
@@ -7035,6 +7234,7 @@ METHODS: Final[dict[str, MethodSpec]] = {
     "plugin/install": {"description": "Install one plugin from a marketplace pair or a host local path with scope (per-session, `commandId`-idempotent, hold-open; answers the installed receipt).", "params": "PluginInstallParams", "result": "PluginInstallResult"},
     "plugin/list": {"description": "Reads the installed plugin records — one row per installed plugin; a query, not a command.", "params": "PluginListParams", "result": "PluginListResult"},
     "plugin/marketplaceAdd": {"description": "Add a marketplace from `owner/repo`, git URL, `file://` URL, or local path (per-session, `commandId`-idempotent; answers the stored record).", "params": "PluginMarketplaceAddParams", "result": "PluginMarketplaceRecordResult"},
+    "plugin/marketplaceList": {"description": "Reads the configured marketplaces, the plugins they offer and the reads that failed, as the host's plugin manager shows them; a query, not a command (without `sessionId` the host reads the person's user-scope store).", "params": "PluginMarketplaceListParams", "result": "PluginMarketplaceListResult"},
     "plugin/marketplaceRemove": {"description": "Remove a marketplace (per-session, `commandId`-idempotent; answers the removed name).", "params": "PluginMarketplaceRemoveParams", "result": "PluginMarketplaceRemoveResult"},
     "plugin/marketplaceUpdate": {"description": "Refresh a marketplace in place (per-session, `commandId`-idempotent; answers the stored record).", "params": "PluginMarketplaceUpdateParams", "result": "PluginMarketplaceRecordResult"},
     "plugin/remove": {"description": "Remove one installed plugin, as `muse plugins remove` does on the host (`commandId`-idempotent; without `sessionId` the call acts on the person's user-scope plugins; answers the removed id).", "params": "PluginRemoveParams", "result": "PluginRemoveResult"},
@@ -7260,4 +7460,4 @@ ERRORS: Final[tuple[ErrorSpec, ...]] = (
     {"code": -32082, "kind": "usageRefreshFailed", "retryable": False, "overrideKinds": ()},
 )
 
-GRANTABLE_CAPABILITIES: Final[tuple[str, ...]] = ("userShell", "sessionMcp", "sessionListStream", "feedback", "computerUseSetup", "computerUseHostSetup", "sessionRename", "rawLog", "peerMessaging", "rawLogPhysical", "daemonVacate", "launchContext", "runningHooks", "pluginReplyCalls", "computerUseLiveView", "sessionMcpCallPolicy", "feedbackSolicitation",)
+GRANTABLE_CAPABILITIES: Final[tuple[str, ...]] = ("userShell", "sessionMcp", "sessionListStream", "feedback", "computerUseSetup", "computerUseHostSetup", "sessionRename", "rawLog", "peerMessaging", "rawLogPhysical", "daemonVacate", "launchContext", "runningHooks", "pluginReplyCalls", "computerUseLiveView", "sessionMcpCallPolicy", "feedbackSolicitation", "bundledSkills",)

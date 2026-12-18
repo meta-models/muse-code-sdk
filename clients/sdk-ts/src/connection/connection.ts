@@ -70,11 +70,17 @@ export interface DuplexTransport {
 export const submissionTail = Symbol("Connection.submissionTail");
 
 /**
- * Module-private friend seam, like {@link submissionTail}: a request whose
+ * Friend seam, like {@link submissionTail} in spirit: a request whose
  * promise also yields the exact response frame it settled on, so a caller
  * that refuses a successful result (the handshake's schema-fingerprint
  * check) can put the whole refused frame on `ProtocolError.line`, the same
- * value every other refusal carries (#50588 review).
+ * value every other refusal carries (#50588 review). Its optional `routed`
+ * callback carries the reply the way {@link commandReplyRouted}'s does, for
+ * plain requests such as a gap recovery's `view/page`; that's why the seam
+ * crosses the package barrel for the repo's ACP pilot, and it isn't a public
+ * surface promise. These declarations can't carry the internal tag, because
+ * this package strips internal declarations from `dist` and the pilot types
+ * against it.
  */
 export const requestWithFrame = Symbol("Connection.requestWithFrame");
 
@@ -88,19 +94,61 @@ export const requestWithFrame = Symbol("Connection.requestWithFrame");
 export const peerEndCause = Symbol("Connection.peerEndCause");
 
 /**
- * Module-private friend seam, like {@link submissionTail}: a `command` whose
- * `routed` callback runs when its result reply is routed, before any later
- * line of the same chunk. A caller that must tell the frames the host sent
- * before its reply from the ones it sent after (a reload's `session/closed`,
- * #107860) cannot wait for the promise: the rest of the chunk is routed first.
+ * Friend seam, like {@link submissionTail} in spirit: a `command` whose
+ * `routed` callback runs with its final reply when that reply is routed,
+ * before any later line of the same chunk and before the promise settles. A
+ * caller that must tell the frames the host sent before its reply from the
+ * ones it sent after (a reload's `session/closed`, #107860) cannot wait for
+ * the promise, since the rest of the chunk is routed first, and a caller that
+ * folds frames itself (the repo's ACP pilot, #144882) needs the reply itself
+ * at that moment or a completion behind it folds against a turn nobody
+ * registered. Only the final reply routes: a nothing-admitted error with
+ * attempts left isn't the command's answer, an ack this connection is about
+ * to refuse never routes, and protocol violations, EOF, and write failures
+ * aren't usable wire replies, so those reach the caller through the promise
+ * alone. The seam crosses the package barrel for the pilot and isn't a
+ * public surface promise; these declarations can't carry the internal tag,
+ * because this package strips internal declarations from `dist`.
  */
 export const commandReplyRouted = Symbol("Connection.commandReplyRouted");
+
+/**
+ * Friend seam, like {@link submissionTail} in spirit: a `command` that
+ * goes out only while its caller's question still stands. The connection asks
+ * `stillCurrent` when the write tail reaches each attempt, because a decide
+ * can sit behind a slow frame — or wait out a nothing-admitted backoff, then
+ * queue — while a review takes the card back
+ * (#144882). A frame the tail has already handed to the transport can't be
+ * recalled, so it keeps its receipt handling. The SDK's own approval facade
+ * uses it in-package, and the repo's ACP pilot sends its decides through
+ * this connection while folding retractions in its own core, which is why
+ * the seam crosses the package barrel; it isn't a public surface promise.
+ * These declarations can't carry the internal tag, because this package
+ * strips internal declarations from `dist` and the pilot types against it.
+ */
+export const commandWhileCurrent = Symbol("Connection.commandWhileCurrent");
+
+/**
+ * What {@link commandWhileCurrent} resolves with when the question was gone
+ * before an attempt reached the transport. A sentinel rather than an error,
+ * since nobody failed: the caller mustn't report a submit failure, and the
+ * connection mustn't record a write failure or finish.
+ */
+export const commandDropped = Symbol("Connection.commandDropped");
 
 /** What {@link requestWithFrame} resolves with: the result and its wire line. */
 export interface FramedResult {
   readonly result: Record<string, unknown>;
   readonly line: string;
 }
+
+/**
+ * One call's final usable wire reply, as the `routed` callbacks of
+ * {@link commandReplyRouted} and {@link requestWithFrame} receive it.
+ */
+export type RoutedReply =
+  | { readonly result: Record<string, unknown> }
+  | { readonly error: MspError };
 
 /**
  * Tuning knobs for a `Connection`. Every option is optional: the defaults
@@ -149,6 +197,7 @@ export type ProtocolErrorHandler = (error: ProtocolError) => void;
 interface PendingRequest {
   readonly resolve: (value: Record<string, unknown>, line: string) => void;
   readonly reject: (error: unknown) => void;
+  readonly routed?: ((reply: RoutedReply) => void) | undefined;
 }
 
 interface CommandMemory {
@@ -299,6 +348,20 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * A refusal that admitted nothing, so the same command may retry. A present
+ * `data.retryable` overrides the code's table default, so an explicit false
+ * stops the retry; absent keeps it.
+ */
+function nothingAdmitted(error: unknown): error is MspError {
+  return (
+    error instanceof MspError &&
+    error.retryable !== false &&
+    ((error.code === -32001 && error.kind === "overloaded") ||
+      (error.code === -32031 && error.kind === "backpressured"))
+  );
+}
+
+/**
  * One MSP connection over newline-delimited JSON.
  *
  * The connection sends your requests and commands, correlates their
@@ -407,11 +470,31 @@ export class Connection {
   }
 
   /** See {@link requestWithFrame}. */
-  [requestWithFrame](method: string, params?: Record<string, unknown>): Promise<FramedResult> {
-    return this.#request(method, params);
+  [requestWithFrame](
+    method: string,
+    params?: Record<string, unknown>,
+    routed?: (reply: RoutedReply) => void,
+  ): Promise<FramedResult> {
+    return this.#request(method, params, routed);
   }
 
-  #request(method: string, params?: Record<string, unknown>, routed?: () => void): Promise<FramedResult> {
+  #request(
+    method: string,
+    params?: Record<string, unknown>,
+    routed?: (reply: RoutedReply) => void,
+  ): Promise<FramedResult>;
+  #request(
+    method: string,
+    params: Record<string, unknown> | undefined,
+    routed: ((reply: RoutedReply) => void) | undefined,
+    stillCurrent: (() => boolean) | undefined,
+  ): Promise<FramedResult | typeof commandDropped>;
+  #request(
+    method: string,
+    params?: Record<string, unknown>,
+    routed?: (reply: RoutedReply) => void,
+    stillCurrent?: () => boolean,
+  ): Promise<FramedResult | typeof commandDropped> {
     if (this.#finished) {
       return new Promise<FramedResult>((_, reject) =>
         this.#rejectWithEndCause(reject, new ProtocolError("connection is closed")),
@@ -430,18 +513,26 @@ export class Connection {
       method,
       ...(params === undefined ? {} : { params }),
     };
-    return new Promise<FramedResult>((resolve, reject) => {
+    return new Promise<FramedResult | typeof commandDropped>((resolve, reject) => {
       this.#pending.set(requestKey(id), {
-        resolve: (result, line) => {
-          routed?.();
-          resolve({ result, line });
-        },
+        resolve: (result, line) => resolve({ result, line }),
         reject,
+        routed,
       });
-      void this.#write(request).catch((error: unknown) => {
-        this.#pending.delete(requestKey(id));
-        this.#rejectWithEndCause(reject, error);
-      });
+      void this.#write(request, stillCurrent).then(
+        (outcome) => {
+          // No reply can come for a frame that never went out, so its
+          // request id mustn't stay pending.
+          if (outcome === commandDropped) {
+            this.#pending.delete(requestKey(id));
+            resolve(commandDropped);
+          }
+        },
+        (error: unknown) => {
+          this.#pending.delete(requestKey(id));
+          this.#rejectWithEndCause(reject, error);
+        },
+      );
     });
   }
 
@@ -552,15 +643,45 @@ export class Connection {
     return this.#command(method, params, options, undefined);
   }
 
-  [commandReplyRouted](method: string, params: object, routed: () => void): Promise<unknown> {
-    return this.#command(method, params, undefined, routed);
+  /** See {@link commandReplyRouted}. */
+  [commandReplyRouted](
+    method: string,
+    params: object,
+    routed: (reply: RoutedReply) => void,
+    options?: CommandOptions,
+    stillCurrent?: () => boolean,
+  ): Promise<unknown> {
+    return this.#command(method, params, options, routed, stillCurrent);
+  }
+
+  /** See {@link commandWhileCurrent}. */
+  [commandWhileCurrent]<M extends MethodName>(
+    method: M,
+    params: CommandParams<M>,
+    stillCurrent: () => boolean,
+    options?: CommandOptions,
+  ): Promise<WireResult<M> | typeof commandDropped>;
+  [commandWhileCurrent](
+    method: string,
+    params: Record<string, unknown>,
+    stillCurrent: () => boolean,
+    options?: CommandOptions,
+  ): Promise<Record<string, unknown> | typeof commandDropped>;
+  [commandWhileCurrent](
+    method: string,
+    params: object,
+    stillCurrent: () => boolean,
+    options?: CommandOptions,
+  ): Promise<unknown> {
+    return this.#command(method, params, options, undefined, stillCurrent);
   }
 
   async #command(
     method: string,
     params: object,
     options: CommandOptions | undefined,
-    routed: (() => void) | undefined,
+    routed: ((reply: RoutedReply) => void) | undefined,
+    stillCurrent?: () => boolean,
   ): Promise<unknown> {
     const commandId = options?.commandId ?? this.#mintCommandId();
     const commandParams = { ...params, commandId };
@@ -573,36 +694,54 @@ export class Connection {
     this.#commands.set(commandId, remembered);
     const maxAttempts = Math.max(1, options?.maxAttempts ?? 3);
     const retryDelay = options?.retryDelay ?? defaultRetryDelay;
+    // The ack check runs where the reply routes, not after the await, so a
+    // reply this connection refuses never reaches `routed` and two concurrent
+    // calls under one commandId can't both pass the replay check before
+    // either continuation records the ack.
+    const checkAck = (ack: Record<string, unknown>): ProtocolError | undefined => {
+      // session/start's and session/resume's result schemas omit the
+      // redundant commandId echo (the two omitting families recorded in
+      // specs/14990-muse-sdk/contracts/sdk-surface.md; approval/decide
+      // DOES echo it). When a result carries it, preserve the strict echo
+      // check (TEST-018).
+      if (ack["commandId"] !== undefined && ack["commandId"] !== commandId) {
+        return new ProtocolError(
+          `${method} ack commandId ${String(ack["commandId"])} did not echo ${commandId}`,
+        );
+      }
+      const ackFingerprint = fingerprint(canonical(ack));
+      if (remembered.ack !== undefined && remembered.ack !== ackFingerprint) {
+        return new ProtocolError(
+          `${method} replay for commandId ${commandId} did not return a value-identical ack`,
+        );
+      }
+      remembered.ack = ackFingerprint;
+      return undefined;
+    };
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
-        const ack = await this.#request(method, commandParams, routed).then((framed) => framed.result);
-        // session/start's and session/resume's result schemas omit the
-        // redundant commandId echo (the two omitting families recorded in
-        // specs/14990-muse-sdk/contracts/sdk-surface.md; approval/decide
-        // DOES echo it). When a result carries it, preserve the strict echo
-        // check (TEST-018).
-        if (ack["commandId"] !== undefined && ack["commandId"] !== commandId) {
-          throw new ProtocolError(
-            `${method} ack commandId ${String(ack["commandId"])} did not echo ${commandId}`,
-          );
-        }
-        const ackFingerprint = fingerprint(canonical(ack));
-        if (remembered.ack !== undefined && remembered.ack !== ackFingerprint) {
-          throw new ProtocolError(
-            `${method} replay for commandId ${commandId} did not return a value-identical ack`,
-          );
-        }
-        remembered.ack = ackFingerprint;
-        return ack;
+        let ackRefusal: ProtocolError | undefined;
+        // Only this loop knows whether a reply is final. A nothing-admitted
+        // error with attempts left isn't the command's answer, and folding
+        // it would delete a caller's request registration before the retry's
+        // success lands.
+        const routedAttempt = (reply: RoutedReply): void => {
+          if ("error" in reply) {
+            if (!nothingAdmitted(reply.error) || attempt === maxAttempts) routed?.(reply);
+            return;
+          }
+          ackRefusal = checkAck(reply.result);
+          if (ackRefusal === undefined) routed?.(reply);
+        };
+        // Every attempt carries the same predicate, the same-id retry
+        // included: the host admitted nothing, so that retry is a fresh
+        // submission the tail can still drop.
+        const framed = await this.#request(method, commandParams, routedAttempt, stillCurrent);
+        if (framed === commandDropped) return commandDropped;
+        if (ackRefusal !== undefined) throw ackRefusal;
+        return framed.result;
       } catch (error) {
-        // A present data.retryable overrides the code's table default, so an
-        // explicit false stops the retry; absent keeps it.
-        const retryableNothingAdmitted =
-          error instanceof MspError &&
-          error.retryable !== false &&
-          ((error.code === -32001 && error.kind === "overloaded") ||
-            (error.code === -32031 && error.kind === "backpressured"));
-        if (!retryableNothingAdmitted || attempt === maxAttempts) throw error;
+        if (!nothingAdmitted(error) || attempt === maxAttempts) throw error;
         await retryDelay(attempt, error);
       }
     }
@@ -644,7 +783,10 @@ export class Connection {
     await this.#closedPromise;
   }
 
-  async #write(frame: Request | Notification | SuccessResponse | ErrorResponse): Promise<void> {
+  async #write(
+    frame: Request | Notification | SuccessResponse | ErrorResponse,
+    stillCurrent?: () => boolean,
+  ): Promise<typeof commandDropped | undefined> {
     if (this.#finished) throw new ProtocolError("connection is closed");
     const line = `${JSON.stringify(frame)}\n`;
     let markSubmitted!: () => void;
@@ -654,23 +796,34 @@ export class Connection {
     this.#submitTail = this.#submitTail.then(() => submitted);
     const write = this.#writeTail.then(async () => {
       try {
+        // Asked here, at the last moment the frame is still this client's
+        // to withhold, and before the closed check: a question that's gone
+        // is dropped, never turned into a write failure.
+        if (stillCurrent !== undefined && !stillCurrent()) {
+          markSubmitted();
+          return commandDropped;
+        }
         if (this.#finished) throw new ProtocolError("connection is closed");
         // Invoking write() IS submission: the transport's synchronous prefix
         // has reached the underlying stream by the time the call returns.
         const inFlight = this.#transport.write(line);
         markSubmitted();
         await inFlight;
+        return undefined;
       } catch (error) {
         // A frame that can never be submitted must not wedge close() either.
         markSubmitted();
         throw error;
       }
     });
-    this.#writeTail = write.catch((error: unknown) => {
-      this.#writeFailure = error;
-      this.#finish(error);
-    });
-    await write;
+    this.#writeTail = write.then(
+      () => undefined,
+      (error: unknown) => {
+        this.#writeFailure = error;
+        this.#finish(error);
+      },
+    );
+    return await write;
   }
 
   async #readLoop(): Promise<void> {
@@ -835,6 +988,7 @@ export class Connection {
         pending.reject(new ProtocolError("response result must be an object", line));
         return;
       }
+      this.#routed(pending, { result }, line);
       pending.resolve(result, line);
       return;
     }
@@ -853,13 +1007,29 @@ export class Connection {
       pending.reject(new ProtocolError("MSP error response has no data.kind", line));
       return;
     }
-    pending.reject(
-      new MspError({
-        code: error["code"],
-        message: error["message"],
-        data: data as unknown as ErrorObject["data"],
-      }),
-    );
+    const mspError = new MspError({
+      code: error["code"],
+      message: error["message"],
+      data: data as unknown as ErrorObject["data"],
+    });
+    this.#routed(pending, { error: mspError }, line);
+    pending.reject(mspError);
+  }
+
+  /** Hand a validated reply to its caller's callback, in wire position. */
+  #routed(pending: PendingRequest, reply: RoutedReply, line: string): void {
+    try {
+      pending.routed?.(reply);
+    } catch (error) {
+      // The pending entry is already deleted, so a throw escaping into the
+      // read loop would finish the connection while the caller hung forever.
+      // The caller settles with the reply either way.
+      this.#protocolError(
+        new ProtocolError(`routed reply callback threw: ${describeThrown(error)}`, line, {
+          cause: error,
+        }),
+      );
+    }
   }
 
   async #serverRequest(request: Request): Promise<void> {

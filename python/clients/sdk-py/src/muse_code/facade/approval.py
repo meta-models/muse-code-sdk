@@ -10,8 +10,10 @@ largest module.
 Two frames carry a request in: the ``approval/requested`` notification and
 the ``approval/request`` server request, which the host sends beside it and
 re-sends after a resume. A client-owned connection routes both here, and the
-per-stage latch decides each stage once, whichever arrives first. The
-decision goes out as the ``approval/decide`` command.
+per-stage latch decides each stage once per presentation, whichever arrives
+first. A review can take a presented card back and hand the same requirement
+back, sometimes with the judge's reason, so the router shares the fold's
+presentation ledger. The decision goes out as the ``approval/decide`` command.
 """
 
 from __future__ import annotations
@@ -27,7 +29,8 @@ from muse_code_msp import (
     ApprovalUpdatedParams,
 )
 
-from ..connection.connection import Connection
+from ..connection.connection import Connection, _CommandDropped
+from ..fold.approval_presentations import ApprovalPresentations
 
 # Every ``approval/decide`` member the guard chain below forwards. Composition
 # alone does not stop drift — the chain is hand-listed — so a regenerated
@@ -100,7 +103,19 @@ ApprovalHandler = Callable[
     [ApprovalRequestParams],
     "ApprovalDecisionInput | Awaitable[ApprovalDecisionInput]",
 ]
-"""The consumer's decision callback. May be sync or async."""
+"""The consumer's decision callback. May be sync or async.
+
+A review can take a presented card back and hand the same requirement back,
+so this can be asked twice about one requirement. The release can carry the
+judge's reason, but a failure, a timeout and some other outcomes carry none.
+The second ask doesn't wait for the first call, and the SDK won't cancel that
+call for you, so a handler that shows a dialog should close the first one
+itself: the cue is the ``ApprovalReviewingNotice`` fold outcome for that
+approval, or a second ask naming the same approval and requirement. An answer
+to the retracted card that hadn't reached the transport is dropped rather than
+deciding the card that replaced it, even when it was already queued behind
+another frame or waiting to retry a refusal that admitted nothing.
+"""
 
 
 @dataclass(frozen=True)
@@ -169,30 +184,43 @@ class ApprovalRouter:
     stage, to the consumer's handler and authors the ``approval/decide``
     command."""
 
-    def __init__(self, session_id: str, connection: Connection | None) -> None:
+    def __init__(
+        self,
+        session_id: str,
+        connection: Connection | None,
+        presentations: ApprovalPresentations,
+    ) -> None:
         """Builds the router; ``connection`` is absent on a fold-only session.
 
         Args:
             session_id: The owning session's id, echoed into every decide.
             connection: The wire seam the decide command authors through.
+            presentations: The fold's ledger, shared because an
+                ``approval/request`` skips the fold.
         """
         self._session_id = session_id
         self._connection = connection
+        self._presentations = presentations
         self._handler: ApprovalHandler | None = None
         self._on_failure: ApprovalFailureHandler | None = None
         # Approval STAGES already decided, keyed by ``approvalId`` +
-        # ``requirementId``. Not ``approvalId`` alone: ``requirementId`` is
-        # the protocol's multi-stage race guard, so a stage-2 request must get its own
-        # decision or the approval pends forever. Not per-request either: a
-        # redelivered ``approval/requested`` for the SAME stage must author no
-        # second decide, or a two-stage approval races itself. The key is kept
-        # on FAILURE too — a genuinely advancing stage brings a new
-        # ``requirementId`` and therefore a new key, so "ask the consumer once
-        # per stage" holds absolutely.
+        # ``requirementId`` + presentation generation. Not ``approvalId``
+        # alone: ``requirementId`` is the protocol's multi-stage race guard,
+        # so a stage-2 request must get its own decision or the approval
+        # pends forever. Not per-request either: a redelivered
+        # ``approval/requested`` for the SAME stage must author no second
+        # decide, or a two-stage approval races itself. The generation lets a
+        # release ask again at the requirement a retraction took back;
+        # clearing the latch instead would lose the record that keeps a
+        # redelivery from asking twice. The key is kept on FAILURE too, so
+        # "ask the consumer once per stage per presentation" holds absolutely.
         self._decided_stages: set[str] = set()
         # Approvals whose own decide ack said ``terminal: true``: the host
         # closed the whole approval, so a trailing stage update names nobody's
-        # question.
+        # question. `_still_current` checks it for every presentation, since
+        # a gap fill can fold a reviewing/release pair after the ack lands,
+        # and a live release can claim a handler while the decide that closes
+        # it is still on the wire.
         self._terminal_approvals: set[str] = set()
         # The decide each approval has on the wire, set when its ack lands.
         # An update read in the same chunk as a ``terminal: true`` ack is
@@ -224,10 +252,33 @@ class ApprovalRouter:
         SDK parks nothing — no queued decision, no synthesized denial, no
         local hold.
         """
+        # Recorded before the handler check, because an opening nobody
+        # answers still has to be one a retraction can take back. The fold
+        # may already have recorded a notification, which the ledger takes
+        # twice harmlessly; a stale server request stops here.
+        if not self._presentations.note_requested(
+            params["approvalId"], params.get("viewCursor")
+        ):
+            return None
+        return self._claim(params, self._presentations.generation(params["approvalId"]))
+
+    def _claim(
+        self, params: ApprovalRequestParams, generation: int
+    ) -> Awaitable[None] | None:
+        # Claim one stage of one presentation for the handler. Separate from
+        # `requested` because a stage update carries its own cursor, and
+        # recording that as an opening would be a lie about what presented
+        # the card. The liveness check lives here, not in callers, so a claim
+        # delayed past our own ack fails on its own when a retraction or a
+        # ``terminal: true`` ack landed in between. The same-stage latch used
+        # to cover a later request by accident, but a new generation walks
+        # past it, and asking about a closed approval could only bounce.
+        if not self._still_current(params["approvalId"], generation):
+            return None
         handler = self._handler
         if handler is None:
             return None
-        stage = self._stage_key(params)
+        stage = self._stage_key(params, generation)
         if stage in self._decided_stages:
             return None
         # Latched BEFORE anything can yield: a redelivery folded on the very
@@ -255,7 +306,7 @@ class ApprovalRouter:
                 )
             )
             return None
-        return self._decide(connection, params, handler)
+        return self._decide(connection, params, handler, generation)
 
     def updated(
         self,
@@ -270,14 +321,12 @@ class ApprovalRouter:
         pending. The update carries none of the request's identity members,
         but the fold retains the original request and those members are stable
         across the stages of one approval, so the merged request is honest.
-        Routing it through :meth:`requested` reuses the per-stage latch: an
-        update naming an already-decided stage authors nothing.
+        Claiming it reuses the per-stage latch: an update naming an
+        already-decided stage authors nothing.
         """
         # ``alreadyTerminal``: the host holds a durable terminal whose resolve
         # frame has not landed yet; a decision against it can only bounce.
         if params["change"]["kind"] == "alreadyTerminal":
-            return None
-        if requested["approvalId"] in self._terminal_approvals:
             return None
         refreshed: ApprovalRequestParams = {
             "approvalId": requested["approvalId"],
@@ -307,27 +356,43 @@ class ApprovalRouter:
         # retained request across stages.
         if "reviewerReason" in requested:
             refreshed["reviewerReason"] = requested["reviewerReason"]
+        # Captured now, while the fold still holds this presentation: the
+        # wait below can span a retraction, and the stage the judge has
+        # since taken isn't this client's to present.
+        generation = self._presentations.generation(requested["approvalId"])
         acked = self._in_flight.get(requested["approvalId"])
         if acked is not None:
-            return self._after_ack(acked, refreshed)
-        return self.requested(refreshed)
+            return self._after_ack(acked, refreshed, generation)
+        return self._claim(refreshed, generation)
 
     async def _after_ack(
-        self, acked: asyncio.Event, refreshed: ApprovalRequestParams
+        self,
+        acked: asyncio.Event,
+        refreshed: ApprovalRequestParams,
+        generation: int,
     ) -> None:
         await acked.wait()
-        if refreshed["approvalId"] in self._terminal_approvals:
-            return
-        decided = self.requested(refreshed)
+        decided = self._claim(refreshed, generation)
         if decided is not None:
             await decided
 
+    def _still_current(self, approval_id: str, generation: int) -> bool:
+        # Whether work started for a presentation may still act on it: no
+        # retraction has taken it back, and our own ``terminal: true`` ack
+        # hasn't closed the whole approval. Both can land while a claim
+        # waits, a task hasn't started, or a handler is open, so every
+        # recheck asks both questions.
+        return (
+            self._presentations.generation(approval_id) == generation
+            and approval_id not in self._terminal_approvals
+        )
+
     @staticmethod
-    def _stage_key(params: ApprovalRequestParams) -> str:
+    def _stage_key(params: ApprovalRequestParams, generation: int) -> str:
         requirement = params["currentRequirementId"]
         return (
             f"{params['approvalId']} "
-            f"{requirement['approvalId']}:{requirement['sourceIndex']}"
+            f"{requirement['approvalId']}:{requirement['sourceIndex']}:{generation}"
         )
 
     async def _decide(
@@ -335,12 +400,27 @@ class ApprovalRouter:
         connection: Connection,
         params: ApprovalRequestParams,
         handler: ApprovalHandler,
+        generation: int,
     ) -> None:
+        # This coroutine may not start until the loop yields, by which point
+        # a review can have taken the card back or our own terminal ack can
+        # have closed it. Neither should ask the consumer at all.
+        if not self._still_current(params["approvalId"], generation):
+            return
         try:
             answered = handler(params)
             decision = (
                 await answered if inspect.isawaitable(answered) else answered
             )
+            # Checked as soon as the handler settles, before its answer is
+            # even read. An answer to a retracted card mustn't decide the card
+            # the judge hands back, and one claimed before our own terminal
+            # ack landed mustn't decide an approval the host already closed.
+            # This check alone can't carry that promise to the wire, though,
+            # so the connection asks the same question again when its write
+            # tail reaches the frame.
+            if not self._still_current(params["approvalId"], generation):
+                return
             # The reads are INSIDE the try: a malformed return (a handler that
             # forgot its ``return``, a wrong type) is the consumer's callback
             # misbehaving, exactly like a raise — reported as ``handlerThrew``,
@@ -349,6 +429,10 @@ class ApprovalRouter:
             choice_id = decision.choice_id
             feedback = decision.feedback
         except Exception as error:  # noqa: BLE001 - the consumer's callback
+            # A handler a retraction or our own terminal ack overtook reports
+            # nothing, the same as one that answered: its question is gone.
+            if not self._still_current(params["approvalId"], generation):
+                return
             self._report(HandlerRaised(approval_id=params["approvalId"], error=error))
             return
 
@@ -431,11 +515,22 @@ class ApprovalRouter:
         self._in_flight[approval_id] = acked
         try:
             # No explicit ``command_id``: unlike ``send_user_turn``, nothing
-            # here needs the id before the ack, so ``Connection.command()``
-            # mints and stamps it — and its own same-id retry then reuses that
-            # id for free.
-            result = await connection.command("approval/decide", decide_params)
-            if result.get("terminal") is True:
+            # here needs the id before the ack, so the connection mints and
+            # stamps it — and its own same-id retry then reuses that id for
+            # free. The currency predicate rides into the write tail, because
+            # this decide can queue behind a slow frame, or wait out a
+            # nothing-admitted backoff and then queue, while a retraction or
+            # our own terminal ack lands. Only a frame the tail already
+            # handed to the transport keeps its receipt handling, since the
+            # host may hold that one.
+            result = await connection._command_while_current(
+                "approval/decide",
+                decide_params,
+                lambda: self._still_current(approval_id, generation),
+            )
+            # A dropped decide isn't a failure to report: its question is
+            # gone, exactly as when the handler itself was overtaken.
+            if not isinstance(result, _CommandDropped) and result.get("terminal") is True:
                 self._terminal_approvals.add(approval_id)
         except Exception as error:  # noqa: BLE001 - reported, never escapes
             self._report(SubmitFailed(approval_id=approval_id, error=error))

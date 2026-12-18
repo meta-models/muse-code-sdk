@@ -204,6 +204,7 @@ async def test_client_list_sessions_forwards_every_option_and_resolves() -> None
         "cursor": "cur-1",
         "filter": {"text": {"allOf": ["check"], "fields": ["title"]}},
         "limit": 5,
+        "sort": "created",
         "updatedAfter": "2026-01-01T00:00:00Z",
         "workspaceRoot": "/repo",
     }

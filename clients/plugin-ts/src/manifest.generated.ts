@@ -199,8 +199,8 @@ export type StableCapability =
 
 /**
  * A Proposed capability. Muse Code Desktop turns one on for a user plugin only through its staged proposal, in the
- * builds that its stage reaches, and the terminal app (TUI) turns the data capabilities on only behind its
- * `tui_plugins` gate. `composer.attach` attaches pictures to the draft. The data capabilities belong to the proposal
+ * builds that its stage reaches, and the terminal app (TUI) turns the data capabilities on only in its plugin
+ * preview. `composer.attach` attaches pictures to the draft. The data capabilities belong to the proposal
  * `data@1`: `data.projects` sees the names and folders of the projects that the person picks on the plugin's card,
  * `data.turns` sees when turns start and end in them, and `data.toolCalls` sees which tools run in them and when, never
  * what a turn says or what a tool reads or writes. `secrets.own` saves, reads and deletes the plugin's own secret
@@ -218,19 +218,19 @@ export type StableCapability =
 export type ProposedCapability = "composer.attach" | "data.projects" | "data.turns" | "data.toolCalls" | "secrets.own" | "model" | "hooks.session" | "hooks.prompt" | "hooks.tool" | "services" | "sessions.mark";
 
 /**
- * A capability that the Muse terminal app (TUI) serves, only behind its `tui_plugins` gate. Each one but
- * `sessions.control` is Proposed: a plugin lists its proposal too. `status` sets the plugin's short status lines
- * (`status@1`): the TUI shows them in its status bar, and Muse Code Desktop in a row under the composer, in the builds
- * that its staged proposal reaches. `terminal` runs the commands of the plugin's `Terminal` elements (`terminal@1`):
- * the TUI paints the screen of each command. A `Terminal` takes no focus yet, so no key that the person types reaches
- * its command. `sessions.read` lists the Muse sessions that run on this
- * computer and follows that list and the events of a session (`sessions.read@1`). `sessions.control` sends messages to
- * those sessions, answers their questions, and starts and stops sessions (`sessions.control@1`). It is Stable (owner
- * decision D46), so a plugin that holds it needs no proposal. `plugins.read` reads the plugins and the marketplaces of
- * the session's host over MSP, opens the TUI's own review of a plugin and follows the host's plugin changes
- * (`plugins.read@1`). `plugins.manage` asks the host to install a marketplace plugin, to turn a plugin on or off and to
- * update a marketplace, each after the person confirms it in the TUI (`plugins.manage@1`). Only the TUI of a Meta build
- * serves the two.
+ * A capability of the Muse terminal app (TUI), in its plugin preview. Each one but
+ * `sessions.read` and `sessions.control` is Proposed: a plugin lists its proposal too. `status` sets the plugin's short
+ * status lines (`status@1`): the TUI shows them in its status bar, and Muse Code Desktop in a row under the composer,
+ * in the builds that its staged proposal reaches. `terminal` runs the commands of the plugin's `Terminal` elements
+ * (`terminal@1`): the TUI paints the screen of each command. A `Terminal` takes no focus yet, so no key that the person
+ * types reaches its command. `sessions.read` lists the Muse sessions that run on this computer and follows that list
+ * and the events of a session (`sessions.read@1`). `sessions.control` sends messages to those sessions, answers their
+ * questions, and starts and stops sessions (`sessions.control@1`). The two are Stable, so a plugin
+ * that holds one needs no proposal for it. `plugins.read` reads the plugins and the marketplaces of the session's host
+ * over MSP, opens the TUI's own review of a plugin and follows the host's plugin changes (`plugins.read@1`).
+ * `plugins.manage` asks the host to install a marketplace plugin, to turn a plugin on or off and to update a
+ * marketplace, each after the person confirms it in the TUI (`plugins.manage@1`). The two are Proposed. The TUI serves
+ * `plugins.read`, but it sends no plugin change yet. No build serves `plugins.manage`.
  */
 export type TuiCapability = "status" | "terminal" | "sessions.read" | "sessions.control" | "plugins.read" | "plugins.manage";
 
@@ -301,16 +301,16 @@ export interface Contributions {
   onboarding?: Onboarding;
   /**
    * The plugin's short status lines: the terminal app (TUI) shows them in its status bar, and Muse Code Desktop in a row
-   * under the composer. Proposed: each app shows them only with `status@1` in `proposals`, the TUI behind its
-   * `tui_plugins` gate and Muse Code in the builds that serve the proposal. Each app reads the first 16. The TUI needs
+   * under the composer. Proposed: each app shows them only with `status@1` in `proposals`, the TUI in its plugin
+   * preview and Muse Code in the builds that serve the proposal. Each app reads the first 16. The TUI needs
    * `start: "atLaunch"` for status items. Muse Code shows them while the plugin's server runs, whatever its `start`.
    * @maxItems 64
    */
   statusItems?: StatusItem[];
   /**
    * The plugin's hooks, which run at the agent's events. Proposed: an app runs them only with `hooks@1` in
-   * `proposals`, Muse Code in the builds that serve the proposal and the terminal app (TUI) behind its `tui_plugins`
-   * gate. A plugin with hooks needs `start: "atLaunch"`.
+   * `proposals`, Muse Code in the builds that serve the proposal and the terminal app (TUI) in its plugin
+   * preview. A plugin with hooks needs `start: "atLaunch"`.
    * @maxItems 64
    */
   hooks?: Hook[];
@@ -576,7 +576,7 @@ export interface Composer {
   /**
    * Commands that a person types in the composer after `/`. Proposed: each app serves them only with
    * `composer.slashCommands@1` in `proposals`, Muse Code in the builds that serve the proposal and the terminal app (TUI)
-   * behind its `tui_plugins` gate.
+   * in its plugin preview.
    * @maxItems 64
    */
   slashCommands?: SlashCommand[];
@@ -2262,8 +2262,8 @@ export interface BoxElement {
   /**
    * At the tree's root, in a box with a `key`: the screen's own keys, each with a label for the hint row. A key sends a
    * `key` event with the box's `key` and the pressed key in `value`. It does so while the view has the focus, no
-   * `Input`, `Select`, running `Terminal` or open find line of a `LogView` has it, no host surface covers the view, and
-   * the person's "View keys" switch for the plugin is on. A key that the person's keymap gives to a host action keeps
+   * `Input`, `Select`, running `Terminal`, open find line of a `LogView` or open filter line of a `List` or a `Tree`
+   * has it, no host surface covers the view, and the person's "View keys" switch for the plugin is on. A key that the person's keymap gives to a host action keeps
    * that action. The hint row shows the keys after the app's own hints, in one row with the view keys of `accessKey`, and
    * a run of digits with one label as one range, such as `1-9 pick`. `keys` on a box below the root or on a root box
    * with no `key`, a repeated key, a key that repeats an `accessKey` of the tree, or a label that holds a whole word, in
@@ -2388,6 +2388,20 @@ export interface ListElement {
    * binds it lists `List.accessKey@1` in `supported.elements`.
    */
   accessKey?: AccessKey;
+  /**
+   * A filter line above the rows of a selectable list, which `/` on the focused list opens. While it holds text, only
+   * the rows whose label or spans, or detail, hold that text show, case-blind, and Enter acts on the row at the cursor.
+   * The plugin never hears the text. A list that is not selectable takes no filter, as nothing in it takes the focus:
+   * the app refuses its tree. Proposed: an app that draws it lists `filter@1` in `supported.proposals`, and the
+   * plugin lists `filter@1` in its manifest's `proposals`.
+   */
+  filter?: ListFilter;
+}
+
+/** A filter line for the rows of a selectable `List` or of a `Tree` (`filter@1`). */
+export interface ListFilter {
+  /** Words in the empty line, such as `Filter lanes`. "Filter" when absent or empty. */
+  placeholder?: string;
 }
 
 /** A row of a list. */
@@ -2771,8 +2785,8 @@ export type NonNegativeNumber = number;
  * panes. Its children are the panes, so a split and a box are the two elements that hold elements. With `height`, the
  * whole split is that many rows tall, and each pane shows a window of its rows, which scrolls on its own: a pane with more
  * lines than its rows takes the focus, and the arrow keys scroll it. The app keeps the place of each pane from one tree
- * to the next. Proposed: an app that draws it lists `split@1` in `supported.proposals`, and the plugin lists `split@1` in
- * its manifest's `proposals`.
+ * to the next. Stable: an app that draws it lists `split@1` in `supported.proposals`, and the plugin does not need to
+ * list `split@1` in its manifest's `proposals`.
  * @if {"properties": {"children": {"maxItems": 2}}}
  * @then {"properties": {"sizes": {"maxItems": 2}}}
  * @else {"if": {"properties": {"children": {"maxItems": 3}}}, "then": {"properties": {"sizes": {"minItems": 3, "maxItems": 3}}}, "else": {"properties": {"sizes": {"minItems": 4}}}}
@@ -3091,6 +3105,13 @@ export interface TreeViewElement {
    * binds it lists `Tree.accessKey@1` in `supported.elements`.
    */
   accessKey?: AccessKey;
+  /**
+   * A filter line above the nodes, which `/` on the focused tree opens. While it holds text, only the nodes whose label
+   * or spans, detail or cells hold that text show, case-blind, with the parents above them, which show open. Enter
+   * acts on the node at the cursor. The plugin never hears the text. Proposed: an app that draws it lists `filter@1`
+   * in `supported.proposals`, and the plugin lists `filter@1` in its manifest's `proposals`.
+   */
+  filter?: ListFilter;
 }
 
 /** A node of a `Tree`. */
@@ -4082,7 +4103,7 @@ export interface SessionUsage {
 export interface SessionContextUse {
   used: SessionTokens;
   /** The size of the context window in tokens, a whole number, or null when the session's host doesn't give it. */
-  window: number | null;
+  window: SessionTokens | null;
 }
 
 /**

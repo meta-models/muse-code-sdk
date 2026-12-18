@@ -94,6 +94,14 @@ export type {
 } from "./pending/pending-command-set.js";
 
 export {
+  // @internal: the gated-command and routed-reply seams the repo's own ACP
+  // pilot needs, since it sends decides through this connection but folds
+  // retractions and replies in its own core (#144882). Not a public surface
+  // promise.
+  commandDropped,
+  commandReplyRouted,
+  commandWhileCurrent,
+  requestWithFrame,
   Connection,
   createUuidV7Mint,
   MspError,
@@ -106,6 +114,7 @@ export type {
   NotificationHandler,
   NotificationListener,
   ProtocolErrorHandler,
+  RoutedReply,
   ServerRequestHandler,
 } from "./connection/connection.js";
 

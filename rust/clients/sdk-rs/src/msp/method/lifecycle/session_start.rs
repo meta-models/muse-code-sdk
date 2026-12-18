@@ -2,8 +2,6 @@
 
 use super::RecoveryMode;
 use super::session_mcp::SessionConfig;
-use super::session_start_nodes::SessionStartNode;
-use super::session_start_nodes::SessionStartNodeRoster;
 use super::session_start_switch_policy::SwitchPolicy;
 use crate::msp::method::approval::ClientApprovalRule;
 use crate::msp::method::limits::SessionLimitsChoice;
@@ -197,25 +195,6 @@ pub struct SessionStartParams {
         skip_serializing_if = "Option::is_none"
     )]
     pub switch_policy: Option<SwitchPolicy>,
-    /// Retired: a host refuses any value, `null` included, as invalid params
-    /// (`-32602`) and leaves no session. **Experimental**
-    /// (`session/start.nodes`). Omitted means the session runs on the host's
-    /// own machine.
-    #[serde(
-        default,
-        deserialize_with = "super::deserialize_non_null_optional",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub nodes: Option<Vec<SessionStartNode>>,
-    /// Retired: a host refuses any value, `null` included, as invalid params
-    /// (`-32602`) and leaves no session. **Experimental**
-    /// (`session/start.defaultNode`).
-    #[serde(
-        default,
-        deserialize_with = "super::deserialize_non_null_optional",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub default_node: Option<String>,
 }
 
 /// `session/start` result.
@@ -234,11 +213,6 @@ pub struct SessionStartResult {
     /// never an empty array.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warnings: Option<Vec<SessionLoadWarning>>,
-    /// Retired: never present; a start that names nodes is refused as invalid
-    /// params and leaves no session. **Experimental**
-    /// (`session/start.nodeRoster`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_roster: Option<SessionStartNodeRoster>,
     /// The built-in tool set this start runs with, when the request
     /// spelled `config.allowedBuiltInTools` and the host serves the
     /// restriction (design kt-2n1z N3): the post-intersection set, `[]`

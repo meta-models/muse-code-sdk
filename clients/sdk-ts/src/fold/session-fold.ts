@@ -67,6 +67,7 @@ import type {
   ViewGapParams,
 } from "@muse-code/msp";
 
+import { ApprovalPresentations } from "./approval-presentations.js";
 import type { FoldExtension } from "./extension.js";
 import { fireExtensions } from "./extension.js";
 import { ItemStore } from "./item-store.js";
@@ -318,6 +319,7 @@ export type StaleDroppableMethod =
   | "turn/modelRetryScheduled"
   | "turn/modelAttemptStarted"
   | "approval/requested"
+  | "approval/reviewing"
   | "approval/updated"
   | "userInput/requested"
   | "view/gap";
@@ -397,11 +399,13 @@ export type FoldOutcome =
       readonly outcome: DeepReadonly<StateApplyOutcome<SessionStateParams>>;
     }
   /**
-   * `approval/reviewing` (tdd SS5.5.1, spec 209 FR-52080-1): the native
-   * reviewer holds this approval. A typed-activity NOTICE, never a pending
-   * entry — the approval is absent from `pendingRequests` and no decide is
-   * open until `approval/requested` releases it (or `approval/resolved`
-   * settles it) on the same id. Ids only, so nothing here needs sealing.
+   * `approval/reviewing` (tdd SS5.5.1, spec 209 FR-52080-1, #144882): the
+   * native reviewer holds this approval. The fold drops any pending entry
+   * for it, since the review may have started after the card was presented,
+   * and no decide is open until `approval/requested` releases it (or
+   * `approval/resolved` settles it) on the same id. A repeat of a reviewing
+   * cursor already seen is stale instead, so it can't take back a released
+   * card. Ids only, so nothing here needs sealing.
    */
   | { readonly kind: "approvalReviewing"; readonly approvalId: string }
   | {
@@ -498,8 +502,12 @@ export type FoldOutcome =
        * that already left `running`; a `turn/completed` for a `retracted` or
        * `unqueued` turn; a declined `turn/retracted` for a turn the fold has
        * not seen; an `approval/updated` for an approval it never saw
-       * requested (or whose entry a resolution already deleted); or a
-       * redelivered `approval/requested` / `userInput/requested` for an
+       * requested (or whose entry a resolution or a review retraction
+       * already deleted); an `approval/requested` whose opening cursor a
+       * retraction took back, or an `approval/reviewing` that repeats a
+       * cursor already applied, names a settled approval, or carries no
+       * string cursor (#144882); or a redelivered
+       * `approval/requested` / `userInput/requested` for an
        * approval/prompt that already has its durable terminal; or a
        * `userInput/requested` for a turn already known to have left
        * `running`; or a
@@ -600,6 +608,16 @@ export interface FoldSessionState {
 }
 
 /**
+ * Module-private friend seam (never on the package barrel): `Session` hands
+ * the fold's approval ledger to its approval router, because a re-sent
+ * `approval/request` skips the fold and still has to be checked against the
+ * retractions the fold applied (#144882).
+ *
+ * @internal
+ */
+export const approvalPresentations = Symbol("SessionFold.approvalPresentations");
+
+/**
  * The whole client-side session view: items, session state, turns, and the
  * pending approval/user-input sets.
  */
@@ -654,6 +672,8 @@ export class SessionFold {
 
   readonly #turns = new Map<string, InternalTurn>();
   readonly #pendingApprovals = new Map<string, InternalApproval>();
+  /** Which approval frames this client has seen; see {@link approvalPresentations}. */
+  readonly #presentations = new ApprovalPresentations();
   readonly #resolvedApprovals = new Map<string, ApprovalResolvedParams>();
   readonly #pendingUserInputs = new Map<string, UserInputRequestParams>();
   /** Pending prompt ids by turn, so retiring a turn's prompts costs that turn's count, not every pending prompt. */
@@ -854,6 +874,11 @@ export class SessionFold {
   turn(turnId: string): DeepReadonly<TurnEntry> | undefined {
     const held = this.#turns.get(turnId);
     return held === undefined ? undefined : SessionFold.#turnSnapshot(held);
+  }
+
+  /** @internal See {@link approvalPresentations}. */
+  [approvalPresentations](): ApprovalPresentations {
+    return this.#presentations;
   }
 
   /** Approvals awaiting a durable terminal, in first-observed order. */
@@ -1132,6 +1157,11 @@ export class SessionFold {
     if (this.#resolvedApprovals.has(params.approvalId)) {
       return { kind: "ignoredStaleFrame", method: "approval/requested", id: params.approvalId };
     }
+    // An opening a retraction took back doesn't present the card again
+    // (#144882); the release carries its own cursor.
+    if (!this.#presentations.noteRequested(params.approvalId, params.viewCursor)) {
+      return { kind: "ignoredStaleFrame", method: "approval/requested", id: params.approvalId };
+    }
     // A re-request REPLACES the entry, `latestUpdate` included: a re-issued
     // request already embodies the latest refresh (tdd SS5.6.3), so pairing
     // the new request with the OLD update would show stale stage/choices and
@@ -1141,12 +1171,21 @@ export class SessionFold {
   }
 
   #approvalReviewing(params: ApprovalRequestParams): FoldOutcome {
-    // The reviewer-held twin of `approval/requested` (tdd SS5.5.1): typed
-    // activity, not a request. It opens NO pending entry — a client that
-    // showed a decision card here would defeat the presentation hold that
-    // spec 209 FR-52080-1 exists for — and touches no other store; the
-    // release arrives as `approval/requested` (or `approval/resolved`) on
-    // this id.
+    // The reviewer-held twin of `approval/requested` (tdd SS5.5.1). It opens
+    // no entry and withdraws one that's already there, since a review can
+    // start after the card was presented and keeping it up would defeat the
+    // presentation hold spec 209 FR-52080-1 exists for (#144882). Deleting
+    // the entry also makes the trailing `reviewStarted` update stale, since
+    // an update never opens one — so only this frame retracts, and a bare
+    // start update from an old server leaves the card where it is. A settled
+    // approval has nothing to withdraw, and the ledger rejects a repeat.
+    if (
+      this.#resolvedApprovals.has(params.approvalId) ||
+      !this.#presentations.noteReviewing(params.approvalId, params.viewCursor)
+    ) {
+      return { kind: "ignoredStaleFrame", method: "approval/reviewing", id: params.approvalId };
+    }
+    this.#pendingApprovals.delete(params.approvalId);
     return { kind: "approvalReviewing", approvalId: params.approvalId };
   }
 

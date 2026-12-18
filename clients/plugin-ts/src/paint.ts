@@ -16,7 +16,7 @@ export interface PaintOptions {
 /**
  * Paints the first tree of a view of the plugin in `dir` with the TUI's own painter, and gives its text. It runs
  * `muse plugins render`, so the text has one line for each painted row and no blanks at the ends of lines. That command
- * is in Meta builds with the `tui_plugins` gate on. When the view gives no tree, when the host refuses the tree or when
+ * is only in the plugin preview of the TUI. When the view gives no tree, when the host refuses the tree or when
  * the command fails, it rejects with the command's reason, and a refused tree's fallback follows the reason. The test's
  * own time limit bounds the wait.
  *

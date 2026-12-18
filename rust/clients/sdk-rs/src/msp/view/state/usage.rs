@@ -25,6 +25,15 @@ pub struct SessionTokenUsageParams {
     /// The effective model that produced this usage; `null` on pre-schema
     /// records — never back-filled, an unpriced leg.
     pub model_id: Option<String>,
+    /// The serving model ID reported by the HTTP provider on this response
+    /// (for example Responses `response.model`, Anthropic `message.model`, or
+    /// Gemini `modelVersion`), trimmed; absent when blank. Distinct from
+    /// `modelId` (the requested/catalog model used for billing and pricing),
+    /// so alias routes such as `muse-next` preserve both what was requested
+    /// and which underlying model answered. Absent on older records and when
+    /// the provider reported no model; never back-filled from `modelId`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reported_model_id: Option<String>,
     /// Raw counters verbatim from the durable record.
     pub usage: TokenUsage,
     /// Prompt tokens counted exactly once under the provider's cache

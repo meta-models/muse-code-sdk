@@ -36,6 +36,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Literal, Mapping
 
+from .approval_presentations import ApprovalPresentations
 from .item_store import (
     DeltaApplyOutcome,
     ItemApplyOutcome,
@@ -76,8 +77,8 @@ VIEW_EVENT_METHODS: frozenset[str] = frozenset(
         "turn/modelAttemptStarted",
         "turn/unqueued",
         "approval/requested",
-        # The reviewer-held twin of `approval/requested`: routed to its own
-        # non-storing notice.
+        # The reviewer-held twin of `approval/requested`: it withdraws a
+        # presented card rather than storing one.
         "approval/reviewing",
         "approval/updated",
         "approval/resolved",
@@ -315,10 +316,13 @@ class MonitorInboxNotice:
 class ApprovalReviewingNotice:
     """The ``approval/reviewing`` typed-activity signal.
 
-    The host's built-in reviewer holds this approval. A notice, never a
-    pending entry: it seeds no store and opens no decision — the approval is
-    absent from ``pending_approvals`` until ``approval/requested`` releases it
-    to the human (or ``approval/resolved`` settles it) on the same id.
+    The host's built-in reviewer holds this approval. The fold drops any
+    pending entry for it, since the review may have started after the card
+    was presented, and no decision is open until ``approval/requested``
+    releases it (or ``approval/resolved`` settles it) on the same id. A
+    repeat of a reviewing cursor already seen is an
+    :class:`IgnoredStaleFrame` instead, so it can't take back a released
+    card.
     """
 
     approval_id: str
@@ -356,7 +360,10 @@ class IgnoredStaleFrame:
     a ``turn/completed`` for a ``retracted`` or ``unqueued`` turn; a declined
     ``turn/retracted`` for a turn the fold has not seen; an
     ``approval/updated`` for an approval it never saw requested (or whose
-    entry a resolution already deleted); or a redelivered
+    entry a resolution or a review retraction already deleted); an
+    ``approval/requested`` whose opening cursor a retraction took back, or
+    an ``approval/reviewing`` that repeats a cursor already applied, names
+    a settled approval, or carries no string cursor; or a redelivered
     ``approval/requested`` / ``userInput/requested`` for an approval/prompt
     that already has its durable terminal; or a ``userInput/requested``
     for a turn already known to have left ``running``; or a ``view/gap``
@@ -504,6 +511,10 @@ class SessionFold:
         self._state_view = FoldSessionState(self._state_store)
         self._turns: dict[str, _InternalTurn] = {}
         self._pending_approvals: dict[str, _InternalApproval] = {}
+        # Which approval frames this client has seen. `Session` hands this
+        # same ledger to its approval router, because an `approval/request`
+        # skips the fold and still has to be checked against its retractions.
+        self._presentations = ApprovalPresentations()
         self._resolved_approvals: dict[str, Params] = {}
         self._pending_user_inputs: dict[str, Params] = {}
         # Pending prompt ids by turn, so retiring a turn's prompts costs
@@ -651,7 +662,7 @@ class SessionFold:
         if method == "approval/requested":
             return self._approval_requested(params)
         if method == "approval/reviewing":
-            return ApprovalReviewingNotice(approval_id=str(params["approvalId"]))
+            return self._approval_reviewing(params)
         if method == "approval/updated":
             return self._approval_updated(params)
         if method == "approval/resolved":
@@ -949,12 +960,33 @@ class SessionFold:
         #.
         if approval_id in self._resolved_approvals:
             return IgnoredStaleFrame("approval/requested", approval_id)
+        # An opening a retraction took back doesn't present the card again;
+        # the release carries its own cursor.
+        if not self._presentations.note_requested(approval_id, params.get("viewCursor")):
+            return IgnoredStaleFrame("approval/requested", approval_id)
         # A re-request REPLACES the entry, `latest_update` included: a
         # re-issued request already embodies the latest refresh,
         # so pairing the new request with the OLD update would show stale
         # stage/choices and a decide against them bounces -32053.
         self._pending_approvals[approval_id] = _InternalApproval(requested=params)
         return ApprovalPending(approval_id, params)
+
+    def _approval_reviewing(self, params: Params) -> FoldOutcome:
+        # The reviewer-held twin of `approval/requested`. It opens no entry
+        # and withdraws one that's already there, since a review can start
+        # after the card was presented and keeping it up would defeat the
+        # presentation hold. Deleting the entry also makes the trailing
+        # `reviewStarted` update stale, since an update never opens one — so
+        # only this frame retracts, and a bare start update from an old
+        # server leaves the card where it is. A settled approval has nothing
+        # to withdraw, and the ledger rejects a repeat.
+        approval_id = str(params["approvalId"])
+        if approval_id in self._resolved_approvals or not (
+            self._presentations.note_reviewing(approval_id, params.get("viewCursor"))
+        ):
+            return IgnoredStaleFrame("approval/reviewing", approval_id)
+        self._pending_approvals.pop(approval_id, None)
+        return ApprovalReviewingNotice(approval_id=approval_id)
 
     def _approval_updated(self, params: Params) -> FoldOutcome:
         # An update REFRESHES a pending view; it never opens one. An update

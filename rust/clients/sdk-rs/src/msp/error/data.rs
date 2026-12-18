@@ -173,6 +173,17 @@ pub struct ErrorData {
     /// branched on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fork_validation_error: Option<String>,
+    /// The words that tell the user what to do next, on a branch refusal that
+    /// no lost record can cause: a `session/fork` or `session/sideChat` error,
+    /// and the `attempt.error` of a `session/rewindRead` result whose
+    /// publication the materializer refused so. The value is the refused turn's
+    /// own text: "This chat cannot take another turn because its saved history
+    /// is out of order. To continue, fork the original chat again." Absent on
+    /// every other error, never null or empty. A client shows the words after
+    /// its own refusal text and never branches on them. The host leaves it out
+    /// for a connection without `experimentalApi`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_step: Option<String>,
     /// Candidate retained paths on `sessionAmbiguous`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paths: Option<Vec<String>>,
@@ -298,6 +309,7 @@ impl ErrorData {
             seed_path: None,
             seed_fallback_reason: None,
             fork_validation_error: None,
+            next_step: None,
             paths: None,
             approval_id: None,
             resolution: None,

@@ -5,9 +5,10 @@ use serde::Deserialize;
 use serde::Serialize;
 
 /// A JSON object payload whose member set is method-specific rather than part
-/// of the envelope grammar (`params`, `result`). Kept order-preserving-free:
-/// `serde_json::Map` is a `BTreeMap` under the workspace's default features, so
-/// serialization order is deterministic.
+/// of the envelope grammar (`params`, `result`). Member order isn't part of the
+/// wire contract, so readers must not depend on it: Muse preserves insertion
+/// order, a build that doesn't link that choice may sort instead, and surfaces
+/// that promise stable bytes sort explicitly.
 pub type JsonObject = serde_json::Map<String, serde_json::Value>;
 
 /// The literal `"2.0"` every frame carries.

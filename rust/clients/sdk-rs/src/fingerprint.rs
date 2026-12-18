@@ -147,8 +147,8 @@ pub fn classify_served_schema(served: &SchemaInfo) -> Option<SchemaMismatch> {
 mod decimal_u32_tests {
     use super::decimal_u32;
 
-    // The committed epoch is 0, so the pin alone never exercises the digit
-    // math; these cases do.
+    // The committed epoch is a single digit, so the pin
+    // alone never exercises the multi-digit math; these cases do.
     #[test]
     fn reads_bare_decimal_digits() {
         assert_eq!(decimal_u32("0"), 0);

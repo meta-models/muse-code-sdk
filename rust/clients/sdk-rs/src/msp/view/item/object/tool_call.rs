@@ -163,15 +163,6 @@ pub struct ToolCallMembers {
     /// it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background_target: Option<BackgroundTarget>,
-    /// `toolCall`: the name of the remote node this call is dispatched to.
-    /// **Experimental** (`Item.node`). Present once a dispatch to that node is
-    /// recorded for the call. Absent while none is: a call on the host's own
-    /// machine (in a session that never had a remote node this keeps today's
-    /// bytes), or a remote call that is not dispatched yet, or was refused or
-    /// failed before its dispatch; its approval request, when one was made,
-    /// names the node. Never `local`, and absence never means the default node.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub node: Option<String>,
     /// `toolCall`: `true` on a `monitor` call whose start result was handed
     /// over while its watch was running, from that open `item/updated` on,
     /// its `item/completed` and history snapshots included. **Experimental**

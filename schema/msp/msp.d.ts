@@ -2648,6 +2648,8 @@ export interface SessionListParams {
   filter?: SessionListFilter;
   /** Page size; default 50, max 200 — the schema publishes the cap. Maximum 200. */
   limit?: number;
+  /** The order of the listing (#101957). `updated`, the default, lists sessions by last activity, newest first. `created` lists them by creation time, newest first. A cursor is valid only under the sort that minted it. */
+  sort?: SessionListSort;
   /** Only sessions with log activity after this RFC3339 instant. */
   updatedAfter?: string;
   /** Only sessions whose metadata workspace root equals this path. */
@@ -2658,8 +2660,12 @@ export interface SessionListParams {
 export interface SessionListResult {
   /** The canonical filter the server applied, present exactly when the request carried `filter` (#42035, spec 207 FR-42035-1). The probe is per-predicate PRESENCE (ADR 42035 D6): a client that requires filtering checks that every predicate it sent comes back as a member here, and treats a missing member as unsupported. Value equality is the wrong test — canonicalization trims, lowercases, NFC-normalizes, dedupes and sorts, so the echoed values often differ from the sent ones on a correctly filtered page. */
   appliedFilter?: SessionListFilter;
+  /** The sort that the host applied (#101957). Present exactly when the request carried `sort`. */
+  appliedSort?: SessionListSort;
   /** The next page's cursor; `null` on the last page. */
   nextCursor: string | null;
+  /** Whether other workspaces have sessions (#101956). Only the first page of a walk (workspaceRoot, no cursor) carries otherWorkspacesHaveSessions; the client keeps that answer. `true` when the `workspaceRoot` filter leaves out at least one session that the same request without `workspaceRoot` would list; `false` when it leaves out none. */
+  otherWorkspacesHaveSessions?: boolean;
   /** The page of stored sessions. */
   sessions: Session[];
 }
@@ -2669,6 +2675,9 @@ export interface SessionListSessionIdFilter {
   /** 1–200 session UUIDs, counted before deduplication. */
   anyOf: string[];
 }
+
+/** The order of a `session/list` listing (#101957, ADR 101957 D1). The format names exactly two values, so the set is closed. */
+export type SessionListSort = "updated" | "created";
 
 /** A served session field `session/list` text search reads (#42035 FR-42035-3). The client selects it, so the set is closed. */
 export type SessionListTextField = "name" | "title";
@@ -3032,6 +3041,8 @@ export interface SessionTokenUsageParams {
   promptTokens: number;
   /** The provider safety filter's refusal details (tdd SS4.6.5): present exactly when `finishReason` is `content_filter` on a completion recorded by a host build that records this member (since #117500). An older completion serves none: absent means unknown, never "no output". Additive-optional: absent on every other completion. */
   refusal?: TokenUsageRefusal;
+  /** The serving model ID reported by the HTTP provider on this response (for example Responses `response.model`, Anthropic `message.model`, or Gemini `modelVersion`), trimmed; absent when blank. Distinct from `modelId` (the requested/catalog model used for billing and pricing), so alias routes such as `muse-next` preserve both what was requested and which underlying model answered. Absent on older records and when the provider reported no model; never back-filled from `modelId`. */
+  reportedModelId?: string;
   /** The owning session. */
   sessionId: string;
   /** The durable records this event folded from. */

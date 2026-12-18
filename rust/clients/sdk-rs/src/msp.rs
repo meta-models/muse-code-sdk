@@ -119,7 +119,7 @@ pub use self::method::lifecycle::session_leave::{
 
 pub use self::method::lifecycle::session_list::{
     SessionListBranchFilter, SessionListFilter, SessionListParams, SessionListResult,
-    SessionListSessionIdFilter, SessionListTextField, SessionListTextFilter,
+    SessionListSessionIdFilter, SessionListSort, SessionListTextField, SessionListTextFilter,
 };
 
 pub use self::method::lifecycle::session_mcp::SessionConfig;
@@ -160,10 +160,6 @@ pub use self::method::lifecycle::session_start::{
     SessionLoadWarning, SessionLoadWarningItem, SessionStartParams, SessionStartResult,
 };
 
-pub use self::method::lifecycle::session_start_nodes::{
-    SessionStartNode, SessionStartNodeRoster, SessionStartRosterNode,
-};
-
 pub use self::method::lifecycle::session_start_switch_policy::SwitchPolicy;
 
 pub use self::method::limits::{
@@ -192,6 +188,13 @@ pub use self::method::plugin::{
     PluginMarketplaceRecordResult, PluginMarketplaceRemoveParams, PluginMarketplaceRemoveResult,
     PluginMarketplaceSkippedEntry, PluginMarketplaceSourceShape, PluginMarketplaceUpdateParams,
     PluginOrigin, PluginSource,
+};
+
+pub use self::method::plugin::contributes::{PluginContributedHook, PluginContributes};
+
+pub use self::method::plugin::detail::{
+    PluginDetail, PluginDiagnosticEntry, PluginDiagnosticSeverity, PluginManifestFamily,
+    PluginTrust,
 };
 
 pub use self::method::plugin::install::{
@@ -258,13 +261,13 @@ pub use self::method::task::{
 };
 
 pub use self::method::turn::{
-    CommandStatus, IfBusy, ReasoningEffort, TurnCancelParams, TurnCancelResult, TurnClientOrigin,
-    TurnInterruptParams, TurnInterruptResult, TurnStartDisposition, TurnStartParams,
-    TurnStartResult, TurnSteerParams, TurnSteerResult, TurnUnqueueParams, TurnUnqueueResult,
-    TurnUserShell,
+    CommandStatus, IfBusy, ReasoningEffort, ReplyExpectation, TurnCancelParams, TurnCancelResult,
+    TurnClientOrigin, TurnInterruptParams, TurnInterruptResult, TurnStartDisposition,
+    TurnStartParams, TurnStartResult, TurnSteerParams, TurnSteerResult, TurnUnqueueParams,
+    TurnUnqueueResult, TurnUserShell,
 };
 
-pub use self::method::turn::input_part::{TurnInputPart, TurnInputPartType};
+pub use self::method::turn::input_part::{TurnInputOrigin, TurnInputPart, TurnInputPartType};
 
 pub use self::method::usage::{
     SubscriptionUsage, SubscriptionUsageWeekly, SubscriptionUsageWindow, UsageReadResult,

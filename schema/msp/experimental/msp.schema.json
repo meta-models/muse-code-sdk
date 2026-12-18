@@ -963,12 +963,6 @@
           "description": "`true` when the automated LLM judge saw this request first and handed it\nto a person: it could not decide, or it decided but its decision was not\napplied (spec 8609 FR-132856-2). A display hint only. The host sends it\nas `false` when it re-issues the request after a restart or on\n`session/resume`; a re-send for a later stage keeps it.",
           "type": "boolean"
         },
-        "node": {
-          "description": "The name of the node the action would run on (spec 96166 FR-046, ADR\n96166 D5 item 7). **Experimental** (`approval/requested.node`).\nAbsent means the action would run on the host's own machine: every\naction in a session that never had a remote node, and an action\nbound for the host's own machine in a session that has had one.\nNever `local`, and absence never means the default node.",
-          "type": "string",
-          "x-msp-descriptor": "approval/requested.node",
-          "x-msp-stability": "experimental"
-        },
         "protectedWrite": {
           "description": "`true` when this approval guards a write to a protected file. Only\nallow-once and reject choices are offered, and a decision is accepted\nonly while at least one client is subscribed to the session.",
           "type": "boolean"
@@ -1837,6 +1831,226 @@
       ],
       "type": "object"
     },
+    "BundledSkillEntry": {
+      "description": "One bundled skill package in a session's cut. No executable bit exists\nanywhere in the entry, so scripts run through their interpreter.",
+      "properties": {
+        "argumentHint": {
+          "description": "The declared argument hint, at most 256 characters; absent on the\nsame terms as `title`.",
+          "type": "string"
+        },
+        "description": {
+          "description": "The frontmatter description with the hosted loader directives\nalready neutralized by the host, 1 to 1,024 characters. Every\n`bundled:<token>` goes too, including one naming another skill:\nit becomes the token itself, whether the skill it names is in\nthis session's cut or not (FR-148437-2). Bodies stay byte-exact\nunder their digests; only this catalog text is rewritten.",
+          "type": "string"
+        },
+        "files": {
+          "description": "Every file, sorted by path, `SKILL.md` always among them. Absent\nwhen the client named this `packageDigest` in `knownPackageDigests`\n— the cheap same-digest answer.",
+          "items": {
+            "$ref": "#/$defs/BundledSkillFile"
+          },
+          "maxItems": 2048,
+          "type": "array"
+        },
+        "modelInvocable": {
+          "description": "Whether the model may load it.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The frontmatter name the catalog shows.",
+          "type": "string"
+        },
+        "packageDigest": {
+          "description": "`sha256:<64 lowercase hex>` over the whole package. A read carries\nit back, and the host refuses a mismatch rather than serving\ndifferent bytes.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "pluginId": {
+          "description": "The compiled plugin that contributes the skill.",
+          "type": "string"
+        },
+        "skillId": {
+          "description": "The skill's id within that plugin.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The declared human-readable name, at most 128 characters; absent\nwhen the skill declares none or declares a longer one.",
+          "type": "string"
+        },
+        "userInvocable": {
+          "description": "Whether the person may load it by name.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "description",
+        "modelInvocable",
+        "name",
+        "packageDigest",
+        "pluginId",
+        "skillId",
+        "userInvocable"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "bundledSkills/list",
+      "x-msp-stability": "experimental"
+    },
+    "BundledSkillFile": {
+      "description": "One file in a bundled skill package.",
+      "properties": {
+        "digest": {
+          "description": "`sha256:<64 lowercase hex>` of the file's bytes.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "path": {
+          "description": "The package-relative path, at most 240 ASCII bytes. It's the only\nspelling a read accepts.",
+          "type": "string"
+        },
+        "size": {
+          "description": "The file's size in bytes.",
+          "maximum": 524288,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "digest",
+        "path",
+        "size"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "bundledSkills/list",
+      "x-msp-stability": "experimental"
+    },
+    "BundledSkillsListParams": {
+      "description": "`bundledSkills/list` params: the bundled packages one loaded session's\nfrozen cut admitted.",
+      "properties": {
+        "knownPackageDigests": {
+          "description": "Package digests the client already holds, at most 256, each\n`sha256:` plus 64 lowercase hex. A row whose `packageDigest` the\nclient named here drops its `files`; omitted means it holds none.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 256,
+          "type": "array"
+        },
+        "sessionId": {
+          "description": "The session whose frozen cut answers.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "bundledSkills/list",
+      "x-msp-stability": "experimental"
+    },
+    "BundledSkillsListResult": {
+      "description": "`bundledSkills/list` result: every package in the cut, sorted by\n`(pluginId, skillId)`. There's no paging; a listing past the\nwhole-response bound refuses instead.",
+      "properties": {
+        "skills": {
+          "description": "The session's bundled skills, at most 256.",
+          "items": {
+            "$ref": "#/$defs/BundledSkillEntry"
+          },
+          "maxItems": 256,
+          "type": "array"
+        }
+      },
+      "required": [
+        "skills"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "bundledSkills/list",
+      "x-msp-stability": "experimental"
+    },
+    "BundledSkillsReadFileParams": {
+      "description": "`bundledSkills/readFile` params: one exact file from one package in the\nsession's cut, pinned by the digest the client imported.",
+      "properties": {
+        "packageDigest": {
+          "description": "The imported package digest; a mismatch refuses.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "path": {
+          "description": "A listed path, exactly as listed. The host normalizes nothing, so an\nunlisted spelling is simply a miss.",
+          "type": "string"
+        },
+        "pluginId": {
+          "description": "The listed row's plugin.",
+          "type": "string"
+        },
+        "sessionId": {
+          "description": "The session whose frozen cut answers.",
+          "type": "string"
+        },
+        "skillId": {
+          "description": "The listed row's skill.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "packageDigest",
+        "path",
+        "pluginId",
+        "sessionId",
+        "skillId"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "bundledSkills/readFile",
+      "x-msp-stability": "experimental"
+    },
+    "BundledSkillsReadFileResult": {
+      "description": "`bundledSkills/readFile` result: the whole file, which the package caps\nalready bound. Ranges and script materialization belong to the client's\ndoor tool, where its result cap lives. Exactly one of `text` or `blob`\nis present.",
+      "properties": {
+        "blob": {
+          "description": "The file's bytes, base64, when they aren't UTF-8.",
+          "type": "string"
+        },
+        "digest": {
+          "description": "`sha256:<64 lowercase hex>` of the file's bytes.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "packageDigest": {
+          "description": "Echoes the pinned package digest.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "path": {
+          "description": "Echoes the file's listed path.",
+          "type": "string"
+        },
+        "pluginId": {
+          "description": "Echoes the package's plugin.",
+          "type": "string"
+        },
+        "size": {
+          "description": "The file's size in bytes.",
+          "maximum": 524288,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "skillId": {
+          "description": "Echoes the package's skill.",
+          "type": "string"
+        },
+        "text": {
+          "description": "The file as UTF-8 text; exactly one of `text` or `blob`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "digest",
+        "packageDigest",
+        "path",
+        "pluginId",
+        "size",
+        "skillId"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "bundledSkills/readFile",
+      "x-msp-stability": "experimental"
+    },
     "CapabilityName": {
       "description": "A grantable capability name. Open: the experimental-only `rawLog` entry\njoins the stable domain as an additive open-enum extension when it graduates\n— closed would make that a retype.",
       "oneOf": [
@@ -1935,6 +2149,13 @@
           "description": "The host's occasional feedback ask (ADR 135550 D1, FR-135550-11): a connection that\nholds it and is attached to a root session's view may be sent\n`feedback/solicited` for that session. Experimental-tier only;\ngranted only by a host whose solicitation lane is bound and whose\neffective settings leave feedback enabled; gates no method. Distinct\nfrom `feedback`, which gates `feedback/submit`.",
           "type": "string",
           "x-msp-descriptor": "CapabilityName.feedbackSolicitation",
+          "x-msp-stability": "experimental"
+        },
+        {
+          "const": "bundledSkills",
+          "description": "The bundled skill packages a session's frozen plugin cut admitted\n(#148437, FR-148437-1): the gate for `bundledSkills/list` and\n`bundledSkills/readFile`. Experimental-tier only; granted only to an\n`experimentalApi` connection on a host whose composition binds the\nsource, so an absent grant means the client shouldn't call.",
+          "type": "string",
+          "x-msp-descriptor": "CapabilityName.bundledSkills",
           "x-msp-stability": "experimental"
         }
       ],
@@ -3757,6 +3978,12 @@
           "x-msp-descriptor": "ErrorData.nextAvailable",
           "x-msp-stability": "experimental"
         },
+        "nextStep": {
+          "description": "The words that tell the user what to do next, on a branch refusal that\nno lost record can cause (#144827): a `session/fork` or\n`session/sideChat` error, and the\n`attempt.error` of a `session/rewindRead` result whose publication the\nmaterializer refused so. The value is the refused turn's own text:\n\"This chat cannot take another turn because its saved history is out\nof order. To continue, fork the original chat again.\" Absent on every\nother error, never null or empty. A client shows the words after its\nown refusal text and never branches on them. The host leaves it out\nfor a connection without `experimentalApi`.",
+          "type": "string",
+          "x-msp-descriptor": "ErrorData.nextStep",
+          "x-msp-stability": "experimental"
+        },
         "outputRef": {
           "description": "The requested `outputRef.id`, on the same `item/readOutput` arms.",
           "type": "string"
@@ -4545,7 +4772,7 @@
       "properties": {
         "event": {
           "$ref": "#/$defs/HookEventName",
-          "description": "The agent's hook event for the plugin event, as `hook/list` spells it: only\n`sessionStart`, `userPromptSubmit`, `preToolUse`, `postToolUse` and\n`stop` are hook events of a plugin."
+          "description": "The agent's hook event for the plugin event, as `hook/list` spells it: only\n`sessionStart`, `userPromptSubmit`, `preToolUse`, `postToolUse`,\n`preCompact`, `postCompact` and `stop` are hook events of a plugin\n(FR-135621-8)."
         },
         "hookId": {
           "description": "The hook's `contributes.hooks[].id`.",
@@ -4553,11 +4780,15 @@
           "type": "string"
         },
         "matcher": {
-          "description": "A tool name pattern, only for `preToolUse` and `postToolUse`.",
+          "description": "A tool name pattern for `preToolUse` and `postToolUse`, or a compaction\ntrigger for `preCompact` and `postCompact`: `soft`, `hard` or `manual`,\nwhere `auto` matches `soft` and `hard` (FR-135621-8).",
           "type": "string"
         },
         "pluginId": {
           "description": "The plugin's ID.",
+          "type": "string"
+        },
+        "statusMessage": {
+          "description": "Text the host shows the person while the hook runs, never the model\n(FR-135621-8). A plain string with no length bound here: the host\nsanitizes it as a command hook's `statusMessage`, cuts a longer one\nto 1,000 characters, and reads blank text as no status.",
           "type": "string"
         },
         "timeoutMs": {
@@ -4739,6 +4970,10 @@
         },
         "reason": {
           "description": "Why, for `deny`, `ask` and `block`.",
+          "type": "string"
+        },
+        "systemMessage": {
+          "description": "A note the host shows only to the person, in a `preCompact` or\n`postCompact` answer (FR-135621-9). A plain string with no length\nbound here: the host sanitizes and redacts it and cuts a longer one\ninside 1,000 characters with a truncation marker as the warning. The\nhost reader refuses it in every other answer.",
           "type": "string"
         }
       },
@@ -5166,12 +5401,6 @@
         "nextFireAtMs": {
           "description": "`scheduledFire`: the next scheduled epoch in milliseconds;\nabsent on a final delivery (tdd SS4.5.17; ADR 45446 D2).",
           "type": "integer"
-        },
-        "node": {
-          "description": "`toolCall`: the name of the remote node this call is dispatched to (spec\n96166 FR-046, ADR 96166 D5 item 7). **Experimental** (`Item.node`).\nPresent once a dispatch to that node is recorded for the call.\nAbsent while none is: a call on the host's own machine (in a\nsession that never had a remote node this keeps today's bytes), or\na remote call that is not dispatched yet, or was refused or failed\nbefore its dispatch; its approval request, when one was made, names\nthe node. Never `local`, and absence never means the default node.",
-          "type": "string",
-          "x-msp-descriptor": "Item.node",
-          "x-msp-stability": "experimental"
         },
         "noticeKind": {
           "description": "`systemNotice`: an optional open machine code for what happened, minted\nper origin by the slice that adds its producer; omitted for `monitor`\nand for `hook` (tdd SS4.5.23).",
@@ -9568,9 +9797,65 @@
       "x-msp-descriptor": "plugin/approve",
       "x-msp-stability": "experimental"
     },
+    "PluginAvailableEntry": {
+      "description": "One plugin a marketplace offers. **Experimental**\n(`plugin/marketplaceList`).",
+      "properties": {
+        "default": {
+          "description": "The catalog entry's default-install flag.",
+          "type": "boolean"
+        },
+        "digest": {
+          "description": "The package's digest.",
+          "type": "string"
+        },
+        "marketplace": {
+          "description": "The marketplace that offers it.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The plugin's name.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the package comes from.",
+          "type": "string"
+        },
+        "status": {
+          "description": "The catalog entry's status (open, from the snapshot).",
+          "type": "string"
+        },
+        "transport": {
+          "description": "How the package is fetched (open, from the snapshot).",
+          "type": "string"
+        },
+        "version": {
+          "description": "The offered version.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "default",
+        "digest",
+        "marketplace",
+        "name",
+        "source",
+        "status",
+        "transport",
+        "version"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "plugin/marketplaceList",
+      "x-msp-stability": "experimental"
+    },
     "PluginCatalogEntry": {
       "description": "One installed plugin record (tdd SS3.26.2).",
       "properties": {
+        "detail": {
+          "$ref": "#/$defs/PluginDetail",
+          "description": "What the host's plugin manager shows for the row; present only when\nthe call asked for it. **Experimental** (`plugin/list.detail`).",
+          "x-msp-descriptor": "plugin/list.detail",
+          "x-msp-stability": "experimental"
+        },
         "enabled": {
           "description": "The record's own install switch; non-enabled rows are included\nas `false`, never dropped.",
           "type": "boolean"
@@ -9634,6 +9919,76 @@
         "version"
       ],
       "type": "object"
+    },
+    "PluginContributedHook": {
+      "description": "One hook a plugin declares. **Experimental** (`plugin/list.detail`).",
+      "properties": {
+        "event": {
+          "$ref": "#/$defs/HookEventName",
+          "description": "Its event, in the `hook/list` vocabulary (tdd SS3.26.1)."
+        },
+        "id": {
+          "description": "The hook id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event",
+        "id"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "plugin/list.detail",
+      "x-msp-stability": "experimental"
+    },
+    "PluginContributes": {
+      "description": "The ids an installed plugin's validated package declares, each list in\nmanifest order. **Experimental** (`plugin/list.detail`).",
+      "properties": {
+        "commands": {
+          "description": "The command ids.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "hooks": {
+          "description": "The hooks, each with its event.",
+          "items": {
+            "$ref": "#/$defs/PluginContributedHook"
+          },
+          "type": "array"
+        },
+        "mcpServers": {
+          "description": "The MCP server ids.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reminders": {
+          "description": "The reminder ids.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "skills": {
+          "description": "The skill ids.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "commands",
+        "hooks",
+        "mcpServers",
+        "reminders",
+        "skills"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "plugin/list.detail",
+      "x-msp-stability": "experimental"
     },
     "PluginDataChangedParams": {
       "description": "`pluginData/changed`: the changed records, or `reset` with no records\nwhen the reader must read again (FR-008).",
@@ -10032,6 +10387,136 @@
       "x-msp-descriptor": "pluginData/unsubscribe",
       "x-msp-stability": "experimental"
     },
+    "PluginDetail": {
+      "description": "What the host's `/plugins` manager shows for one installed plugin,\ncomputed as the TUI computes it (the compiled product, the managed roster\nand the settings' runtime-capability review). **Experimental**\n(`plugin/list.detail`).",
+      "properties": {
+        "cachePath": {
+          "description": "The folder that holds the installed copy.",
+          "type": "string"
+        },
+        "contributes": {
+          "$ref": "#/$defs/PluginContributes",
+          "description": "What the plugin contributes; absent when the package did not validate."
+        },
+        "defaultInstalled": {
+          "description": "The default-install pass installed it on this host (ADR 38649 D6).",
+          "type": "boolean"
+        },
+        "description": {
+          "description": "The manifest's description.",
+          "type": "string"
+        },
+        "diagnostics": {
+          "description": "The plugin's diagnostics.",
+          "items": {
+            "$ref": "#/$defs/PluginDiagnosticEntry"
+          },
+          "type": "array"
+        },
+        "displayName": {
+          "description": "The manifest's display name; absent when it names none.",
+          "type": "string"
+        },
+        "installedAt": {
+          "description": "When it was installed, as the store recorded it (RFC 3339).",
+          "type": "string"
+        },
+        "managed": {
+          "description": "An enterprise-managed row (spec 13168 D3).",
+          "type": "boolean"
+        },
+        "manifestFamily": {
+          "$ref": "#/$defs/PluginManifestFamily",
+          "description": "The manifest family the package was read as."
+        },
+        "manifestSha256": {
+          "description": "The installed manifest's digest.",
+          "type": "string"
+        },
+        "packageSha256": {
+          "description": "The installed package's digest.",
+          "type": "string"
+        },
+        "reviewNeeded": {
+          "description": "Its runtime capabilities that await review in the host's settings.",
+          "type": "integer"
+        },
+        "sourcePath": {
+          "description": "The folder it was installed from.",
+          "type": "string"
+        },
+        "trust": {
+          "$ref": "#/$defs/PluginTrust",
+          "description": "Where the install trusts the plugin from."
+        },
+        "updatedAt": {
+          "description": "When it was last updated, the same; absent before the first update.",
+          "type": "string"
+        },
+        "valid": {
+          "description": "No diagnostic of the plugin is an error.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "cachePath",
+        "defaultInstalled",
+        "description",
+        "diagnostics",
+        "installedAt",
+        "managed",
+        "manifestFamily",
+        "manifestSha256",
+        "packageSha256",
+        "reviewNeeded",
+        "sourcePath",
+        "trust",
+        "valid"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "plugin/list.detail",
+      "x-msp-stability": "experimental"
+    },
+    "PluginDiagnosticEntry": {
+      "description": "One plugin diagnostic. **Experimental** (`plugin/list.detail`).",
+      "properties": {
+        "code": {
+          "description": "The diagnostic code (open, server-produced).",
+          "type": "string"
+        },
+        "message": {
+          "description": "The diagnostic's text.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The file it names, when it names one.",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/PluginDiagnosticSeverity",
+          "description": "How bad it is."
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "severity"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "plugin/list.detail",
+      "x-msp-stability": "experimental"
+    },
+    "PluginDiagnosticSeverity": {
+      "description": "A diagnostic's severity. Open (server-produced).\n**Experimental** (`plugin/list.detail`).",
+      "enum": [
+        "error",
+        "warning"
+      ],
+      "type": "string",
+      "x-msp-descriptor": "plugin/list.detail",
+      "x-msp-openness": "open",
+      "x-msp-stability": "experimental"
+    },
     "PluginInstallLocalPathTarget": {
       "description": "The `plugin/install` local-path arm (tdd SS3.29.1).",
       "properties": {
@@ -10202,6 +10687,12 @@
     "PluginListParams": {
       "description": "`plugin/list` params (tdd SS3.26.2). Per-session params; rows are the\ninstalled plugin records.",
       "properties": {
+        "detail": {
+          "description": "Asks for each row's `detail` and the answer's `managedRosterInForce`\n(spec 13929, FR-94273-14); absent means `false`, today's answer.\n**Experimental** (`plugin/list.detail`).",
+          "type": "boolean",
+          "x-msp-descriptor": "plugin/list.detail",
+          "x-msp-stability": "experimental"
+        },
         "sessionId": {
           "description": "The target session.",
           "type": "string"
@@ -10215,6 +10706,12 @@
     "PluginListResult": {
       "description": "`plugin/list` result (tdd SS3.26.2): one row per installed plugin\nrecord; the spec promises the set, not an order.",
       "properties": {
+        "managedRosterInForce": {
+          "description": "An enterprise roster is in force, so only managed rows come back;\npresent only when the call asked for `detail`.\n**Experimental** (`plugin/list.detail`).",
+          "type": "boolean",
+          "x-msp-descriptor": "plugin/list.detail",
+          "x-msp-stability": "experimental"
+        },
         "plugins": {
           "description": "The installed plugin rows.",
           "items": {
@@ -10227,6 +10724,19 @@
         "plugins"
       ],
       "type": "object"
+    },
+    "PluginManifestFamily": {
+      "description": "The manifest family a package was read as. Open (server-produced).\n**Experimental** (`plugin/list.detail`).",
+      "enum": [
+        "muse",
+        "codex",
+        "claude",
+        "agent"
+      ],
+      "type": "string",
+      "x-msp-descriptor": "plugin/list.detail",
+      "x-msp-openness": "open",
+      "x-msp-stability": "experimental"
     },
     "PluginMarketplaceAddParams": {
       "description": "`plugin/marketplaceAdd` params (tdd SS3.29.2). Per-session params plus\na client-generated `commandId` (UUIDv7).",
@@ -10296,6 +10806,129 @@
         "sessionId"
       ],
       "type": "object"
+    },
+    "PluginMarketplaceEntry": {
+      "description": "One configured marketplace, as `plugin/marketplaceUpdate` answers its\nrecord, plus when the store last updated it. **Experimental**\n(`plugin/marketplaceList`).",
+      "properties": {
+        "fetched": {
+          "description": "`false` only for the built-in `official` marketplace before its\nfirst fetch.",
+          "type": "boolean"
+        },
+        "lastUpdatedAt": {
+          "description": "When the store last updated it (RFC 3339); absent while `fetched`\nis `false`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The configured marketplace name.",
+          "type": "string"
+        },
+        "pluginCount": {
+          "description": "The plugins the store offers.",
+          "type": "integer"
+        },
+        "skipped": {
+          "description": "Entries the store could not offer, with the reason each was\nskipped; empty when nothing was skipped.",
+          "items": {
+            "$ref": "#/$defs/PluginMarketplaceSkippedEntry"
+          },
+          "type": "array"
+        },
+        "source": {
+          "$ref": "#/$defs/PluginMarketplaceSourceShape",
+          "description": "The normalized stored source."
+        }
+      },
+      "required": [
+        "fetched",
+        "name",
+        "pluginCount",
+        "skipped",
+        "source"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "plugin/marketplaceList",
+      "x-msp-stability": "experimental"
+    },
+    "PluginMarketplaceListParams": {
+      "description": "`plugin/marketplaceList` params. **Experimental**\n(`plugin/marketplaceList`).",
+      "properties": {
+        "sessionId": {
+          "description": "The calling session; without it the host reads the person's\nuser-scope store.",
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "x-msp-descriptor": "plugin/marketplaceList",
+      "x-msp-stability": "experimental"
+    },
+    "PluginMarketplaceListResult": {
+      "description": "`plugin/marketplaceList` result: both lists are empty while an\nenterprise managed roster is in force. **Experimental**\n(`plugin/marketplaceList`).",
+      "properties": {
+        "available": {
+          "description": "Each plugin those marketplaces offer.",
+          "items": {
+            "$ref": "#/$defs/PluginAvailableEntry"
+          },
+          "type": "array"
+        },
+        "marketplaces": {
+          "description": "Each configured marketplace.",
+          "items": {
+            "$ref": "#/$defs/PluginMarketplaceEntry"
+          },
+          "type": "array"
+        },
+        "warnings": {
+          "description": "Each read that failed; the other rows still answer.",
+          "items": {
+            "$ref": "#/$defs/PluginMarketplaceReadWarning"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "available",
+        "marketplaces",
+        "warnings"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "plugin/marketplaceList",
+      "x-msp-stability": "experimental"
+    },
+    "PluginMarketplaceReadArea": {
+      "description": "The list a failed read feeds. Open (server-produced). **Experimental**\n(`plugin/marketplaceList`).",
+      "enum": [
+        "marketplaces",
+        "discover"
+      ],
+      "type": "string",
+      "x-msp-descriptor": "plugin/marketplaceList",
+      "x-msp-openness": "open",
+      "x-msp-stability": "experimental"
+    },
+    "PluginMarketplaceReadWarning": {
+      "description": "One read that failed. **Experimental** (`plugin/marketplaceList`).",
+      "properties": {
+        "area": {
+          "$ref": "#/$defs/PluginMarketplaceReadArea",
+          "description": "Which list the failed read feeds."
+        },
+        "marketplace": {
+          "description": "The marketplace whose record or snapshot failed; absent when the\nwhole list failed.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why the read failed.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "area",
+        "reason"
+      ],
+      "type": "object",
+      "x-msp-descriptor": "plugin/marketplaceList",
+      "x-msp-stability": "experimental"
     },
     "PluginMarketplaceRecordResult": {
       "description": "The stored marketplace record both add and update answer (tdd\nSS3.29.2, SS3.29.3): the SS3.1.2 ack envelope plus the record.",
@@ -10680,6 +11313,17 @@
       ],
       "type": "string",
       "x-msp-openness": "open"
+    },
+    "PluginTrust": {
+      "description": "Where an install trusts a plugin from. Open (server-produced).\n**Experimental** (`plugin/list.detail`).",
+      "enum": [
+        "userLocal",
+        "projectTrusted"
+      ],
+      "type": "string",
+      "x-msp-descriptor": "plugin/list.detail",
+      "x-msp-openness": "open",
+      "x-msp-stability": "experimental"
     },
     "PointsEmptyReason": {
       "description": "Why a points page is empty (D7, closed).",
@@ -11298,6 +11942,17 @@
       ],
       "type": "object"
     },
+    "ReplyExpectation": {
+      "description": "Whether a `turn/start` or `turn/steer` input needs an agent reply (owner\nD318, #122762). Client-spelled, so closed: an unknown value is invalid\nparams.",
+      "enum": [
+        "expected",
+        "optional"
+      ],
+      "type": "string",
+      "x-msp-descriptor": "turn/start.reply",
+      "x-msp-openness": "closed",
+      "x-msp-stability": "experimental"
+    },
     "Request": {
       "description": "A request frame, either direction (SS1.2 §2.1).",
       "properties": {
@@ -11702,6 +12357,12 @@
         "commandId": {
           "description": "The attempt id (a new id for an explicit Stop retry).",
           "type": "string"
+        },
+        "missingInputAssets": {
+          "$ref": "#/$defs/MissingInputAssets",
+          "description": "What the rewind does with a retained input image of the copied prefix\nwhose file is missing or corrupt: `session/resume.missingInputAssets`'s\nvalues (ADR 78319 D1; extended to rewind by owner D419).\nOmitted means `report`, as for `session/fork`: the rewind publishes,\nthe child keeps the image's asset reference and renders its marker\nwhen it is read (a fork's seed holds the marker instead), and the\nchild's `session/rewindAttach` lists the image in\n`unavailableInputAssets`. `fail` refuses the rewind, as every rewind\ndid before (owner D419). An explicit retry ignores this member. Explicit\n`null` is invalid params. **Experimental**\n(`session/rewind.missingInputAssets`).",
+          "x-msp-descriptor": "session/rewind.missingInputAssets",
+          "x-msp-stability": "experimental"
         },
         "publicationCommandId": {
           "description": "The publication this attempt coordinates.",
@@ -12933,6 +13594,12 @@
             "null"
           ]
         },
+        "hostedPluginDeveloperPrompts": {
+          "description": "Experimental (#148437, FR-148437-4): whether developer prompts from\nplugins that contribute a bundled skill to this session's cut may\ncompose. It governs only those plugins, so style guidance and every\nother prompt are untouched. `true` composes them and `false`\nsuppresses them; omitted takes the agent profile's default, which\nsuppresses on `ac_orch` and keeps today's behavior elsewhere. A warm\nresume that flips the value reloads the session, an omitted member\nkeeps the loaded value, and children the host spawns itself take the\nprofile default. Nothing persists it.",
+          "type": "boolean",
+          "x-msp-descriptor": "SessionConfig.hostedPluginDeveloperPrompts",
+          "x-msp-stability": "experimental"
+        },
         "maxToolOutputBytes": {
           "description": "Experimental (#76374): this session's tool-output byte budget, as\n`muse exec --max-tool-output-bytes` sets it for a headless run. `0`\nmeans no limit; a positive value must be at least 9. The budget\napplies only on a host whose default-off `tool_output_budget` gate\nserves it (ADR 76374 D2): there, each model-visible tool result, from\nworkspace and MCP tools alike, is bounded at this many bytes from the\nruntime's construction. Below the host's default limit (32 KiB), a\n`bash` or `bash_input` result's raw output is cut to this many bytes,\nbut its JSON wrapper and escaping may take the result up to that\ndefault. Other hosts accept a valid value and ignore it.",
           "type": "integer",
@@ -13225,8 +13892,14 @@
           "description": "Skip inline history in the result and page it later — same as\n`session/resume` (tdd SS2.5.3).",
           "type": "boolean"
         },
+        "missingInputAssets": {
+          "$ref": "#/$defs/MissingInputAssets",
+          "description": "What the fork does with a retained input image of its source whose\nfile is missing or corrupt: `session/resume.missingInputAssets`'s\nvalues (ADR 78319 D1; extended to forks by owner D419).\nOmitted means `report`, unlike resume: the fork puts the image's\nmarker in its place, lists it in `unavailableInputAssets`, and opens.\n`fail` refuses the fork, as every fork did before (owner D419). A retry of\nthe same `commandId` reattaches the fork it created and ignores this\nmember. Explicit `null` is invalid params. **Experimental**\n(`session/fork.missingInputAssets`).",
+          "x-msp-descriptor": "session/fork.missingInputAssets",
+          "x-msp-stability": "experimental"
+        },
         "modelId": {
-          "description": "The new session's model (owner D243, M4.6): the same member and\nrule as `session/resume.modelId`, applied by the load that creates\nthe fork. Nothing is recorded when the fork already runs that model;\na model the host refuses, a blank one included, leaves the fork on\nthe model it inherited and the result names it in `modelIdRefusal`.\nA retry of the same `commandId` reattaches the fork it created and\nignores this member. Omitted keeps the inherited model. Explicit\n`null` is invalid params. **Experimental** (`session/fork.modelId`).",
+          "description": "The new session's model (owner D243, M4.6): the same member and\nrule as `session/resume.modelId`, applied by the load that creates\nthe fork. Nothing is recorded when the fork already runs that model;\na model the host refuses, a blank one included, leaves the fork on\nthe model it inherited and the result names it in `modelIdRefusal`.\nA retry of the same `commandId` reattaches the fork it created and\nignores this member. Omitted, the inherited model resolves as an\nomitted `session/resume.modelId` resolves the retained one. Explicit\n`null` is invalid params. **Experimental** (`session/fork.modelId`).",
           "type": "string",
           "x-msp-descriptor": "session/fork.modelId",
           "x-msp-stability": "experimental"
@@ -13265,6 +13938,15 @@
         "session": {
           "$ref": "#/$defs/Session",
           "description": "The new fork session, carrying `forkedFrom` provenance."
+        },
+        "unavailableInputAssets": {
+          "description": "The retained input images of the source this fork's `report` seed\nreplaced with a marker (owner D419; `session/resume`'s entry shape,\nADR 78319 D1), one entry per distinct digest: first the images of the\ncopied turns in turn order, then any other the seed met. **Experimental** (`session/fork.unavailableInputAssets`;\nstripped for unopted connections); absent when nothing was replaced,\nnever an empty array.",
+          "items": {
+            "$ref": "#/$defs/UnavailableInputAsset"
+          },
+          "type": "array",
+          "x-msp-descriptor": "session/fork.unavailableInputAssets",
+          "x-msp-stability": "experimental"
         },
         "viewCursor": {
           "description": "The new session's view head.",
@@ -13604,6 +14286,10 @@
           "maximum": 200,
           "type": "integer"
         },
+        "sort": {
+          "$ref": "#/$defs/SessionListSort",
+          "description": "The order of the listing (#101957). `updated`, the default, lists sessions by last activity, newest first. `created` lists them by creation time, newest first. A cursor is valid only under the sort that minted it."
+        },
         "updatedAfter": {
           "description": "Only sessions with log activity after this RFC3339 instant.",
           "type": "string"
@@ -13622,12 +14308,20 @@
           "$ref": "#/$defs/SessionListFilter",
           "description": "The canonical filter the server applied, present exactly when the\nrequest carried `filter` (#42035, spec 207 FR-42035-1). The probe is\nper-predicate PRESENCE (ADR 42035 D6): a client that requires\nfiltering checks that every predicate it sent comes back as a member\nhere, and treats a missing member as unsupported. Value equality is\nthe wrong test — canonicalization trims, lowercases, NFC-normalizes,\ndedupes and sorts, so the echoed values often differ from the sent\nones on a correctly filtered page."
         },
+        "appliedSort": {
+          "$ref": "#/$defs/SessionListSort",
+          "description": "The sort that the host applied (#101957). Present exactly when the request carried `sort`."
+        },
         "nextCursor": {
           "description": "The next page's cursor; `null` on the last page.",
           "type": [
             "string",
             "null"
           ]
+        },
+        "otherWorkspacesHaveSessions": {
+          "description": "Whether other workspaces have sessions (#101956). Only the first page of a walk (workspaceRoot, no cursor) carries otherWorkspacesHaveSessions; the client keeps that answer. `true` when the `workspaceRoot` filter leaves out at least one session that the same request without `workspaceRoot` would list; `false` when it leaves out none.",
+          "type": "boolean"
         },
         "sessions": {
           "description": "The page of stored sessions.",
@@ -13658,6 +14352,15 @@
         "anyOf"
       ],
       "type": "object"
+    },
+    "SessionListSort": {
+      "description": "The order of a `session/list` listing (#101957, ADR 101957 D1). The\nformat names exactly two values, so the set is closed.",
+      "enum": [
+        "updated",
+        "created"
+      ],
+      "type": "string",
+      "x-msp-openness": "closed"
     },
     "SessionListTextField": {
       "description": "A served session field `session/list` text search reads (#42035\nFR-42035-3). The client selects it, so the set is closed.",
@@ -15432,54 +16135,6 @@
       ],
       "type": "object"
     },
-    "SessionStartNode": {
-      "description": "One node a `session/start` names: where the session's tool calls run.\nThe host validates the three strings; this shape only carries them.",
-      "properties": {
-        "name": {
-          "description": "The node's name in this session's roster.",
-          "type": "string"
-        },
-        "root": {
-          "description": "The absolute workspace root on the node.",
-          "type": "string"
-        },
-        "target": {
-          "description": "The SSH target, `[user@]host[:port]`.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "root",
-        "target"
-      ],
-      "type": "object",
-      "x-msp-descriptor": "session/start.nodes",
-      "x-msp-stability": "experimental"
-    },
-    "SessionStartNodeRoster": {
-      "description": "The roster a session started with, echoed on the `session/start`\nresult. A client that named nodes and reads no echo sends no turn: the\nhost did not attach them, or no longer holds the roster it started with.",
-      "properties": {
-        "defaultNode": {
-          "description": "The name of the node a call runs on when it names none.",
-          "type": "string"
-        },
-        "nodes": {
-          "description": "The attached nodes, in the order the start named them.",
-          "items": {
-            "$ref": "#/$defs/SessionStartRosterNode"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "defaultNode",
-        "nodes"
-      ],
-      "type": "object",
-      "x-msp-descriptor": "session/start.nodeRoster",
-      "x-msp-stability": "experimental"
-    },
     "SessionStartParams": {
       "description": "`session/start` params (tdd SS2.5.1).",
       "properties": {
@@ -15521,12 +16176,6 @@
           "x-msp-descriptor": "session/start.cwd",
           "x-msp-stability": "experimental"
         },
-        "defaultNode": {
-          "description": "Retired (ADR 127854 D1): a host refuses any value, `null` included,\nas invalid params (`-32602`) and leaves no session.\n**Experimental** (`session/start.defaultNode`).",
-          "type": "string",
-          "x-msp-descriptor": "session/start.defaultNode",
-          "x-msp-stability": "experimental"
-        },
         "limits": {
           "$ref": "#/$defs/SessionLimitsChoice",
           "description": "The SS1.10 per-session restriction (tdd SS1.10; ADR 39851-ss1-10 D2\nQ1; ADR 59770 D4): the axes this session chooses, each at or below\nthe host ceiling. **Experimental, socket-only** (`session/start.limits`;\nunopted callers are refused `-32602`, as are opted callers on hosts\nwith no limits regime). Absent means the default on every axis —\nthe daemon default for trust (untrusted, except trusted under\n`--trust-workspace --listen`, ADR 59770 D4a), the daemon's own\nposture for the sandbox axes (the ceiling, unless\n`--allow-session-posture` widens the ceiling above it). A choice\nwider than the ceiling on any axis refuses the\nstart `-32028 limitsAboveMax` naming every too-wide axis and the\nceiling kind (`error.data.ceilingKind`: the daemon default or managed\npolicy). An equal or\ntighter choice is what the session runs and reports, with two\nexceptions refused `-32602`: on a daemon whose default sandbox is\noff, a start naming `sandboxEnabled: true` without `sandboxNetwork`,\nor a network restriction (`restricted` or `proxy-only`) without\nnaming `sandboxEnabled`, until #63513 settles how a session turns the\nsandbox on there, and a network restriction beside an explicit\n`sandboxEnabled: false`, which never turns it on and stays refused\nwhile #76053 is open: drop the restriction, since a sandbox-off\nsession has no network to restrict\n(`data.reason: \"tighterSandboxUnserved\"` for all three); and under\n`--trust-workspace --listen` without `--allow-session-posture`, an\nexplicit `workspaceTrusted: false`, naming the axis. Elsewhere a\nnetwork restriction beside `sandboxEnabled: false` restricts nothing:\nwith the sandbox off the network is not sandboxed (`sandboxNetwork`\nreports `enabled`).",
@@ -15536,15 +16185,6 @@
         "modelId": {
           "description": "Initial model; server default when omitted.",
           "type": "string"
-        },
-        "nodes": {
-          "description": "Retired (ADR 127854 D1): a host refuses any value, `null` included,\nas invalid params (`-32602`) and leaves no session.\n**Experimental** (`session/start.nodes`). Omitted means the session\nruns on the host's own machine.",
-          "items": {
-            "$ref": "#/$defs/SessionStartNode"
-          },
-          "type": "array",
-          "x-msp-descriptor": "session/start.nodes",
-          "x-msp-stability": "experimental"
         },
         "permissionProfile": {
           "description": "The new session's initial permission profile (amendment 42624\nFR-42624-1, ADR 42197 D2): a profile id the host catalog already\nadmits — the rows `permissionProfile/list` serves without\n`sessionId`. Select, never create. Omitted means today's behavior: the\nhost's configured default under native admission, unchanged. An id\nthe catalog does not carry, or one it serves unavailable, refuses the\nstart `commandRejected` (-32030; `permission_profile_unknown` /\n`permission_profile_unavailable`) before any durable byte, and an\nephemeral host refuses any id (`permission_profile_ephemeral_fixed`).\n`session/fork` does not admit the member; `session/resume` admits it\nas the launch pick (FR-42624-1, #50054). Explicit `null` is invalid\nparams: the set of members that tolerate `null` is\nclosed and excludes this one, exactly as it excludes `workspaceRoots`.",
@@ -15623,12 +16263,6 @@
           "x-msp-descriptor": "session/start.appliedBuiltInTools",
           "x-msp-stability": "experimental"
         },
-        "nodeRoster": {
-          "$ref": "#/$defs/SessionStartNodeRoster",
-          "description": "Retired (ADR 127854 D1): never present; a start that names nodes is\nrefused as invalid params and leaves no session.\n**Experimental** (`session/start.nodeRoster`).",
-          "x-msp-descriptor": "session/start.nodeRoster",
-          "x-msp-stability": "experimental"
-        },
         "session": {
           "$ref": "#/$defs/Session",
           "description": "The new session."
@@ -15652,36 +16286,6 @@
         "viewCursor"
       ],
       "type": "object"
-    },
-    "SessionStartRosterNode": {
-      "description": "One attached node of a [`SessionStartNodeRoster`].",
-      "properties": {
-        "name": {
-          "description": "The node's name.",
-          "type": "string"
-        },
-        "resolvedTarget": {
-          "description": "The target as `ssh` resolved it: `user@host:port`.",
-          "type": "string"
-        },
-        "root": {
-          "description": "The workspace root as the start gave it.",
-          "type": "string"
-        },
-        "target": {
-          "description": "The target as the start gave it.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "resolvedTarget",
-        "root",
-        "target"
-      ],
-      "type": "object",
-      "x-msp-descriptor": "session/start.nodeRoster",
-      "x-msp-stability": "experimental"
     },
     "SessionStartedParams": {
       "description": "`session/started` params (tdd SS2.6.1; enrolled by #33065): a session\nbecame newly loaded on this host via `session/start`, `session/fork`, or\n`session/sideChat` (never `session/resume` — Appendix C, OQ-F),\nbroadcast to every initialized connection.\n\nThe one member is the same `$defs/Session` object the\n`session/start`/`session/fork` results carry, so the broadcast and the\nresult describe one fact through one type — the host builds the broadcast\npayload as a `$defs/Session` — the fresh-start arm reuses the result's\n`session` member, the start-replay arm builds the live attach snapshot —\nand the emission is\nparity-gated against this type at the producer\n(`session-server` prod-assembly capture) and over the committed\ntranscript corpus (conformance `session_lifecycle_enrollment`).",
@@ -15836,6 +16440,10 @@
         "refusal": {
           "$ref": "#/$defs/TokenUsageRefusal",
           "description": "The provider safety filter's refusal details (tdd SS4.6.5): present\nexactly when `finishReason` is `content_filter` on a completion\nrecorded by a host build that records this member (since #117500). An\nolder completion serves none: absent means unknown, never \"no output\".\nAdditive-optional: absent on every other completion."
+        },
+        "reportedModelId": {
+          "description": "The serving model ID reported by the HTTP provider on this response\n(for example Responses `response.model`, Anthropic `message.model`, or\nGemini `modelVersion`), trimmed; absent when blank. Distinct from\n`modelId` (the requested/catalog model used for billing and pricing),\nso alias routes such as `muse-next` preserve both what was requested\nand which underlying model answered. Absent on older records and when\nthe provider reported no model; never back-filled from `modelId`.",
+          "type": "string"
         },
         "sessionId": {
           "description": "The owning session.",
@@ -16529,6 +17137,11 @@
     "SkillProviderCapability": {
       "description": "`capabilities.skillProvider` in `initialize` params, and the host's echo\nof the effective value in the result.",
       "properties": {
+        "loaderTool": {
+          "description": "The client's own tool that loads a provider skill by its `msp:<name>`\nid, named as the session's tool list names it (an MCP tool is\n`mcp__<server>__<tool>`; ADR 85664). While set, the provider catalog\nnames it in place of `read_skill`. 1 to 128 ASCII letters, digits, `_`,\n`.` or `-`; a string of any other shape counts as absent, and the echo\nleaves it out.",
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+          "type": "string"
+        },
         "version": {
           "description": "The wire version; only `1` is defined.",
           "type": "integer"
@@ -18587,6 +19200,17 @@
       ],
       "type": "object"
     },
+    "TurnInputOrigin": {
+      "description": "Where a `text` part's text came from (ADR 144666 D1). Open: the host\nowns the meaning, and a value it does not know acts as `person`, so\nnothing a person wrote is ever summarized away by mistake.",
+      "enum": [
+        "person",
+        "delivery"
+      ],
+      "type": "string",
+      "x-msp-descriptor": "TurnInputPart.origin",
+      "x-msp-openness": "open",
+      "x-msp-stability": "experimental"
+    },
     "TurnInputPart": {
       "dependentRequired": {
         "height": [
@@ -18619,6 +19243,12 @@
         "mediaType": {
           "description": "Media type, required on an `image` part.",
           "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/TurnInputOrigin",
+          "description": "Where the text of a `text` part came from (ADR 144666 D1): `person`\n(text the person wrote, the meaning when absent) or `delivery` (a\nplatform delivery the client relays, such as a task notice, a\nscheduled prompt or a message from another session). Other part\ntypes ignore it. Open: an unknown value is accepted and treated as\n`person`. A submission whose every text part says `delivery` stays a\ndirect submission, but compaction summarizes it instead of keeping it\nword for word, and the local trim may drop it.\n**Experimental** (`TurnInputPart.origin`).",
+          "x-msp-descriptor": "TurnInputPart.origin",
+          "x-msp-stability": "experimental"
         },
         "selector": {
           "description": "The skill to invoke, required on a `skill` part (tdd SS3.2, SS3.22.3;\nADR 32471 D4): a bare or plugin-qualified shortcut token from\n`skill/list`. The HOST resolves and expands; an unknown selector is\nthe typed `-32032 skillNotFound` request error.",
@@ -18974,6 +19604,12 @@
           "$ref": "#/$defs/ReasoningEffort",
           "description": "Reasoning tier sampled at submission for this turn."
         },
+        "reply": {
+          "$ref": "#/$defs/ReplyExpectation",
+          "description": "Whether the input needs an agent reply (owner D318, #122762).\nOmitted means `expected`, today's behaviour. `optional` lets the turn\nend without a reply: the input wakes the agent quietly, and a held\ncall is still released as for any steer. Explicit `null` is invalid\nparams. Experimental.",
+          "x-msp-descriptor": "turn/start.reply",
+          "x-msp-stability": "experimental"
+        },
         "sessionId": {
           "description": "The target session.",
           "type": "string"
@@ -19097,6 +19733,12 @@
         "reasoningEffort": {
           "$ref": "#/$defs/ReasoningEffort",
           "description": "Reasoning tier for the model calls this steer's input reaches. Applies\nforward, never backward; absent means unspecified, not \"reset\"\n(tdd SS3.3, D-024)."
+        },
+        "reply": {
+          "$ref": "#/$defs/ReplyExpectation",
+          "description": "Whether the input needs an agent reply (owner D318, #122762); see\n`TurnStartParams::reply`. Experimental.",
+          "x-msp-descriptor": "turn/steer.reply",
+          "x-msp-stability": "experimental"
         },
         "sessionId": {
           "description": "The target session.",
@@ -20656,20 +21298,21 @@
         "name": "feedbackSolicitation",
         "x-msp-descriptor": "CapabilityName.feedbackSolicitation",
         "x-msp-stability": "experimental"
+      },
+      {
+        "name": "bundledSkills",
+        "x-msp-descriptor": "CapabilityName.bundledSkills",
+        "x-msp-stability": "experimental"
       }
     ],
     "reserved": [
       {
         "name": "rawLog",
         "reference": "#13929"
-      },
-      {
-        "name": "mxp",
-        "reference": "#38644"
       }
     ]
   },
-  "compatibilityEpoch": 1,
+  "compatibilityEpoch": 2,
   "description": "Muse Session Protocol (MSP) v1 wire schema bundle, rendered from the tbh-protocol schema model (spec 206). Generated; do not edit.",
   "errors": [
     {
@@ -21064,6 +21707,28 @@
       "result": {
         "$ref": "#/$defs/ApprovalListPendingResult"
       }
+    },
+    "bundledSkills/list": {
+      "description": "Lists the bundled skill packages a loaded session's frozen plugin cut admitted, with per-file digests unless the client named the package digest it already holds; a direct read behind the `bundledSkills` grant, no `commandId` and no durable record (#148437).",
+      "params": {
+        "$ref": "#/$defs/BundledSkillsListParams"
+      },
+      "result": {
+        "$ref": "#/$defs/BundledSkillsListResult"
+      },
+      "x-msp-descriptor": "bundledSkills/list",
+      "x-msp-stability": "experimental"
+    },
+    "bundledSkills/readFile": {
+      "description": "Reads one file from a bundled skill package in a loaded session's frozen cut, by exact listed path and pinned package digest; the result carries exactly one of `text` or `blob` (#148437).",
+      "params": {
+        "$ref": "#/$defs/BundledSkillsReadFileParams"
+      },
+      "result": {
+        "$ref": "#/$defs/BundledSkillsReadFileResult"
+      },
+      "x-msp-descriptor": "bundledSkills/readFile",
+      "x-msp-stability": "experimental"
     },
     "computerUse/preview/subscribe": {
       "description": "Records or replaces this connection's live view of one session's Computer Use: while it lasts, each new picture of a window an open stream captures is sent as computerUse/preview/frame, scaled to the limits. Opens, keeps and closes no stream. Needs computerUseLiveView; computerUseUnavailable for a session that runs no Computer Use.",
@@ -21555,6 +22220,17 @@
       "result": {
         "$ref": "#/$defs/PluginMarketplaceRecordResult"
       }
+    },
+    "plugin/marketplaceList": {
+      "description": "Reads the configured marketplaces, the plugins they offer and the reads that failed, as the host's plugin manager shows them; a query, not a command (without `sessionId` the host reads the person's user-scope store).",
+      "params": {
+        "$ref": "#/$defs/PluginMarketplaceListParams"
+      },
+      "result": {
+        "$ref": "#/$defs/PluginMarketplaceListResult"
+      },
+      "x-msp-descriptor": "plugin/marketplaceList",
+      "x-msp-stability": "experimental"
     },
     "plugin/marketplaceRemove": {
       "description": "Remove a marketplace (per-session, `commandId`-idempotent; answers the removed name) (SS3.29.4).",

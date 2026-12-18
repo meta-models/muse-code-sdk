@@ -68,7 +68,7 @@ const STALLED_LOOKS = 1000 / LOOK_MS;
  * `{ "to": "app" | "server", "message": … }`. Undefined without a socket in a private folder, and on Windows. `ended`
  * runs when the connection ends: the inspector stopped, or no inspector listens on a socket that a killed one left, or
  * the inspector read none of the waiting bytes for 1 s. While more than 1 MiB waits unread, the tap skips view
- * messages, so a slow inspector costs the server at most that memory plus one view message (FM-127160-5).
+ * messages, so a slow inspector costs the server at most that memory plus one view message.
  */
 export function inspector(socket: string, ended?: () => void): Tap | undefined {
   if (process.platform === "win32" || !privateFolder(path.dirname(socket))) return undefined;

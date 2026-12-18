@@ -6439,6 +6439,10 @@
           "maximum": 200,
           "type": "integer"
         },
+        "sort": {
+          "$ref": "#/$defs/SessionListSort",
+          "description": "The order of the listing (#101957). `updated`, the default, lists sessions by last activity, newest first. `created` lists them by creation time, newest first. A cursor is valid only under the sort that minted it."
+        },
         "updatedAfter": {
           "description": "Only sessions with log activity after this RFC3339 instant.",
           "type": "string"
@@ -6457,12 +6461,20 @@
           "$ref": "#/$defs/SessionListFilter",
           "description": "The canonical filter the server applied, present exactly when the\nrequest carried `filter` (#42035, spec 207 FR-42035-1). The probe is\nper-predicate PRESENCE (ADR 42035 D6): a client that requires\nfiltering checks that every predicate it sent comes back as a member\nhere, and treats a missing member as unsupported. Value equality is\nthe wrong test — canonicalization trims, lowercases, NFC-normalizes,\ndedupes and sorts, so the echoed values often differ from the sent\nones on a correctly filtered page."
         },
+        "appliedSort": {
+          "$ref": "#/$defs/SessionListSort",
+          "description": "The sort that the host applied (#101957). Present exactly when the request carried `sort`."
+        },
         "nextCursor": {
           "description": "The next page's cursor; `null` on the last page.",
           "type": [
             "string",
             "null"
           ]
+        },
+        "otherWorkspacesHaveSessions": {
+          "description": "Whether other workspaces have sessions (#101956). Only the first page of a walk (workspaceRoot, no cursor) carries otherWorkspacesHaveSessions; the client keeps that answer. `true` when the `workspaceRoot` filter leaves out at least one session that the same request without `workspaceRoot` would list; `false` when it leaves out none.",
+          "type": "boolean"
         },
         "sessions": {
           "description": "The page of stored sessions.",
@@ -6493,6 +6505,15 @@
         "anyOf"
       ],
       "type": "object"
+    },
+    "SessionListSort": {
+      "description": "The order of a `session/list` listing (#101957, ADR 101957 D1). The\nformat names exactly two values, so the set is closed.",
+      "enum": [
+        "updated",
+        "created"
+      ],
+      "type": "string",
+      "x-msp-openness": "closed"
     },
     "SessionListTextField": {
       "description": "A served session field `session/list` text search reads (#42035\nFR-42035-3). The client selects it, so the set is closed.",
@@ -7454,6 +7475,10 @@
         "refusal": {
           "$ref": "#/$defs/TokenUsageRefusal",
           "description": "The provider safety filter's refusal details (tdd SS4.6.5): present\nexactly when `finishReason` is `content_filter` on a completion\nrecorded by a host build that records this member (since #117500). An\nolder completion serves none: absent means unknown, never \"no output\".\nAdditive-optional: absent on every other completion."
+        },
+        "reportedModelId": {
+          "description": "The serving model ID reported by the HTTP provider on this response\n(for example Responses `response.model`, Anthropic `message.model`, or\nGemini `modelVersion`), trimmed; absent when blank. Distinct from\n`modelId` (the requested/catalog model used for billing and pricing),\nso alias routes such as `muse-next` preserve both what was requested\nand which underlying model answered. Absent on older records and when\nthe provider reported no model; never back-filled from `modelId`.",
+          "type": "string"
         },
         "sessionId": {
           "description": "The owning session.",
@@ -10983,14 +11008,10 @@
       {
         "name": "rawLog",
         "reference": "#13929"
-      },
-      {
-        "name": "mxp",
-        "reference": "#38644"
       }
     ]
   },
-  "compatibilityEpoch": 1,
+  "compatibilityEpoch": 2,
   "description": "Muse Session Protocol (MSP) v1 wire schema bundle, rendered from the tbh-protocol schema model (spec 206). Generated; do not edit.",
   "errors": [
     {

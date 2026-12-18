@@ -228,7 +228,7 @@ type NotFacadeOwned<M extends string> = M & ([Extract<M, FacadeOwnedMethod>] ext
 // (`UnlistedMethod<MethodName, M>`) refuses it too.
 
 /** Every `SessionListParams` member `listSessions` forwards. */
-const LIST_FORWARDED = ["cursor", "filter", "limit", "updatedAfter", "workspaceRoot"] as const;
+const LIST_FORWARDED = ["cursor", "filter", "limit", "sort", "updatedAfter", "workspaceRoot"] as const;
 /** @internal */
 export type _ListIsExhaustive = AssertNever<Exclude<keyof SessionListParams, (typeof LIST_FORWARDED)[number]>>;
 

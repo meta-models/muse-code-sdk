@@ -1,6 +1,6 @@
 //! Listing stored sessions over `session/list`.
 
-use crate::msp::{SessionListFilter, SessionListParams, SessionListResult};
+use crate::msp::{SessionListFilter, SessionListParams, SessionListResult, SessionListSort};
 
 use super::{FacadeResult, MuseClient};
 
@@ -19,6 +19,9 @@ pub struct ListSessionsOptions {
     /// Selects sessions by id, branch, or name and title text. A server that
     /// applies it echoes it as the result's `applied_filter`.
     pub filter: Option<SessionListFilter>,
+    /// The order of the listing: last activity (the default) or creation time.
+    /// A server that applies it echoes it as the result's `applied_sort`.
+    pub sort: Option<SessionListSort>,
 }
 
 impl MuseClient {
@@ -34,6 +37,7 @@ impl MuseClient {
             workspace_root: options.workspace_root,
             updated_after: options.updated_after,
             filter: options.filter,
+            sort: options.sort,
         };
         self.shared.command("session/list", &params).await
     }

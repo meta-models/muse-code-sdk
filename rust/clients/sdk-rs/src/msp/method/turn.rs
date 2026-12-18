@@ -145,6 +145,27 @@ pub struct TurnStartParams {
         skip_serializing_if = "Option::is_none"
     )]
     pub client_origin: Option<TurnClientOrigin>,
+    /// Whether the input needs an agent reply. Omitted means `expected`,
+    /// today's behaviour. `optional` lets the turn end without a reply: the
+    /// input wakes the agent quietly, and a held call is still released as for
+    /// any steer. Explicit `null` is invalid params. Experimental.
+    #[serde(
+        default,
+        deserialize_with = "crate::msp::method::lifecycle::deserialize_non_null_optional",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reply: Option<ReplyExpectation>,
+}
+
+/// Whether a `turn/start` or `turn/steer` input needs an agent reply.
+/// Client-spelled, so closed: an unknown value is invalid params.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReplyExpectation {
+    /// The input needs a reply, as today.
+    Expected,
+    /// The input needs no reply; the turn may end without one.
+    Optional,
 }
 
 /// Where a `turn/start` input came from. Client-spelled, so closed: an unknown
@@ -236,6 +257,14 @@ pub struct TurnSteerParams {
         skip_serializing_if = "Option::is_none"
     )]
     pub token_budget: Option<u64>,
+    /// Whether the input needs an agent reply; see `TurnStartParams::reply`.
+    /// Experimental.
+    #[serde(
+        default,
+        deserialize_with = "crate::msp::method::lifecycle::deserialize_non_null_optional",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reply: Option<ReplyExpectation>,
 }
 
 /// `turn/steer` result.

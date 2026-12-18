@@ -322,6 +322,9 @@ SESSION_LEAVE_FAILURE_REASON_KNOWN_VALUES: Final[tuple[str, ...]] = ("timeout", 
 SessionLeaveOutcome = str  # open enum: unknown values stay representable
 SESSION_LEAVE_OUTCOME_KNOWN_VALUES: Final[tuple[str, ...]] = ("released", "failed",)
 
+# The order of a `session/list` listing. The format names exactly two values, so the set is closed.
+SessionListSort = Literal["updated", "created"]
+
 # A served session field `session/list` text search reads. The client selects it, so the set is closed.
 SessionListTextField = Literal["name", "title"]
 
@@ -2406,6 +2409,7 @@ class SessionListParams(TypedDict, total=False):
     cursor: str | None
     filter: SessionListFilter
     limit: int
+    sort: SessionListSort
     updatedAfter: str
     workspaceRoot: str
 
@@ -2419,6 +2423,8 @@ class SessionListResult(_SessionListResultBase, total=False):
     """`session/list` result. The default order is content activity: `lastActivityAt` descending, then `sessionId` ascending. The order is the session index's key, so a row's displayed timestamps do not always show its position: a row the index has not yet derived keeps its `updatedAt` position, a derived row with no content orders by `createdAt`, and a loaded row can show newer values. Do not re-sort or validate a page from them. `updatedAfter` still filters on `updatedAt`."""
 
     appliedFilter: SessionListFilter
+    appliedSort: SessionListSort
+    otherWorkspacesHaveSessions: bool
 
 
 class SessionListSessionIdFilter(TypedDict):
@@ -2715,6 +2721,7 @@ class SessionTokenUsageParams(_SessionTokenUsageParamsBase, total=False):
     durationMs: int
     finishReason: str
     refusal: TokenUsageRefusal
+    reportedModelId: str
 
 
 class SessionUserShellParams(TypedDict):

@@ -83,6 +83,16 @@ pub struct SessionConfig {
     /// an unopted connection keeps `experimentalRequired`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_fallback: Option<crate::msp::method::model_fallback::ModelFallbackPolicy>,
+    /// Experimental: whether developer prompts from plugins that contribute a
+    /// bundled skill to this session's cut may compose. It governs only those
+    /// plugins, so style guidance and every other prompt are untouched. `true`
+    /// composes them and `false` suppresses them; omitted takes the agent
+    /// profile's default, which suppresses on `ac_orch` and keeps today's
+    /// behavior elsewhere. A warm resume that flips the value reloads the
+    /// session, an omitted member keeps the loaded value, and children the host
+    /// spawns itself take the profile default. Nothing persists it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hosted_plugin_developer_prompts: Option<bool>,
 }
 
 impl fmt::Debug for SessionConfig {
@@ -100,6 +110,10 @@ impl fmt::Debug for SessionConfig {
             )
             .field("max_tool_output_bytes", &self.max_tool_output_bytes)
             .field("admit_session_mcp_servers", &self.admit_session_mcp_servers)
+            .field(
+                "hosted_plugin_developer_prompts",
+                &self.hosted_plugin_developer_prompts,
+            )
             .field(
                 "allowed_built_in_tool_count",
                 &self.allowed_built_in_tools.as_ref().map(Vec::len),
@@ -202,6 +216,15 @@ impl<'de> Deserialize<'de> for SessionConfig {
                 ));
             }
         };
+        let hosted_plugin_developer_prompts = match object.get("hostedPluginDeveloperPrompts") {
+            None => None,
+            Some(serde_json::Value::Bool(hosted)) => Some(*hosted),
+            Some(_) => {
+                return Err(D::Error::custom(
+                    "session config hostedPluginDeveloperPrompts must be a boolean",
+                ));
+            }
+        };
         let developer_prompt = match object.get("developerPrompt") {
             None => None,
             Some(serde_json::Value::Null) => Some(String::new()),
@@ -225,6 +248,7 @@ impl<'de> Deserialize<'de> for SessionConfig {
             admit_session_mcp_servers,
             developer_prompt,
             model_fallback: wire.model_fallback,
+            hosted_plugin_developer_prompts,
         })
     }
 }

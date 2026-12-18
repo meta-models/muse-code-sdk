@@ -34,7 +34,6 @@ pub(crate) mod session_resume_input_assets;
 pub(crate) mod session_resume_members;
 pub(crate) mod session_resume_wire_words;
 pub(crate) mod session_start;
-pub(crate) mod session_start_nodes;
 pub(crate) mod session_start_switch_policy;
 
 pub(crate) fn deserialize_non_null_optional<'de, D, T>(
@@ -94,8 +93,9 @@ pub struct SessionForkParams {
     /// host refuses, a blank one included, leaves the fork on the model it
     /// inherited and the result names it in `modelIdRefusal`. A retry of the
     /// same `commandId` reattaches the fork it created and ignores this member.
-    /// Omitted keeps the inherited model. Explicit `null` is invalid params.
-    /// **Experimental** (`session/fork.modelId`).
+    /// Omitted, the inherited model resolves as an omitted
+    /// `session/resume.modelId` resolves the retained one. Explicit `null` is
+    /// invalid params. **Experimental** (`session/fork.modelId`).
     #[serde(
         default,
         deserialize_with = "deserialize_non_null_optional",
@@ -115,6 +115,20 @@ pub struct SessionForkParams {
         skip_serializing_if = "Option::is_none"
     )]
     pub config: Option<SessionConfig>,
+    /// What the fork does with a retained input image of its source whose file
+    /// is missing or corrupt: `session/resume.missingInputAssets`'s values.
+    /// Omitted means `report`, unlike resume: the fork puts the image's marker
+    /// in its place, lists it in `unavailableInputAssets`, and opens. `fail`
+    /// refuses the fork, as every fork did before. A retry of the same
+    /// `commandId` reattaches the fork it created and ignores this member.
+    /// Explicit `null` is invalid params. **Experimental**
+    /// (`session/fork.missingInputAssets`).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_non_null_optional",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub missing_input_assets: Option<MissingInputAssets>,
 }
 
 /// Where a fork cuts the source history. Turn ids are used instead of counts
@@ -153,6 +167,14 @@ pub struct SessionForkResult {
     /// never an empty array.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warnings: Option<Vec<SessionLoadWarning>>,
+    /// The retained input images of the source this fork's `report` seed
+    /// replaced with a marker, one entry per distinct digest: first the images
+    /// of the copied turns in turn order, then any other the seed met.
+    /// **Experimental** (`session/fork.unavailableInputAssets`; stripped for
+    /// unopted connections); absent when nothing was replaced, never an empty
+    /// array.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable_input_assets: Option<Vec<UnavailableInputAsset>>,
 }
 
 /// `session/sideChat` params.

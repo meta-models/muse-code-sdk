@@ -32,6 +32,7 @@ import {
   waitForWrites,
 } from "./helpers/fake-duplex.js";
 import type {
+  ApprovalChange,
   ApprovalChoice,
   ApprovalRequestParams,
   ApprovalUpdatedParams,
@@ -89,12 +90,12 @@ function decideResult(commandId: string, approvalId = "a-1"): Record<string, unk
   return { approvalId, commandId, status: "accepted", terminal: true };
 }
 
-function wired(): {
+function wired(transport: FakeDuplex = new FakeDuplex()): {
+  readonly connection: Connection;
   readonly transport: FakeDuplex;
   readonly session: Session<string>;
   readonly minted: string[];
 } {
-  const transport = new FakeDuplex();
   const minted: string[] = [];
   const connection = new Connection(transport, {
     mintCommandId: () => {
@@ -108,7 +109,7 @@ function wired(): {
     durability: { kind: "durable" },
     connection,
   });
-  return { minted, session, transport };
+  return { connection, minted, session, transport };
 }
 
 test(
@@ -218,7 +219,9 @@ test(
 
     const first = session.apply(approvalRequested());
     await waitForWrites(transport, 1);
-    answer(transport, 0, decideResult("mint-0"));
+    // The stage is accepted but the approval isn't terminal, or no later
+    // stage could need this consumer.
+    answer(transport, 0, { approvalId: "a-1", commandId: "mint-0", status: "accepted", terminal: false });
     await first.io;
 
     const second = session.apply(
@@ -1414,5 +1417,644 @@ test(
 
     assert.equal(calls, 1, "one stage asks the consumer once");
     assert.equal(transport.writes.length, 1, "one stage authors one decide");
+  },
+);
+
+// ---- review retractions (#144882) ------------------------------------------
+
+const REVIEW_REASON = "pipes a downloaded script into sh";
+
+/**
+ * A duplex that parks one write until the test frees it, so a later frame
+ * really sits in the connection's write tail instead of reaching the wire.
+ */
+class HeldWriteDuplex extends FakeDuplex {
+  #held: Promise<void> | undefined;
+
+  holdNextWrite(): () => void {
+    let release!: () => void;
+    this.#held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return release;
+  }
+
+  override async write(chunk: string): Promise<void> {
+    const held = this.#held;
+    this.#held = undefined;
+    if (held !== undefined) await held;
+    await super.write(chunk);
+  }
+}
+
+function approvalReviewing(overrides: Partial<ApprovalRequestParams>) {
+  return { method: "approval/reviewing" as const, params: approvalRequested(overrides).params };
+}
+
+function approvalUpdated(change: ApprovalChange, viewCursor: string, sourceIndex = 0) {
+  return {
+    method: "approval/updated" as const,
+    params: {
+      approvalId: "a-1",
+      availableChoices: CHOICES,
+      change,
+      currentRequirementId: { approvalId: "a-1", sourceIndex },
+      sessionId: SESSION,
+      sourceRange: SOURCE,
+      subject: { kind: "shell", command: "ls" },
+      viewCursor,
+    } as unknown as ApprovalUpdatedParams,
+  };
+}
+
+/** The judge's release: the same approval, handed back with its reason. */
+function escalatedRelease(viewCursor: string, overrides: Partial<ApprovalRequestParams> = {}) {
+  return approvalRequested({
+    judgeEscalated: true,
+    reviewerReason: REVIEW_REASON,
+    viewCursor,
+    ...overrides,
+  });
+}
+
+function approvalResolved(viewCursor: string) {
+  return {
+    method: "approval/resolved",
+    params: {
+      approvalId: "a-1",
+      decidedByCommandId: "mint-0",
+      decision: "approved",
+      itemId: "i-1",
+      policyResult: { kind: "allowed" },
+      resolvedBy: { kind: "client" },
+      sessionId: SESSION,
+      sourceRange: SOURCE,
+      stageEvidence: [],
+      turnId: "turn-1",
+      viewCursor,
+    },
+  } as unknown as Parameters<Session<string>["apply"]>[0];
+}
+
+test(
+  "T031/TEST-013 #144882: a review retraction drops the open answer and the release asks again with the reason",
+  { timeout: ARM_TIMEOUT },
+  async () => {
+    const { minted, session, transport } = wired();
+    const seen: ApprovalRequestParams[] = [];
+    const failures: ApprovalFailure[] = [];
+    const answerHandler: Array<(decision: { choiceId: string }) => void> = [];
+    session.onApprovalError((failure) => failures.push(failure));
+    session.onApproval((request) => {
+      seen.push(request);
+      return new Promise<{ choiceId: string }>((resolve) => answerHandler.push(resolve));
+    });
+
+    const first = session.apply(approvalRequested());
+    assert.equal(seen.length, 1, "the first handler is still open");
+
+    const reviewing = approvalReviewing({ viewCursor: "v:2" });
+    assert.deepEqual(session.apply(reviewing).fold, { kind: "approvalReviewing", approvalId: "a-1" });
+    assert.deepEqual(session.fold.pendingApprovals(), [], "the retraction withdraws the card");
+    // The start update refreshes nothing, because an update never opens an entry.
+    assert.deepEqual(session.apply(approvalUpdated({ kind: "reviewStarted" }, "v:3")).fold, {
+      kind: "ignoredStaleFrame",
+      method: "approval/updated",
+      id: "a-1",
+    });
+    // Both stale forms carry the opening cursor this client already saw, so
+    // neither the notification nor the server request brings the card back.
+    assert.deepEqual(session.apply(approvalRequested()).fold, {
+      kind: "ignoredStaleFrame",
+      method: "approval/requested",
+      id: "a-1",
+    });
+    session.apply({ method: "approval/request", params: approvalRequested().params });
+    assert.deepEqual(session.fold.pendingApprovals(), []);
+    assert.equal(seen.length, 1);
+
+    const release = session.apply(escalatedRelease("v:4"));
+    assert.deepEqual(session.fold.pendingApprovals().map((a) => a.approvalId), ["a-1"]);
+    assert.equal(seen.length, 2, "the same requirement reaches the handler again");
+    assert.deepEqual(seen[1]?.currentRequirementId, { approvalId: "a-1", sourceIndex: 0 });
+    assert.equal(seen[1]?.judgeEscalated, true);
+    assert.equal(seen[1]?.reviewerReason, REVIEW_REASON);
+    // A repeated reviewing cursor can't take back the released card.
+    assert.deepEqual(session.apply(reviewing).fold, {
+      kind: "ignoredStaleFrame",
+      method: "approval/reviewing",
+      id: "a-1",
+    });
+    assert.equal(session.fold.pendingApprovals().length, 1);
+
+    const [answerFirst, answerSecond] = answerHandler;
+    assert.ok(answerFirst !== undefined && answerSecond !== undefined);
+    answerSecond({ choiceId: "deny" });
+    await waitForWrites(transport, 1);
+    assert.equal(sentFrame(transport, 0)["method"], "approval/decide");
+    assert.equal(sentParams(transport, 0)["choiceId"], "deny", "the decide answers the release");
+    answer(transport, 0, decideResult("mint-0"));
+    await release.io;
+
+    answerFirst({ choiceId: "allow_once" });
+    await first.io;
+    await settleMicrotasks();
+    assert.equal(transport.writes.length, 1, "the retracted handler sends nothing");
+    assert.deepEqual(failures, [], "dropping an unsent answer isn't a failure to report");
+    assert.deepEqual(minted, ["mint-0"]);
+  },
+);
+
+test(
+  "T031/TEST-013 #144882: a stage update waiting on our own ack doesn't present a stage the judge has taken",
+  { timeout: ARM_TIMEOUT },
+  async () => {
+    // The same-chunk wait can span a retraction: the update was read while
+    // the card stood, but by the time our ack lands the judge holds the
+    // next stage, so only the release may ask about it.
+    const { session, transport } = wired();
+    const seen: ApprovalRequestParams[] = [];
+    session.onApproval((request) => {
+      seen.push(request);
+      return { choiceId: "allow_once" };
+    });
+    const first = session.apply(approvalRequested());
+    await waitForWrites(transport, 1);
+
+    const updated = session.apply(
+      approvalUpdated(
+        {
+          choiceId: "allow_once",
+          decision: "approved",
+          kind: "stageResolved",
+          requirementId: { approvalId: "a-1", sourceIndex: 0 },
+        },
+        "v:2",
+        1,
+      ),
+    );
+    assert.equal(seen.length, 1, "the update is waiting on our ack");
+    session.apply(
+      approvalReviewing({
+        currentRequirementId: { approvalId: "a-1", sourceIndex: 1 },
+        viewCursor: "v:3",
+      }),
+    );
+    assert.deepEqual(session.fold.pendingApprovals(), []);
+
+    // The decide was already on the wire, so its receipt still lands.
+    answer(transport, 0, { approvalId: "a-1", commandId: "mint-0", status: "accepted", terminal: false });
+    await first.io;
+    // Assert before awaiting the update's `io`: a regression authors a
+    // decide nobody answers, and that `io` would pend instead of failing.
+    await settleMicrotasks();
+    assert.equal(seen.length, 1, "the retracted stage isn't presented when the ack lands");
+    assert.equal(transport.writes.length, 1);
+    await updated.io;
+
+    const release = session.apply(
+      escalatedRelease("v:4", { currentRequirementId: { approvalId: "a-1", sourceIndex: 1 } }),
+    );
+    await waitForWrites(transport, 2);
+    assert.equal(seen.length, 2, "the release asks about the advanced stage");
+    assert.equal(seen[1]?.currentRequirementId.sourceIndex, 1);
+    assert.equal(seen[1]?.reviewerReason, REVIEW_REASON);
+    answer(transport, 1, decideResult("mint-1"));
+    await release.io;
+  },
+);
+
+test(
+  "T031/TEST-013 #144882: a server-request-only opening nobody answered is still one a retraction takes back",
+  { timeout: ARM_TIMEOUT },
+  async () => {
+    // A resume re-issue skips the fold, so only the router can record this
+    // opening — and it has to do so before the handler check, since no
+    // handler is registered yet. The main journey can't prove either half,
+    // because the fold already recorded that cursor with a handler present.
+    const { session, transport } = wired();
+    session.apply({ method: "approval/request", params: approvalRequested().params });
+    assert.deepEqual(session.fold.pendingApprovals(), [], "the server request lists nothing");
+    session.apply(approvalReviewing({ viewCursor: "v:2" }));
+
+    const seen: ApprovalRequestParams[] = [];
+    session.onApproval((request) => {
+      seen.push(request);
+      return { choiceId: "deny" };
+    });
+    session.apply({ method: "approval/request", params: approvalRequested().params });
+    assert.deepEqual(session.apply(approvalRequested()).fold, {
+      kind: "ignoredStaleFrame",
+      method: "approval/requested",
+      id: "a-1",
+    });
+    await settleMicrotasks();
+    assert.equal(seen.length, 0, "the stale opening asks nothing in either form");
+    assert.equal(transport.writes.length, 0);
+
+    const release = session.apply(escalatedRelease("v:3"));
+    await waitForWrites(transport, 1);
+    assert.equal(seen.length, 1, "only the release asks");
+    assert.equal(seen[0]?.judgeEscalated, true);
+    assert.equal(seen[0]?.reviewerReason, REVIEW_REASON);
+    assert.equal(sentParams(transport, 0)["choiceId"], "deny");
+    answer(transport, 0, decideResult("mint-0"));
+    await release.io;
+  },
+);
+
+test(
+  "T031/TEST-013 #144882: a live-held card asks once on release, and a terminal ack closes later presentations",
+  { timeout: ARM_TIMEOUT },
+  async () => {
+    // Reviewing first, with no prior request, is today's live-held path: it
+    // needs no special case, and the release still asks exactly once.
+    const { session, transport } = wired();
+    const seen: ApprovalRequestParams[] = [];
+    session.onApproval((request) => {
+      seen.push(request);
+      return { choiceId: "allow_once" };
+    });
+    assert.deepEqual(session.apply(approvalReviewing({ viewCursor: "v:1" })).fold, {
+      kind: "approvalReviewing",
+      approvalId: "a-1",
+    });
+    assert.deepEqual(session.fold.pendingApprovals(), []);
+    assert.deepEqual(session.apply(approvalUpdated({ kind: "reviewStarted" }, "v:2")).fold, {
+      kind: "ignoredStaleFrame",
+      method: "approval/updated",
+      id: "a-1",
+    });
+    const release = session.apply(escalatedRelease("v:3"));
+    await waitForWrites(transport, 1);
+    assert.equal(seen.length, 1, "the release asks exactly once");
+    assert.equal(seen[0]?.reviewerReason, REVIEW_REASON);
+    answer(transport, 0, decideResult("mint-0")); // terminal: true
+    await release.io;
+
+    // The ack can land while a gap fill is walking, so the page can then
+    // fold a reviewing/release pair this client hadn't seen, ahead of the
+    // resolution. The fold doesn't know the ack, so the card withdraws and
+    // re-lists — but a new generation mustn't walk past the terminal
+    // record and ask about an approval the host already closed.
+    assert.deepEqual(session.apply(approvalReviewing({ viewCursor: "v:4" })).fold, {
+      kind: "approvalReviewing",
+      approvalId: "a-1",
+    });
+    assert.deepEqual(session.fold.pendingApprovals(), []);
+    const paged = session.apply(escalatedRelease("v:5"));
+    assert.deepEqual(session.fold.pendingApprovals().map((a) => a.approvalId), ["a-1"]);
+    // Assert before awaiting its `io`, since a regression's decide pends.
+    await settleMicrotasks();
+    assert.equal(seen.length, 1, "the paged release doesn't ask again");
+    assert.equal(transport.writes.length, 1);
+    await paged.io;
+
+    session.apply(approvalResolved("v:6"));
+    assert.deepEqual(session.fold.pendingApprovals(), []);
+    assert.deepEqual(session.apply(approvalReviewing({ viewCursor: "v:7" })).fold, {
+      kind: "ignoredStaleFrame",
+      method: "approval/reviewing",
+      id: "a-1",
+    });
+    assert.deepEqual(session.apply(approvalRequested({ viewCursor: "v:8" })).fold, {
+      kind: "ignoredStaleFrame",
+      method: "approval/requested",
+      id: "a-1",
+    });
+    session.apply({
+      method: "approval/request",
+      params: approvalRequested({ viewCursor: "v:9" }).params,
+    });
+    await settleMicrotasks();
+    assert.deepEqual(session.fold.pendingApprovals(), []);
+    assert.equal(seen.length, 1, "nothing after the resolution asks");
+    assert.equal(transport.writes.length, 1);
+  },
+);
+
+test(
+  "T031/TEST-013 #144882: a bare reviewStarted update from an old server leaves the presented card where it is",
+  { timeout: ARM_TIMEOUT },
+  async () => {
+    // The control R5 named: only `approval/reviewing` retracts, because a
+    // bare start doesn't know whether anything was withheld. An old server
+    // sends exactly this sequence, and the open answer must still land.
+    const { session, transport } = wired();
+    const seen: ApprovalRequestParams[] = [];
+    const answerHandler: Array<(decision: { choiceId: string }) => void> = [];
+    session.onApproval((request) => {
+      seen.push(request);
+      return new Promise<{ choiceId: string }>((resolve) => answerHandler.push(resolve));
+    });
+    const first = session.apply(approvalRequested());
+    assert.equal(seen.length, 1);
+
+    assert.equal(
+      session.apply(approvalUpdated({ kind: "reviewStarted" }, "v:2")).fold.kind,
+      "approvalPending",
+      "the bare start refreshes the card it doesn't retract",
+    );
+    assert.deepEqual(session.fold.pendingApprovals().map((a) => a.approvalId), ["a-1"]);
+    assert.equal(seen.length, 1, "the same stage isn't asked twice");
+
+    answerHandler[0]?.({ choiceId: "allow_once" });
+    await waitForWrites(transport, 1);
+    assert.equal(sentParams(transport, 0)["choiceId"], "allow_once");
+    answer(transport, 0, decideResult("mint-0"));
+    await first.io;
+  },
+);
+
+test(
+  "T031/TEST-013 #144882: a release with no reviewer reason asks again, and a retracted handler that throws reports nothing",
+  { timeout: ARM_TIMEOUT },
+  async () => {
+    // A failure, a timeout, a blank escalation and an approved decision that
+    // wasn't applied all release with no reason (R5), so the second ask
+    // can't depend on one. The overtaken handler's throw is the twin of its
+    // dropped answer: its question no longer exists.
+    const { session, transport } = wired();
+    const seen: ApprovalRequestParams[] = [];
+    const failures: ApprovalFailure[] = [];
+    const gates: Array<{
+      resolve: (decision: { choiceId: string }) => void;
+      reject: (error: unknown) => void;
+    }> = [];
+    session.onApprovalError((failure) => failures.push(failure));
+    session.onApproval((request) => {
+      seen.push(request);
+      return new Promise<{ choiceId: string }>((resolve, reject) => gates.push({ reject, resolve }));
+    });
+    const first = session.apply(approvalRequested());
+    session.apply(approvalReviewing({ viewCursor: "v:2" }));
+
+    const release = session.apply(approvalRequested({ judgeEscalated: true, viewCursor: "v:3" }));
+    assert.equal(seen.length, 2, "the release asks again without a reason");
+    assert.equal(seen[1]?.judgeEscalated, true);
+    assert.equal(seen[1]?.reviewerReason, undefined);
+    gates[1]?.resolve({ choiceId: "deny" });
+    await waitForWrites(transport, 1);
+    assert.equal(sentParams(transport, 0)["choiceId"], "deny");
+    answer(transport, 0, decideResult("mint-0"));
+    await release.io;
+
+    gates[0]?.reject(new Error("the consumer gave up on a card that was taken back"));
+    await first.io;
+    await settleMicrotasks();
+    assert.equal(transport.writes.length, 1);
+    assert.deepEqual(failures, [], "a throw for a retracted question isn't a failure to report");
+  },
+);
+
+test(
+  "T031/TEST-013 #144882: a cursor-less opening presents, and a cursor-less reviewing frame can't retract it",
+  { timeout: ARM_TIMEOUT },
+  async () => {
+    // Routing doesn't require a cursor, so both frames are reachable. The
+    // opening can't be proven stale and passes unrecorded; the reviewing
+    // frame can't be told from its own repeat, so the ledger rejects it.
+    const { session, transport } = wired();
+    const seen: ApprovalRequestParams[] = [];
+    const answerHandler: Array<(decision: { choiceId: string }) => void> = [];
+    session.onApproval((request) => {
+      seen.push(request);
+      return new Promise<{ choiceId: string }>((resolve) => answerHandler.push(resolve));
+    });
+    const opening = approvalRequested();
+    delete (opening.params as { viewCursor?: string }).viewCursor;
+    const first = session.apply(opening);
+    assert.equal(first.fold.kind, "approvalPending");
+    assert.equal(seen.length, 1, "the cursor-less opening still asks");
+
+    const reviewing = approvalReviewing({});
+    delete (reviewing.params as { viewCursor?: string }).viewCursor;
+    assert.deepEqual(session.apply(reviewing).fold, {
+      kind: "ignoredStaleFrame",
+      method: "approval/reviewing",
+      id: "a-1",
+    });
+    assert.deepEqual(session.fold.pendingApprovals().map((a) => a.approvalId), ["a-1"]);
+
+    answerHandler[0]?.({ choiceId: "allow_once" });
+    await waitForWrites(transport, 1);
+    assert.equal(sentParams(transport, 0)["choiceId"], "allow_once");
+    answer(transport, 0, decideResult("mint-0"));
+    await first.io;
+  },
+);
+
+test(
+  "T031/TEST-013 #144882: a release claimed while our decide is on the wire sends nothing once that decide closes the approval",
+  { timeout: ARM_TIMEOUT },
+  async () => {
+    // The server emitted the reviewing/release pair before our decide reached
+    // it, so the release claims a second handler while the ack is still out.
+    // A `terminal: true` ack then closes the whole approval, and the open
+    // answer must be rechecked against that record before it sends.
+    const { session, transport } = wired();
+    const seen: ApprovalRequestParams[] = [];
+    const failures: ApprovalFailure[] = [];
+    const answerHandler: Array<(decision: { choiceId: string }) => void> = [];
+    session.onApprovalError((failure) => failures.push(failure));
+    session.onApproval((request) => {
+      seen.push(request);
+      if (seen.length === 1) return { choiceId: "allow_once" };
+      return new Promise<{ choiceId: string }>((resolve) => answerHandler.push(resolve));
+    });
+    const first = session.apply(approvalRequested());
+    await waitForWrites(transport, 1);
+
+    session.apply(approvalReviewing({ viewCursor: "v:2" }));
+    const release = session.apply(escalatedRelease("v:3"));
+    assert.equal(seen.length, 2, "the release claimed its handler before the ack landed");
+
+    answer(transport, 0, decideResult("mint-0")); // terminal: true
+    await first.io;
+    answerHandler[0]?.({ choiceId: "deny" });
+    // Assert before awaiting the release's `io`: a regression authors a
+    // decide nobody answers, and that `io` would pend instead of failing.
+    await settleMicrotasks();
+    assert.equal(transport.writes.length, 1, "the closed approval gets no second decide");
+    assert.deepEqual(failures, [], "dropping the overtaken answer isn't a failure");
+    await release.io;
+  },
+);
+
+test(
+  "T031/TEST-013 #144882: a decide queued behind another write doesn't go out after a retraction",
+  { timeout: ARM_TIMEOUT },
+  async () => {
+    // Currency checked only when the handler settles isn't enough: the
+    // decide can sit in the write tail behind a slow frame while the review
+    // takes the card back, and the tail must drop it when it gets there.
+    const transport = new HeldWriteDuplex();
+    const { connection, minted, session } = wired(transport);
+    const failures: ApprovalFailure[] = [];
+    let asked = 0;
+    session.onApprovalError((failure) => failures.push(failure));
+    session.onApproval(() => {
+      asked += 1;
+      return { choiceId: asked === 1 ? "allow_once" : "deny" };
+    });
+
+    const releaseWrite = transport.holdNextWrite();
+    connection.notify("test/blocker");
+    await settleMicrotasks();
+    const first = session.apply(approvalRequested());
+    await settleMicrotasks();
+    assert.equal(transport.writes.length, 0, "the decide is queued behind the held write");
+    assert.deepEqual(minted, ["mint-0"], "the command was built, so only the tail can drop it");
+
+    session.apply(approvalReviewing({ viewCursor: "v:2" }));
+    releaseWrite();
+    // Assert before awaiting the first `io`: a regression writes a decide
+    // nobody answers, and that `io` would pend instead of failing.
+    await settleMicrotasks();
+    assert.equal(transport.writes.length, 1, "only the blocker reaches the wire");
+    assert.equal(sentFrame(transport, 0)["method"], "test/blocker");
+    assert.deepEqual(failures, [], "a queued drop isn't a submit failure");
+    await first.io;
+    await connection.flush();
+
+    // The drop doesn't wedge or finish the connection: the release still
+    // asks again, and its answer goes out.
+    const release = session.apply(escalatedRelease("v:3"));
+    await waitForWrites(transport, 2);
+    assert.equal(sentParams(transport, 1)["choiceId"], "deny");
+    assert.equal(sentParams(transport, 1)["commandId"], "mint-1");
+    answer(transport, 1, decideResult("mint-1"));
+    await release.io;
+  },
+);
+
+test(
+  "T031/TEST-013 #144882: a nothing-admitted retry queued in the write tail doesn't go out after a retraction",
+  { timeout: ARM_TIMEOUT },
+  async (t) => {
+    // The host admitted nothing on the first attempt, so the same-id retry
+    // is a fresh submission rather than a frame already on the wire. The
+    // retraction lands after that retry has joined the tail, which is later
+    // than any check that only runs when the backoff ends.
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const transport = new HeldWriteDuplex();
+    const { connection, session } = wired(transport);
+    const failures: ApprovalFailure[] = [];
+    session.onApprovalError((failure) => failures.push(failure));
+    session.onApproval(() => ({ choiceId: "allow_once" }));
+
+    const first = session.apply(approvalRequested());
+    await waitForWrites(transport, 1);
+    assert.equal(sentFrame(transport, 0)["method"], "approval/decide");
+
+    const releaseWrite = transport.holdNextWrite();
+    connection.notify("test/blocker");
+    await settleMicrotasks();
+    answerError(transport, 0, {
+      code: -32031,
+      message: "full",
+      data: { kind: "backpressured", capacity: 4 },
+    });
+    await settleMicrotasks();
+    assert.equal(transport.writes.length, 1, "the retry waits out its backoff first");
+    t.mock.timers.tick(2_000);
+    await settleMicrotasks();
+    assert.equal(transport.writes.length, 1, "the retry is queued behind the held write");
+
+    session.apply(approvalReviewing({ viewCursor: "v:2" }));
+    releaseWrite();
+    await settleMicrotasks();
+    assert.equal(transport.writes.length, 2, "the retry never follows the blocker out");
+    assert.equal(sentFrame(transport, 1)["method"], "test/blocker");
+    assert.deepEqual(failures, [], "dropping a retracted retry isn't a submit failure");
+    await first.io;
+  },
+);
+
+test(
+  "T031/TEST-013 #144882: another approval's queued decide still goes out behind a dropped one",
+  { timeout: ARM_TIMEOUT },
+  async () => {
+    // The control for the queued drop: currency belongs to one approval, so
+    // a retraction mustn't take a neighbour's answer with it, and dropping
+    // a frame mustn't wedge the tail the neighbour is waiting in.
+    const transport = new HeldWriteDuplex();
+    const { connection, session } = wired(transport);
+    const failures: ApprovalFailure[] = [];
+    session.onApprovalError((failure) => failures.push(failure));
+    session.onApproval((request) => ({
+      choiceId: request.approvalId === "a-1" ? "allow_once" : "deny",
+    }));
+
+    const releaseWrite = transport.holdNextWrite();
+    connection.notify("test/blocker");
+    await settleMicrotasks();
+    const first = session.apply(approvalRequested());
+    const second = session.apply(approvalRequested({ approvalId: "a-2", viewCursor: "v:2" }));
+    await settleMicrotasks();
+    assert.equal(transport.writes.length, 0, "both decides are queued behind the held write");
+
+    session.apply(approvalReviewing({ viewCursor: "v:3" }));
+    releaseWrite();
+    await waitForWrites(transport, 2);
+    await settleMicrotasks();
+    assert.equal(transport.writes.length, 2, "the blocker and the neighbour go out, nothing else");
+    assert.equal(sentFrame(transport, 0)["method"], "test/blocker");
+    assert.equal(sentFrame(transport, 1)["method"], "approval/decide");
+    assert.equal(sentParams(transport, 1)["approvalId"], "a-2");
+    assert.equal(sentParams(transport, 1)["choiceId"], "deny");
+    assert.deepEqual(failures, []);
+    answer(transport, 1, decideResult("mint-1", "a-2"));
+    await first.io;
+    await second.io;
+  },
+);
+
+test(
+  "T031/TEST-013 #144882: a retraction leaves a second pending approval and its open handler alone",
+  { timeout: ARM_TIMEOUT },
+  async () => {
+    // Every other retraction arm uses one approval, so a ledger, currency
+    // check or pending delete keyed by session would pass them all while
+    // quietly dropping the answer to a card nobody took back.
+    const { session, transport } = wired();
+    const failures: ApprovalFailure[] = [];
+    const answerHandler = new Map<string, (decision: { choiceId: string }) => void>();
+    session.onApprovalError((failure) => failures.push(failure));
+    session.onApproval(
+      (request) =>
+        new Promise<{ choiceId: string }>((resolve) => {
+          answerHandler.set(request.approvalId, resolve);
+        }),
+    );
+
+    const first = session.apply(approvalRequested());
+    const second = session.apply(approvalRequested({ approvalId: "a-2", viewCursor: "v:2" }));
+    assert.deepEqual(
+      session.fold.pendingApprovals().map((a) => a.approvalId),
+      ["a-1", "a-2"],
+      "both handlers are still open",
+    );
+
+    session.apply(approvalReviewing({ viewCursor: "v:3" }));
+    assert.deepEqual(
+      session.fold.pendingApprovals().map((a) => a.approvalId),
+      ["a-2"],
+      "only the reviewed card leaves the pending set",
+    );
+
+    answerHandler.get("a-2")?.({ choiceId: "deny" });
+    await waitForWrites(transport, 1);
+    assert.equal(sentFrame(transport, 0)["method"], "approval/decide");
+    assert.equal(sentParams(transport, 0)["approvalId"], "a-2");
+    assert.equal(sentParams(transport, 0)["choiceId"], "deny");
+    answer(transport, 0, decideResult("mint-0", "a-2"));
+    await second.io;
+
+    answerHandler.get("a-1")?.({ choiceId: "allow_once" });
+    await first.io;
+    await settleMicrotasks();
+    assert.equal(transport.writes.length, 1, "the retracted handler still sends nothing");
+    assert.deepEqual(failures, []);
   },
 );

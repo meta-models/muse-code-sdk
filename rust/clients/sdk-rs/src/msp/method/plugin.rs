@@ -1,10 +1,14 @@
 // @generated from the MSP stable schema and protocol sources; do not edit by hand.
 
 use crate::msp::method::turn::CommandStatus;
+pub use contributes::PluginContributes;
+pub use detail::PluginDetail;
 use serde::Deserialize;
 use serde::Serialize;
 
 mod catch_all;
+pub(crate) mod contributes;
+pub(crate) mod detail;
 pub(crate) mod install;
 
 /// `plugin/list` params. Per-session params; rows are the installed plugin
@@ -14,6 +18,11 @@ pub(crate) mod install;
 pub struct PluginListParams {
     /// The target session.
     pub session_id: String,
+    /// Asks for each row's `detail` and the answer's `managedRosterInForce`;
+    /// absent means `false`, today's answer. **Experimental**
+    /// (`plugin/list.detail`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<bool>,
 }
 
 /// `plugin/list` result: one row per installed plugin record; the spec promises
@@ -24,6 +33,11 @@ pub struct PluginListParams {
 pub struct PluginListResult {
     /// The installed plugin rows.
     pub plugins: Vec<PluginCatalogEntry>,
+    /// An enterprise roster is in force, so only managed rows come back;
+    /// present only when the call asked for `detail`.
+    /// **Experimental** (`plugin/list.detail`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub managed_roster_in_force: Option<bool>,
 }
 
 /// One installed plugin record.
@@ -45,6 +59,10 @@ pub struct PluginCatalogEntry {
     /// **Experimental** (`plugin/list.origin`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<PluginOrigin>,
+    /// What the host's plugin manager shows for the row; present only when
+    /// the call asked for it. **Experimental** (`plugin/list.detail`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<PluginDetail>,
 }
 
 /// Where a `plugin/list` row came from, in the `plugin/install` target

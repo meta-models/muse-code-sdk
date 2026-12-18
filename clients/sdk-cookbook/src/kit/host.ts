@@ -54,7 +54,7 @@ export interface HostSpawnSpec {
 
 /**
  * The `sdk_enabled` dev override, spelled out exactly as
- * `crates/cli/tests/msp_process_harness/mod.rs` does so a gate rename has to
+ * `crates/journeys-harness/src/msp_process_harness/mod.rs` does so a gate rename has to
  * be noticed here too. This is how the JOURNEY's own child is launched; it is
  * not reader guidance, and README.md says so.
  */

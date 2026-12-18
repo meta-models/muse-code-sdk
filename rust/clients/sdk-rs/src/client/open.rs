@@ -144,9 +144,6 @@ impl MuseClient {
             // The SDK starts root sessions; the switch policy belongs to
             // a client that switches sessions.
             switch_policy: None,
-            // The SDK starts sessions on the host's own machine.
-            nodes: None,
-            default_node: None,
         };
         let result = match self
             .shared

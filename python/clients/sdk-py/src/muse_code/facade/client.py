@@ -121,6 +121,7 @@ LIST_FORWARDED: tuple[str, ...] = (
     "cursor",
     "filter",
     "limit",
+    "sort",
     "updatedAfter",
     "workspaceRoot",
 )

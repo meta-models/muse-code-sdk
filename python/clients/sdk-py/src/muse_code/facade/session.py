@@ -620,8 +620,12 @@ class Session(Generic[_I]):
         self._submit: TurnSubmitter[_I] = TurnSubmitter(
             session_id, connection, self._pending
         )
-        # The approval round trip (``approval.py``).
-        self._approvals = ApprovalRouter(session_id, connection)
+        # The approval round trip (``approval.py``), on the fold's own ledger
+        # rather than a second one: an ``approval/request`` skips the fold, so
+        # the router has to see the retractions the fold applied.
+        self._approvals = ApprovalRouter(
+            session_id, connection, self._fold._presentations
+        )
         # The gap splice-fill (``gap_fill.py``).
         self._gaps: GapFiller[_I] = GapFiller(
             GapFillerOptions(
@@ -974,8 +978,9 @@ class Session(Generic[_I]):
         retirements: List[PendingRetirement[_I]] = []
         # A re-sent ``approval/request`` server request skips the fold, which
         # lists only the ``approval/requested`` notification, and reaches
-        # approval routing like that notification: the per-stage latch decides
-        # each stage once, and an approval already resolved authors nothing.
+        # approval routing like that notification: the latch decides each
+        # stage once per presentation, and a retracted or resolved approval
+        # authors nothing.
         # Its handler task can land after the ``approval/resolved`` read with
         # it, so in that case Python skips a request TypeScript would still
         # route in arrival order. A request missing the members the router
@@ -1065,9 +1070,8 @@ class Session(Generic[_I]):
                         retirements.append(reclaimed)
         elif method == "approval/requested":
             # The rule's outbound half. Gated on the fold's own verdict: a
-            # request the fold IGNORED (a redelivery for an approval already
-            # durably resolved) must author no decision — no second resolution
-            # is coming, so a decide against it can only bounce.
+            # request the fold IGNORED — already durably resolved, or an
+            # opening a review retracted — must author no decision.
             if isinstance(outcome, ApprovalPending):
                 self._approval_requested(
                     cast(ApprovalRequestParams, params), sink.tasks
@@ -1076,7 +1080,7 @@ class Session(Generic[_I]):
             # A stage advance arrives as this frame alone on the notification
             # plane, so it must drive the handler too (see
             # ``ApprovalRouter.updated``). The same fold verdict gates it: an
-            # update the fold IGNORED (unknown or already-resolved approval)
+            # update the fold IGNORED (unknown, resolved, or retracted approval)
             # authors nothing.
             if isinstance(outcome, ApprovalPending):
                 self._approval_updated(
@@ -1088,7 +1092,9 @@ class Session(Generic[_I]):
         # DELIVERY, so what it moves is the fold's currency, and the recovery
         # it triggers is started by ``apply`` off the ``DeliveryGap`` verdict,
         # or off a stale ``view/gap``'s ``IgnoredStaleFrame``, rather than from
-        # here. Every other method is folded but routed to no turn.
+        # here. ``approval/reviewing`` needs no arm either, since the fold
+        # already withdrew the card. Every other method is folded but routed
+        # to no turn.
 
         # The retired entries are gone from the set, so their replay memory
         # goes with them.

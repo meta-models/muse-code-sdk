@@ -26,6 +26,7 @@ impl CapabilityName {
             Self::SkillProvider => "skillProvider",
             Self::SessionMcpCallPolicy => "sessionMcpCallPolicy",
             Self::FeedbackSolicitation => "feedbackSolicitation",
+            Self::BundledSkills => "bundledSkills",
             Self::Unknown(word) => word,
         }
     }
@@ -60,6 +61,7 @@ impl<'de> Deserialize<'de> for CapabilityName {
             "skillProvider" => Self::SkillProvider,
             "sessionMcpCallPolicy" => Self::SessionMcpCallPolicy,
             "feedbackSolicitation" => Self::FeedbackSolicitation,
+            "bundledSkills" => Self::BundledSkills,
             _ => Self::Unknown(word),
         })
     }

@@ -1,7 +1,9 @@
 // @generated from the MSP stable schema and protocol sources; do not edit by hand.
 
 use serde::Deserialize;
+use serde::Deserializer;
 use serde::Serialize;
+use serde::Serializer;
 
 /// One ordered content part of a turn submission. File mentions are text, not a
 /// part type: write `@relative/path` in a text part. A structured `mention`
@@ -77,6 +79,66 @@ pub struct TurnInputPart {
     /// host's machine. **Experimental** (`TurnInputPart.sourcePath`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_path: Option<String>,
+    /// Where the text of a `text` part came from: `person` (text the person
+    /// wrote, the meaning when absent) or `delivery` (a platform delivery the
+    /// client relays, such as a task notice, a scheduled prompt or a message
+    /// from another session). Other part types ignore it. Open: an unknown
+    /// value is accepted and treated as `person`. A submission whose every text
+    /// part says `delivery` stays a direct submission, but compaction
+    /// summarizes it instead of keeping it word for word, and the local trim
+    /// may drop it. **Experimental** (`TurnInputPart.origin`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<TurnInputOrigin>,
+}
+
+/// Where a `text` part's text came from. Open: the host owns the meaning, and a
+/// value it does not know acts as `person`, so nothing a person wrote is ever
+/// summarized away by mistake.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TurnInputOrigin {
+    /// Text the person wrote. The meaning of an absent member.
+    Person,
+    /// A platform delivery the client relays on the person's behalf.
+    Delivery,
+    /// A value this build does not know; it acts as `person`. Kept verbatim
+    /// so a client can round-trip it; excluded from the generated schema.
+    Unknown(String),
+}
+
+impl TurnInputOrigin {
+    /// The exact wire spelling, including a value this build does not know.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Person => "person",
+            Self::Delivery => "delivery",
+            Self::Unknown(value) => value,
+        }
+    }
+}
+
+impl From<&str> for TurnInputOrigin {
+    fn from(value: &str) -> Self {
+        match value {
+            "person" => Self::Person,
+            "delivery" => Self::Delivery,
+            other => Self::Unknown(other.to_owned()),
+        }
+    }
+}
+
+impl Serialize for TurnInputOrigin {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for TurnInputOrigin {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        Ok(Self::from(value.as_str()))
+    }
 }
 
 /// The `type` discriminator of a turn input part. Closed: an unknown part type
