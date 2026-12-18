@@ -197,7 +197,9 @@ own kind only. Avoid plugin ids that belong to built-in plugins, such as
 <code dir="auto">loop</code>, <code dir="auto">muse-core</code> and the other built-in ids the <code dir="auto">/plugins</code> panel lists;
 a plugin that reuses one installs but contributes nothing.</p>
 <p>Every path in a manifest follows the same rules: it is relative to the
-package root and written with <code dir="auto">/</code> separators, it contains no <code dir="auto">..</code>, leading
+package root and written with <code dir="auto">/</code> separators (a <code dir="auto">command</code> element may also use
+<code dir="auto">\</code>, which reads as <code dir="auto">/</code> on every OS, and one that starts with <code dir="auto">/</code>, <code dir="auto">\</code> or a
+drive such as <code dir="auto">C:</code> names a host program rather than a package file), it contains no <code dir="auto">..</code>, leading
 <code dir="auto">/</code> or drive prefix (otherwise <code dir="auto">unsafe-path</code>), and it resolves to an existing
 regular file inside the package (otherwise <code dir="auto">missing-capability-path</code>). A
 symlink anywhere in the package is refused at install.

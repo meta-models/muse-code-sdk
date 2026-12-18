@@ -222,11 +222,11 @@ the same rules:</p>
 </thead>
 <tbody>
 <tr>
-<td>Relative to the plugin root, written with <code dir="auto">/</code> separators. A <code dir="auto">\</code> is not a separator; such a path is looked up literally and fails as a missing file.</td>
+<td>Relative to the plugin root, written with <code dir="auto">/</code> separators. A <code dir="auto">path</code> value follows the host’s path rules: on Linux and macOS a <code dir="auto">\</code> is part of the file name, so a <code dir="auto">\</code>-spelled path fails as a missing file. In the <code dir="auto">command</code> element that names the package file (the first one that looks like a path), <code dir="auto">\</code> reads as <code dir="auto">/</code> on every OS.</td>
 <td><code dir="auto">missing-capability-path</code></td>
 </tr>
 <tr>
-<td>Not absolute; no <code dir="auto">..</code>, no root or drive prefix; the resolved file stays inside the plugin root, including through symlinks.</td>
+<td>Not absolute; no <code dir="auto">..</code>, no root or drive prefix; the resolved file stays inside the plugin root, including through symlinks. A <code dir="auto">command</code> element that starts with <code dir="auto">/</code>, <code dir="auto">\</code> or a drive such as <code dir="auto">C:</code> names a host path or switch instead, so it isn’t checked as a package file.</td>
 <td><code dir="auto">unsafe-path</code></td>
 </tr>
 <tr>
@@ -448,6 +448,10 @@ plugin formats. Native hooks are selected by <code dir="auto">event</code> alone
 or it is the first element and starts with <code dir="auto">.</code>, and it does not start
 with <code dir="auto">-</code>), that file must exist inside the package. The first such
 element is the hook’s source file.</li>
+<li>Paths read the same on every OS: <code dir="auto">\</code> separates path parts, so
+<code dir="auto">hooks\start.ps1</code> and <code dir="auto">hooks/start.ps1</code> name the same file. An element
+that starts with <code dir="auto">/</code>, <code dir="auto">\</code> or a drive such as <code dir="auto">C:</code> names a program on the
+host, not a package file.</li>
 <li>Two hooks may not name the same source file (<code dir="auto">duplicate-hook-source</code>).</li>
 <li>Native hook commands get no placeholder substitution: Muse Code rewrites
 exactly one argv element, the one that spells the relative path declared
