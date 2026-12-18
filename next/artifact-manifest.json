@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "snapshot": {
     "schemaVersion": 1,
-    "sourceCommit": "53b2859804bd737555f95d7db5c1e9d7b546e45e",
+    "sourceCommit": "af1ac89233a34e7caa4506096cd1a74c20196ed3",
     "sourceDirty": false,
-    "renderedCommit": "53b2859804bd737555f95d7db5c1e9d7b546e45e",
-    "sourceDateEpoch": 1797602492,
+    "renderedCommit": "af1ac89233a34e7caa4506096cd1a74c20196ed3",
+    "sourceDateEpoch": 1797604065,
     "schemaFingerprint": "sha256:fff922a33e753ce1d973bdc45aca9168fd53314c5ad3d2b30a767f4241585b3e",
     "status": "developer-preview",
     "docsVersion": "next",
@@ -80,7 +80,7 @@
     },
     {
       "path": "build-meta.json",
-      "sha256": "2d1c3bdc1220bc4e12d854d2a2298dc5df2fd3a53e73fbd890ff5b5cfa517077"
+      "sha256": "2aeb04356952e6029156ebe45bd46a84f6e1c476178f19345e495c0309141e1d"
     },
     {
       "path": "compatibility/index.html",
@@ -5564,7 +5564,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "8d61b604454601eb85bcd1ba41f94caaf2ab87c79cee341cf9b4542a6341e765"
+      "sha256": "8a5712ad789a8f35a127d29a1ff3c92a01f0137711b78bb2ce07851d61680bdd"
     },
     {
       "path": "openapi/msp.openapi.yaml",
@@ -10731,6 +10731,10 @@
       "sha256": "37855a92ffb6a3495d47869958ec4492527f24a23132333619093f8981165d7e"
     },
     {
+      "path": "pagefind/fragment/en_f2e160f.pf_fragment",
+      "sha256": "c34745424fc39ddebaeae3082dd03490d7da6b2f0841ee6d1a1b6050d3d24975"
+    },
+    {
       "path": "pagefind/fragment/en_f317959.pf_fragment",
       "sha256": "edf1c9fdfda988e6ad389d2cf68b4844985d86d83775ed6ad377e1468d24a6d0"
     },
@@ -11035,10 +11039,6 @@
       "sha256": "25ec047f7d442821d398fc582800ec30597b0ab7e9462290e09c3b734c459e1b"
     },
     {
-      "path": "pagefind/fragment/en_ff39cc4.pf_fragment",
-      "sha256": "2720a34cb801d96e57ca937f6603e9bf2b496d687596524130e1722710f5d7ae"
-    },
-    {
       "path": "pagefind/fragment/en_ff4c7ba.pf_fragment",
       "sha256": "5485207bc8dda0c5b5ee8205dcbcaa20f6deabe8b53f2b8ecdb845bbd1e4124b"
     },
@@ -11091,8 +11091,8 @@
       "sha256": "0961cbecf1669cf43d264f955ccc9f70c3c2211195f7b04e0ee352d29657e2bd"
     },
     {
-      "path": "pagefind/index/en_5cf4d77.pf_index",
-      "sha256": "5c20c5d379d6a55fbf7f4bf83de4cfa3b57814201cbd744b2782ae19de7ad00f"
+      "path": "pagefind/index/en_44cf37b.pf_index",
+      "sha256": "1d24f8b8eaf1fd94f96f81a46a974335a3cae5788537a4c0e7edc3ecd413e16c"
     },
     {
       "path": "pagefind/index/en_5e9aacc.pf_index",
@@ -11135,10 +11135,6 @@
       "sha256": "cba12cf68872b858fc232ef65f6d4e09c7203de4603d772e37bdaae6da738998"
     },
     {
-      "path": "pagefind/index/en_87f63a3.pf_index",
-      "sha256": "d41c5d35d8006c590e649ec320b4a8df0f147b64771a02f05f2557d3c8de09fe"
-    },
-    {
       "path": "pagefind/index/en_8b9349b.pf_index",
       "sha256": "60e02be8d38fc9342756710ae2b7ed22a103e3cfe6add87e429cf3001e288b9c"
     },
@@ -11169,6 +11165,10 @@
     {
       "path": "pagefind/index/en_c2ecd72.pf_index",
       "sha256": "a1524fbf9c6f57ab0284f75baebea17f070d1cfbaf7b011e33e4b1958259fef6"
+    },
+    {
+      "path": "pagefind/index/en_c9fcf22.pf_index",
+      "sha256": "050c69df75792ce769ab17fee9eaddd2ffff4757b7ebec76f36df8a9f1f27f96"
     },
     {
       "path": "pagefind/index/en_ceead4c.pf_index",
@@ -11212,7 +11212,7 @@
     },
     {
       "path": "pagefind/pagefind-entry.json",
-      "sha256": "9c01fb8c6dee45a8e5c7cb95651985a5ba94adde4d1415dadc933ec4230f6919"
+      "sha256": "00b55e89420dce860bdf413cc864f93b1560759ce7207d44d625de0ce3b500d0"
     },
     {
       "path": "pagefind/pagefind-highlight.js",
@@ -11239,8 +11239,8 @@
       "sha256": "78115e3651f11d29f03a1f3eb2776a7901c22532bdfa23b7ae73c693c0867bda"
     },
     {
-      "path": "pagefind/pagefind.en_4f20db3352.pf_meta",
-      "sha256": "a0c2c4d40f0d8248ce99a8a678981851e2adee5f7475e9842f462d9d679affb7"
+      "path": "pagefind/pagefind.en_8de9b0add4.pf_meta",
+      "sha256": "33f4c19b9d1df7318b7d01ef00fd9970a90730a8bac1fdee810d9c4ca9798825"
     },
     {
       "path": "pagefind/pagefind.js",
