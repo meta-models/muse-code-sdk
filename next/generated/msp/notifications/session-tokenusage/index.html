@@ -134,6 +134,13 @@ backward.</p>
 <td>The provider safety filter’s refusal details: present exactly when <code dir="auto">finishReason</code> is <code dir="auto">content_filter</code> on a completion recorded by a host build that records this member. An older completion serves none: absent means unknown, never “no output”. Additive-optional: absent on every other completion.</td>
 </tr>
 <tr>
+<td><code dir="auto">reportedModelId</code></td>
+<td><code dir="auto">string</code></td>
+<td></td>
+<td>optional</td>
+<td>The serving model ID reported by the HTTP provider on this response (for example Responses <code dir="auto">response.model</code>, Anthropic <code dir="auto">message.model</code>, or Gemini <code dir="auto">modelVersion</code>), trimmed; absent when blank. Distinct from <code dir="auto">modelId</code> (the requested/catalog model used for billing and pricing), so alias routes such as <code dir="auto">muse-next</code> preserve both what was requested and which underlying model answered. Absent on older records and when the provider reported no model; never back-filled from <code dir="auto">modelId</code>.</td>
+</tr>
+<tr>
 <td><code dir="auto">sessionId</code></td>
 <td><code dir="auto">string</code></td>
 <td></td>

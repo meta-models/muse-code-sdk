@@ -7603,6 +7603,9 @@ components:
         refusal:
           "$ref": "#/components/schemas/TokenUsageRefusal"
           description: "The provider safety filter's refusal details: present\nexactly when `finishReason` is `content_filter` on a completion\nrecorded by a host build that records this member. An\nolder completion serves none: absent means unknown, never \"no output\".\nAdditive-optional: absent on every other completion."
+        reportedModelId:
+          description: "The serving model ID reported by the HTTP provider on this response\n(for example Responses `response.model`, Anthropic `message.model`, or\nGemini `modelVersion`), trimmed; absent when blank. Distinct from\n`modelId` (the requested/catalog model used for billing and pricing),\nso alias routes such as `muse-next` preserve both what was requested\nand which underlying model answered. Absent on older records and when\nthe provider reported no model; never back-filled from `modelId`."
+          type: string
         sessionId:
           description: "The owning session."
           type: string
