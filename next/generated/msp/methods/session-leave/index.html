@@ -95,6 +95,13 @@
 <td>Client-minted UUIDv7 command identity.</td>
 </tr>
 <tr>
+<td><code dir="auto">force</code></td>
+<td><code dir="auto">boolean</code></td>
+<td>Experimental</td>
+<td>optional</td>
+<td>Experimental: run every step of a stop-leave, tolerating the journal writes a gone client cannot acknowledge, then release the writer lease and unload the session; it stops whatever <code dir="auto">stop</code> says. A connection that did not opt into <code dir="auto">experimentalApi</code> is refused <code dir="auto">experimentalRequired</code>. Omitted is <code dir="auto">false</code>.</td>
+</tr>
+<tr>
 <td><code dir="auto">sessionId</code></td>
 <td><code dir="auto">string</code></td>
 <td></td>

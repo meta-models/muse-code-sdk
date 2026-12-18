@@ -363,7 +363,7 @@ frontmatter keys are read: <code dir="auto">description</code> (shown in the com
 <code dir="auto">$ARGUMENTS</code> is replaced by whatever the user typed after the command.
 Other keys on a command entry are ignored without a diagnostic.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="hooks">Hooks</h3><a class="sl-anchor-link" href="#hooks"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Hooks”</span></a></div>
-<p>A hook entry accepts exactly the eight fields below. Any other key is an
+<p>A hook entry accepts exactly the nine fields below. Any other key is an
 error (<code dir="auto">unsupported-field</code>), including <code dir="auto">matcher</code>, which belongs to other
 plugin formats. Native hooks are selected by <code dir="auto">event</code> alone.</p>
 <table>
@@ -432,6 +432,13 @@ plugin formats. Native hooks are selected by <code dir="auto">event</code> alone
 <td>no</td>
 <td>Must be exactly <code dir="auto">["skills.v1"]</code> and is allowed only on a foreground (<code dir="auto">async</code> false) <code dir="auto">UserPromptSubmit</code> or <code dir="auto">PostToolUse</code> hook. Declares that the hook may return <code dir="auto">selectedSkills</code> in its JSON output.</td>
 <td><code dir="auto">[]</code></td>
+</tr>
+<tr>
+<td><code dir="auto">platforms</code></td>
+<td>array of strings</td>
+<td>no</td>
+<td>The operating systems the hook runs on: one or more of <code dir="auto">linux</code>, <code dir="auto">macos</code> and <code dir="auto">windows</code>, lower case. Muse Code keeps the hook only when the current OS is listed; a hook for another OS is still fully validated, so the manifest is valid or invalid the same way everywhere. An empty array, a non-array value or a non-string element is <code dir="auto">invalid-manifest-schema</code>. Any other name (including <code dir="auto">Linux</code> or <code dir="auto">darwin</code>) makes that one hook inert on every OS, with one <code dir="auto">unsupported-capability</code> warning. Muse Code releases before this field reject it as <code dir="auto">unsupported-field</code>, so a plugin that uses it doesn’t install there.</td>
+<td>none (the hook runs on every OS)</td>
 </tr>
 </tbody>
 </table>
