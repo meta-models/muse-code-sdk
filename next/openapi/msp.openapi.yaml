@@ -10080,6 +10080,9 @@ components:
         terminal:
           "$ref": "#/components/schemas/TurnTerminal"
           description: "The child's terminal, turn vocabulary."
+        totalTokens:
+          description: "The attempt's counted-once token total: its recorded prompt total\n(the input tokens when none was recorded) plus its output tokens,\nfrom the same usage as `usage`; absent until that usage is recorded."
+          type: integer
         usage:
           "$ref": "#/components/schemas/TokenUsage"
           description: "The child's observed usage, when recorded."
