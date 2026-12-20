@@ -134,7 +134,7 @@
 <td><code dir="auto">string</code></td>
 <td>Experimental</td>
 <td>optional</td>
-<td>The folder the client was launched in, as on <code dir="auto">session/start</code>: when this load runs the session in a worktree, the host hides it from the session’s sandbox unless the session’s folder is that folder or lies inside it, in place of the recorded root. With <code dir="auto">workspaceRoot</code> and no <code dir="auto">worktree</code> ask it must name the same folder. Explicit <code dir="auto">null</code> is invalid params. <strong>Experimental, served only by the per-run host a TUI run starts, to the TUI that started it</strong> (<code dir="auto">session/resume.cwd</code>).</td>
+<td>The folder the client was launched in, as on <code dir="auto">session/start</code>: when this load runs the session in a worktree, the host hides it from the session’s sandbox unless the session’s folder is that folder or lies inside it, in place of the recorded root. With <code dir="auto">workspaceRoot</code> and no <code dir="auto">worktree</code> ask it must name the same folder. Explicit <code dir="auto">null</code> is invalid params. <strong>Experimental, served only by a TUI run’s own host, to that run’s own TUI</strong> (<code dir="auto">session/resume.cwd</code>).</td>
 </tr>
 <tr>
 <td><code dir="auto">excludeItems</code></td>
