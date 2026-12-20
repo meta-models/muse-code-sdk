@@ -77,7 +77,9 @@ with <code dir="auto">MUSE_EXPERIMENTAL_MODEL_FALLBACK=on</code> in its environm
 served configuration turns it on. With it off, the host ignores
 <code dir="auto">modelFallback</code> on start, resume and fork, answers <code dir="auto">session/setModelFallback</code>
 with <code dir="auto">-32601</code> (<code dir="auto">methodNotFound</code>, as for any method it doesn’t serve) and
-leaves <code dir="auto">modelFallback</code> out of the session snapshot.</p></div></aside>
+leaves <code dir="auto">modelFallback</code> out of the session snapshot.</p><p>Model fallback runs only in sessions served over MSP (<code dir="auto">muse serve</code>, or the
+terminal app when it uses its MSP client). A terminal app running sessions
+directly, without its MSP client, does not apply it.</p></div></aside>
 <p>A model fallback policy names, for each model a session might run on, the
 model to switch to when that model fails for a recognized reason. The switch
 keeps the session going instead of ending the turn on an error.</p>
@@ -132,7 +134,9 @@ nothing.</p>
 first, and the switch happens at the next turn retry, inside the turn’s
 existing retry budget, so a switch spends one of those retries. A failure the
 retries recover never switches. Only the session’s own turns switch:
-subagents, side chats and background runs never do.</p>
+subagents, side chats and background runs never do. A turn that has already given its
+final answer, or has run provider-hosted tool work such as a hosted web
+search, doesn’t switch either.</p>
 <p>Some failures never switch, whatever the policy says, because a different
 model would not fix them: billing and account quota, authentication and
 permission errors, a request that is invalid, and a conversation too long for
@@ -185,14 +189,19 @@ next new session.</p>
 <li>A trigger name the host doesn’t know is ignored.</li>
 <li>A value other than <code dir="auto">"auto"</code> or <code dir="auto">"off"</code> (for example <code dir="auto">"ask"</code>, or <code dir="auto">true</code>)
 acts as <code dir="auto">"off"</code>.</li>
-<li>Neither is refused. Both are kept exactly as sent: the host saves them,
-echoes them back and copies them on a fork.</li>
+<li>Neither is refused. The host saves any value other than <code dir="auto">"auto"</code> exactly as
+sent, copies it on a fork and returns it in
+<code dir="auto">session/modelFallbackChanged</code>. The snapshot’s <code dir="auto">triggers</code> lists only the
+four known triggers (an unknown value shown as sent) and never an unknown
+name. An explicit <code dir="auto">"auto"</code> is not saved, since it is the default.</li>
 <li>A <code dir="auto">triggers</code> member that isn’t an object is ignored, as if absent, so
 <code dir="auto">models</code> still applies.</li>
 </ul>
-<p>Names are never converted between spellings. The protocol uses <code dir="auto">rateLimit</code>
-and the settings file uses <code dir="auto">rate_limit</code>, but a name the host doesn’t know is
-stored in whatever spelling the client used. So if a client sets a trigger a
-later release adds, using the other layer’s spelling, that later release may
-not see the setting and runs the trigger as <code dir="auto">"auto"</code>. Set known triggers in
-the spelling of the layer you write to.</p></div><footer class="sl-flex astro-xhxjzfa7"><div class="meta sl-flex astro-xhxjzfa7"></div><div class="pagination-links print:hidden astro-jgq3vlii" dir="ltr"><a href="../../../guides/msp-concepts/fold-model/" rel="prev" class="astro-jgq3vlii"><svg aria-hidden="true" class="astro-jgq3vlii astro-n5k4ipy7" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;"><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span class="astro-jgq3vlii">Previous<br class="astro-jgq3vlii"><span class="link-title astro-jgq3vlii">The item-revision fold model</span></span></a><a href="../../../guides/msp-wire/" rel="next" class="astro-jgq3vlii"><svg aria-hidden="true" class="astro-jgq3vlii astro-n5k4ipy7" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;"><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span class="astro-jgq3vlii">Next<br class="astro-jgq3vlii"><span class="link-title astro-jgq3vlii">MSP wire-level implementer&#39;s guide</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
+<p>Names are never converted between spellings. The host stores a name it
+doesn’t know exactly as it was sent, and its records spell trigger names in
+snake case, which is also how a later release reads them. So a multi-word
+trigger that a client sends in the protocol’s camel case before the host knows
+it (for example <code dir="auto">contextOverflow</code>) is missed by the later release that adds
+<code dir="auto">context_overflow</code>, which runs that trigger as <code dir="auto">"auto"</code>. The settings file’s
+snake case has no such gap. Known triggers are unaffected: use each layer’s
+own spelling for them.</p></div><footer class="sl-flex astro-xhxjzfa7"><div class="meta sl-flex astro-xhxjzfa7"></div><div class="pagination-links print:hidden astro-jgq3vlii" dir="ltr"><a href="../../../guides/msp-concepts/fold-model/" rel="prev" class="astro-jgq3vlii"><svg aria-hidden="true" class="astro-jgq3vlii astro-n5k4ipy7" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;"><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span class="astro-jgq3vlii">Previous<br class="astro-jgq3vlii"><span class="link-title astro-jgq3vlii">The item-revision fold model</span></span></a><a href="../../../guides/msp-wire/" rel="next" class="astro-jgq3vlii"><svg aria-hidden="true" class="astro-jgq3vlii astro-n5k4ipy7" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;"><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span class="astro-jgq3vlii">Next<br class="astro-jgq3vlii"><span class="link-title astro-jgq3vlii">MSP wire-level implementer&#39;s guide</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
