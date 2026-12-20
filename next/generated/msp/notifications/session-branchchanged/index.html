@@ -96,6 +96,13 @@ observation landed.</p>
 <td>The observed branch; <code dir="auto">null</code> on a detached-HEAD observation — a fact, not “unchanged”.</td>
 </tr>
 <tr>
+<td><code dir="auto">commit</code></td>
+<td><code dir="auto">string</code></td>
+<td>Experimental</td>
+<td>optional</td>
+<td>Experimental: the observation’s recorded short commit (12 hex) — a detached HEAD’s short commit when the reference is detached, else the commit the observation recorded (a Sapling workspace has no branch reference, so this is the fact a status bar shows for it). Absent when the observation recorded none, and on older hosts.</td>
+</tr>
+<tr>
 <td><code dir="auto">sessionId</code></td>
 <td><code dir="auto">string</code></td>
 <td></td>
