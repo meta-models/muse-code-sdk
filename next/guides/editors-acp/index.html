@@ -222,7 +222,7 @@ ones you are most likely to want:</p>
 </tr>
 <tr>
 <td><code dir="auto">--trust-workspace</code></td>
-<td>Loads each project’s own skills and rules. Without it, <code dir="auto">muse acp</code> does not load them.</td>
+<td>Loads each project’s own skills and rules, and lets the MCP servers from your Muse Code settings start. Without it, <code dir="auto">muse acp</code> does neither.</td>
 </tr>
 <tr>
 <td><code dir="auto">--no-session-log</code></td>
@@ -238,7 +238,7 @@ ones you are most likely to want:</p>
 </tr>
 </tbody>
 </table>
-<p>For example, these arguments load the project’s skills and rules:</p>
+<p>For example, these arguments load the project’s skills and rules and let the MCP servers from your Muse Code settings start:</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="json"><code><div class="ec-line"><div class="code"><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">args</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">: [</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">acp</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">--trust-workspace</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="&quot;args&quot;: [&quot;acp&quot;, &quot;--trust-workspace&quot;]"><div></div></button></div></figure></div>
 <p>The sandbox options work as they do for <code dir="auto">muse serve</code>. The
 <a href="../host-operations/#security-model">security model</a> section of Host
@@ -489,6 +489,11 @@ cached. Restart the agent when you are online.</li>
 <tr>
 <td>The skills or rules of your project are missing.</td>
 <td><code dir="auto">muse acp</code> loads them only when you trust the workspace.</td>
+<td>Add <code dir="auto">--trust-workspace</code> to the arguments.</td>
+</tr>
+<tr>
+<td>The MCP servers from your Muse Code settings do not start.</td>
+<td><code dir="auto">muse acp</code> starts them only when you trust the workspace.</td>
 <td>Add <code dir="auto">--trust-workspace</code> to the arguments.</td>
 </tr>
 </tbody>

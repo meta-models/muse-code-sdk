@@ -361,7 +361,7 @@ when it cannot. If the sandbox is on but cannot be enforced, the agent’s shell
 commands fail with an environment error rather than run unsandboxed; running
 without the sandbox is the explicit <code dir="auto">--disable-sandbox</code> choice.</p>
 <p><strong>Workspace content.</strong> <code dir="auto">--trust-workspace</code> makes the host load each session
-workspace’s own skills and rules. On the socket daemon trust is per session
+workspace’s own skills and rules, and lets MCP servers start. On the socket daemon trust is per session
 instead: each session’s choice is gated by the daemon’s
 <code dir="auto">--allow-workspace-trust</code> flag and reported in <code dir="auto">session/readLimits</code>. In this
 release the choice is recorded and reported only; socket sessions still run
