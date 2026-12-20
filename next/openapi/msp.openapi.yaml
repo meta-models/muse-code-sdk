@@ -3979,7 +3979,7 @@ components:
       type: string
       x-msp-openness: open
     HistoryPreference:
-      description: "The `history` request preference of `session/resume`. The\nforced values downgrade `anchored` → `inline` → `snapshot` → `none`; under\n`auto` the full rung order is anchoredSnapshot → anchored pending cut →\ninline → snapshot → pending cut → elided snapshot → elided pending cut →\nnone, a pending cut being the snapshot with its `monitorInbox` cut to the\nentries still awaiting delivery."
+      description: "The `history` request preference of `session/resume`. The\nforced values downgrade `anchored` → `inline` → `snapshot` → `none`; under\n`auto` the full rung order is anchoredSnapshot → anchored pending cut →\ninline → snapshot → pending cut → elided snapshot → elided pending cut →\nnone, a pending cut being the snapshot with its `monitorInbox` cut to the\nentries still awaiting delivery plus each task's newest terminal\nnotice."
       enum:
         - auto
         - inline
@@ -8036,7 +8036,7 @@ components:
             "$ref": "#/components/schemas/Item"
           type: array
         monitorInbox:
-          description: "The retained Monitor admissions at this cursor: every admission still awaiting\ndelivery, plus per task the newest 200 non-blank stdout lines and the\nnewest other admission, delivered or not, each with its drain and void\nstamps; a pending cut of the history ladder\ncarries only the entries still awaiting delivery. A current host always\nsends it (empty when no monitor admitted anything); absent means an\nolder host."
+          description: "The retained Monitor admissions at this cursor: every admission still awaiting\ndelivery, plus per task the newest 200 non-blank stdout lines and the\nnewest other admission, delivered or not, each with its drain and void\nstamps; a pending cut of the history ladder\ncarries the entries still awaiting delivery plus each task's newest\nterminal notice, so delivered lines may go missing for that\nattach but an end row never does. A current host sends it, empty when\nno monitor admitted anything, whenever its ledger observed since\ngenesis; absent means an older host or a state restored from\nbytes without the completeness flag (`resumeFactsComplete`), whose partial ledger supports no inference."
           items:
             "$ref": "#/components/schemas/MonitorInboxSnapshotEntry"
           type: array
