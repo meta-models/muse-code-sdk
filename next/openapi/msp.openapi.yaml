@@ -4153,7 +4153,7 @@ components:
           description: "`toolCall`: the model-authored argument JSON, **verbatim**; clients\nparse. Verbatim keeps the fold byte-deterministic and survives\nmodel-emitted almost-JSON."
           type: string
         attachments:
-          description: "`userMessage`: image attachment metadata only — base64 payloads are\nnot echoed back on the view."
+          description: "`userMessage`: attachment metadata only — base64 payloads are not\nechoed back on the view, and `\"document\"` entries go only to\nconnections that negotiated `experimentalApi`."
           items:
             "$ref": "#/components/schemas/MessageAttachment"
           type: array
@@ -4770,7 +4770,7 @@ components:
         - uploadId
       type: object
     MessageAttachment:
-      description: "`userMessage` image attachment metadata: metadata only —\nthe durable bytes live in the log and are reachable on the raw altitude."
+      description: "`userMessage` attachment metadata: metadata only — the\ndurable bytes live in the log and are reachable on the raw altitude.\n`\"document\"` entries go only to connections that negotiated\n`experimentalApi`."
       properties:
         attachmentId:
           description: "This attachment's name, `<itemId>/<n>` — the item's id plus this\nentry's 1-based position in its `attachments` array. Name only: no link form and no byte read\nby id.\n\nSet by the server on every attachment entry it emits, and identical\non live, paging, snapshot and rebuild paths. Optional\nin the schema so older servers stay valid; clients compare and store\nthe whole string and MUST NOT parse it (ADR 42850)."
@@ -4779,10 +4779,10 @@ components:
           description: "Pixel height, when known."
           type: integer
         mediaType:
-          description: "The image media type (e.g. `\"image/png\"`)."
+          description: "The attachment media type (e.g. `\"image/png\"`, or `\"application/pdf\"`\non a `\"document\"` entry)."
           type: string
         type:
-          description: "Attachment type, `\"image\"` in v1 (free string: attachment vocabulary\ngrows additively with the runtime's intake surface)."
+          description: "Attachment type: `\"image\"`, or `\"document\"` on a connection that\nnegotiated `experimentalApi` (free string: attachment vocabulary grows\nadditively with the runtime's intake surface)."
           type: string
         width:
           description: "Pixel width, when known."
