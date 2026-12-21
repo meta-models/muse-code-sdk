@@ -83,7 +83,7 @@ follow you down the page.</p>
 <code dir="auto">@muse-code/sdk-quickstart</code> package and its Python twin — and a Rust port of
 the same journey runs beside them. Each runs against a release-built host:
 the TypeScript journey on every change to the TypeScript SDK and these docs,
-the Python and Rust journeys on every change to their SDKs. It
+the Python and Rust journeys on every change to their SDKs. Each
 asserts what the protocol is specified to do, so every step below is one a
 release-built host satisfies today. If a step ever regresses, the journey
 marks it blocked and fails loudly, and this page gains a caveat saying which
@@ -156,7 +156,7 @@ starts its own.</p>
 <div class="expressive-code"><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="sh"><code><div class="ec-line"><div class="code"><span style="--0:#82AAFF;--1:#3B61B0">cargo</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">add</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">muse-code-sdk@=X.Y.Z</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">serde_json</span></div></div><div class="ec-line"><div class="code"><span style="--0:#82AAFF;--1:#3B61B0">cargo</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">add</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">tokio</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">--features</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">macros,rt</span></div></div><div class="ec-line"><div class="code"><span style="--0:#82AAFF;--1:#3B61B0">cargo</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">add</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">uuid</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">--features</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">v7</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="cargo add muse-code-sdk@=X.Y.Z serde_jsoncargo add tokio --features macros,rtcargo add uuid --features v7"><div></div></button></div></figure></div>
 <p>The snippets below run inside
 <code dir="auto">#[tokio::main(flavor = "current_thread")] async fn main() -> Result&#x3C;(), Box&#x3C;dyn std::error::Error>></code>,
-which these tokio features cover; a plain <code dir="auto">#[tokio::main]</code> also needs
+which these Tokio features cover; a plain <code dir="auto">#[tokio::main]</code> also needs
 <code dir="auto">rt-multi-thread</code>.</p>
 <p>The crate’s version is the Muse Code release it pairs with, so pin it
 exactly. If <code dir="auto">muse</code> updates itself past your pin and that release changed

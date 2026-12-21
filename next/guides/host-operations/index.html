@@ -220,7 +220,7 @@ daemon is one host for many clients: each connection handshakes, opts into
 daemon’s own command line and still applies to every session; what moves
 per session on the socket is workspace trust.</p>
 <p>Each session chooses its trust over the wire
-(<code dir="auto">session/start.limits.workspaceTrusted</code>, experimental). Sessions default
+(<code dir="auto">session/start.limits.workspaceTrusted</code>, experimental). Sessions default to
 untrusted. A session may choose trust only when the daemon was started with
 <code dir="auto">--allow-workspace-trust</code>: without it the choice is refused with <code dir="auto">-32028 limitsAboveMax</code>, naming every axis the choice exceeds, and the connection
 stays up to retry without the choice. In this release the choice is

@@ -94,7 +94,7 @@ input. <code dir="auto">"queue"</code> — the default — parks it:</p>
 <li><code dir="auto">"disposition": "queued"</code> and <code dir="auto">"startedNewTurn": false</code> — nothing is
 running this input yet. It launches when the current turn reaches its
 terminal.</li>
-<li>the ack still carries a <code dir="auto">turnId</code>. That is the <strong>pre-minted</strong> id of the turn
+<li>The ack still carries a <code dir="auto">turnId</code>. That is the <strong>pre-minted</strong> id of the turn
 that <em>will</em> carry this input. Keep it: it is how you name this queued
 submit from now on — to your user, and to the host.</li>
 </ul>
@@ -198,7 +198,7 @@ the complete source of truth. The recipes that need only a real <code dir="auto"
 <a href="../survive-the-host-dying/">surviving a host crash</a>,
 <a href="../list-models-and-switch-mid-session/">switching models mid-session</a> — run end
 to end today.</p>
-<p>Steering a genuinely running turn end-to-end needs a real model behind the
+<p>Steering a genuinely running turn end to end needs a real model behind the
 host, so that arm is not part of the headless run.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="where-the-tested-code-lives">Where the tested code lives</h2><a class="sl-anchor-link" href="#where-the-tested-code-lives"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Where the tested code lives”</span></a></div>
 <p>The runnable source for this page is published in full, comments and all, as
