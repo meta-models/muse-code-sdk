@@ -470,7 +470,7 @@ that output is applied.</p>
 <td><code dir="auto">hookSpecificOutput.decision</code></td>
 <td>object <code dir="auto">{"behavior": "allow" or "deny", "message": "..."}</code></td>
 <td><code dir="auto">PermissionRequest</code></td>
-<td><code dir="auto">allow</code> approves the pending call; <code dir="auto">deny</code> rejects it with <code dir="auto">message</code> as the reason (default <code dir="auto">PermissionRequest hook denied approval</code>). No other keys are allowed in the object.</td>
+<td><code dir="auto">allow</code> approves the pending call, except a call reserved to a person or the configured reviewer, which continues to that reviewer; <code dir="auto">deny</code> rejects it with <code dir="auto">message</code> as the reason (default <code dir="auto">PermissionRequest hook denied approval</code>). No other keys are allowed in the object.</td>
 </tr>
 <tr>
 <td><code dir="auto">decision</code> (top level)</td>
