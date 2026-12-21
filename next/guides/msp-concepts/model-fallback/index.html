@@ -79,7 +79,11 @@ served configuration turns it on. With it off, the host ignores
 with <code dir="auto">-32601</code> (<code dir="auto">methodNotFound</code>, as for any method it doesn’t serve) and
 leaves <code dir="auto">modelFallback</code> out of the session snapshot.</p><p>Model fallback runs only in sessions served over MSP (<code dir="auto">muse serve</code>, or the
 terminal app when it uses its MSP client). A terminal app running sessions
-directly, without its MSP client, does not apply it.</p></div></aside>
+directly, without its MSP client, does not apply it, and with model fallback
+turned on it says so once at startup: “model fallback is inactive in direct
+mode; it needs the MSP client”. Start the terminal app with
+<code dir="auto">MUSE_EXPERIMENTAL_TUI_MSP_CLIENT=on</code> to run its sessions through the MSP
+client.</p></div></aside>
 <p>A model fallback policy names, for each model a session might run on, the
 model to switch to when that model fails for a recognized reason. The switch
 keeps the session going instead of ending the turn on an error.</p>
