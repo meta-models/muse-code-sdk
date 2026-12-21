@@ -104,6 +104,13 @@ or off in any scope through the single
 <td>The idempotency handle (UUIDv7).</td>
 </tr>
 <tr>
+<td><code dir="auto">rowId</code></td>
+<td><code dir="auto">string</code></td>
+<td>Experimental</td>
+<td>optional</td>
+<td>The picked row’s opaque identity, as <code dir="auto">skill/list</code> served it, or as the same-build drawer derived it with the shared skills function for a row the list doesn’t surface. The host narrows the rows <code dir="auto">selector</code> matches in the scope it actually resolves to the row this value names; a value that names no matching row is <code dir="auto">-32032 skillNotFound</code> and writes nothing, and absent keeps the selector-only behavior, ambiguity refusal included. <strong>Experimental</strong> (<code dir="auto">SkillSetActivationParams.rowId</code>): a connection that didn’t opt into <code dir="auto">experimentalApi</code> gets <code dir="auto">experimentalRequired</code>.</td>
+</tr>
+<tr>
 <td><code dir="auto">scope</code></td>
 <td><a href="../../types/skillactivationscope/">SkillActivationScope</a></td>
 <td></td>
