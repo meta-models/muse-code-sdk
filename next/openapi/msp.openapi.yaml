@@ -9473,7 +9473,7 @@ components:
       type: string
       x-msp-openness: closed
     UsageReadResult:
-      description: "`usage/read` result: `{usage?}` — omitted, never `null`, when the host\nhas observed nothing (ADR 32563 D2: truthful absence, no\n\"nothing observed\" error)."
+      description: "`usage/read` result: `{usage?}` — omitted, never `null`, when the host\nhas observed nothing for the current account (ADR 32563 D2: truthful\nabsence, no \"nothing observed\" error; D3 as amended: an account change\ndrops the reading)."
       properties:
         usage:
           "$ref": "#/components/schemas/SubscriptionUsage"

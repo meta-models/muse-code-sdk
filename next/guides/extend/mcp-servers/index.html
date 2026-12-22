@@ -270,8 +270,10 @@ the inherited value:</p>
 <li>A project <code dir="auto">args</code> array replaces the whole user array.</li>
 <li>A project <code dir="auto">env.REGION</code> replaces that one key and keeps the other user
 <code dir="auto">env</code> entries.</li>
-<li>A project can complete a partial user entry, for example add a <code dir="auto">url</code> to an
-entry that only had <code dir="auto">headers</code>.</li>
+<li>A layer that changes <code dir="auto">url</code> supplies the server’s <code dir="auto">headers</code>, and one that
+changes <code dir="auto">command</code>, <code dir="auto">args</code> or <code dir="auto">cwd</code> supplies its <code dir="auto">env</code>; inherited values
+are dropped, so credentials never follow a server to a new destination.
+Restating the same destination keeps them.</li>
 <li>A project can flip <code dir="auto">enabled</code>.</li>
 <li>When <code dir="auto">type</code> is omitted, the final <code dir="auto">command</code> or <code dir="auto">url</code> decides the transport.</li>
 </ul>
