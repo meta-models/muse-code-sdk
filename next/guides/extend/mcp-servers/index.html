@@ -179,13 +179,13 @@ refuses to start and names the file:</p><div class="expressive-code"><figure cla
 <td><code dir="auto">startup_timeout_sec</code></td>
 <td>number</td>
 <td><code dir="auto">30</code></td>
-<td>Budget, in seconds, for the initialize handshake and for each initial list of tools, resources and prompts.</td>
+<td>Budget, in seconds, for the initialize handshake and for the initial tool list.</td>
 </tr>
 <tr>
 <td><code dir="auto">tool_timeout_sec</code></td>
 <td>number</td>
 <td><code dir="auto">300</code></td>
-<td>Budget, in seconds, for each tool call, resource read and prompt fetch. A slower call is reported to the model as a failure.</td>
+<td>Budget, in seconds, for each tool call. A slower call is reported to the model as a failure.</td>
 </tr>
 </tbody>
 </table>
