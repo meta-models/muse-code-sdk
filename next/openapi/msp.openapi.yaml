@@ -4287,6 +4287,9 @@ components:
         label:
           description: "`hookRun`: capped display label."
           type: string
+        localTrim:
+          description: "`compaction`: completed items only — `true` when the installed record\nis the runtime's local-trim rescue; absent otherwise, never `false`."
+          type: boolean
         message:
           description: "`workflow`: the reconciled terminal message, set on completion."
           type: string
