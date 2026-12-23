@@ -24,6 +24,7 @@ started passing and now needs promoting.
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import os
 import sys
@@ -39,24 +40,36 @@ from .segments import format_report
 
 def main(argv: list[str]) -> int:
     """The CLI: parse, run the selected mode, print the report."""
-
-    def argument(name: str) -> str | None:
-        if name not in argv:
-            return None
-        index = argv.index(name)
-        return argv[index + 1] if index + 1 < len(argv) else None
-
-    muse_bin = argument("--bin") or os.environ.get("MUSE_BIN") or ""
+    parser = argparse.ArgumentParser(
+        prog="python -m quickstart_journey",
+        description="Run the Python quickstart journey against a muse host.",
+    )
+    parser.add_argument(
+        "--bin",
+        help="path to a muse binary (or set MUSE_BIN to an installed one, "
+        "or to a release build of the host)",
+    )
+    # The sync rerun only exists in the provider-configured mode, so the
+    # two flags can't combine. Refusing the pair (and any flag this program
+    # doesn't know) matters here: silently running the other mode would
+    # hand the reader a green report for a run they didn't ask for.
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--no-provider",
+        action="store_true",
+        help="run the credential-free degradation path instead",
+    )
+    mode.add_argument(
+        "--sync",
+        action="store_true",
+        help="run the same steps on the blocking SyncMuseClient wrapper",
+    )
+    args = parser.parse_args(argv)
+    muse_bin = args.bin or os.environ.get("MUSE_BIN") or ""
     if not muse_bin:
-        sys.stderr.write(
-            "usage: python -m quickstart_journey --bin <path-to-muse-binary>"
-            " [--no-provider] [--sync]\n"
-            "       (or set MUSE_BIN to an installed `muse` binary, or to a"
-            " release build of the host)\n"
-        )
-        return 2
+        parser.error("--bin is required unless MUSE_BIN is set")
 
-    if "--sync" in argv:
+    if args.sync:
         sync_result = run_configured_sync_journey(muse_bin)
         sys.stdout.write(format_report(sync_result.report) + "\n")
         sys.stdout.write(
@@ -67,7 +80,7 @@ def main(argv: list[str]) -> int:
         )
         return 0 if sync_result.report.ok else 1
 
-    if "--no-provider" in argv:
+    if args.no_provider:
         report = asyncio.run(run_journey(JourneyOptions(muse_bin=muse_bin)))
         sys.stdout.write(format_report(report) + "\n")
         sys.stdout.write(

@@ -107,7 +107,7 @@ def test_import_derived_fingerprints_agree_with_the_derivation() -> None:
     expected_stable = _derived_fingerprint("stable")
     assert generated.SCHEMA_FINGERPRINT == expected_stable, (
         "generated muse_code_msp disagrees with the stable derivation; "
-        "rerun scripts/gen-msp-py.sh"
+        "rerun scripts/regen-msp-pins.sh"
     )
     assert facade.EXPECTED_SCHEMA_FINGERPRINT == expected_stable, (
         "muse_code.EXPECTED_SCHEMA_FINGERPRINT is not the generated stable value"
@@ -116,7 +116,7 @@ def test_import_derived_fingerprints_agree_with_the_derivation() -> None:
         "experimental"
     ), (
         "generated muse_code_msp.experimental disagrees with the "
-        "experimental derivation; rerun scripts/gen-msp-py.sh"
+        "experimental derivation; rerun scripts/regen-msp-pins.sh"
     )
 
 
@@ -139,7 +139,7 @@ def test_required_host_version_binds_to_the_host_crate() -> None:
     generated = _import_generated()
     assert generated.REQUIRED_HOST_VERSION == crate_version, (
         "generated muse_code_msp is stale against the host crate version; "
-        "rerun scripts/gen-msp-py.sh"
+        "rerun scripts/regen-msp-pins.sh"
     )
 
 

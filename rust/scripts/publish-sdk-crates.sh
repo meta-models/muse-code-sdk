@@ -60,7 +60,8 @@
 # set, build-time fingerprint inputs included; the packaged .crate passes the
 # external-audience text check, every file of it (the check npm and PyPI
 # run); `cargo publish --dry-run`; and a standalone copy laid out like the
-# mirror's `rust/` folder, with no workspace above it, packages cleanly.
+# mirror's `rust/` folder, with no workspace above it, packages cleanly and
+# compiles its examples.
 #
 # Environment:
 #   CARGO           cargo to run; defaults to cargo on PATH. Network policy
@@ -467,7 +468,8 @@ ok "cargo publish --dry-run passes"
 # Gate 8 — the crate as the mirror holds it. A standalone copy laid out like
 # the mirror's rust/ folder, with no workspace above it, must package: any
 # workspace inheritance (`[lints] workspace = true` included) or path
-# dependency fails here, not after the first publish.
+# dependency fails here, not after the first publish. Its examples must
+# compile there too, so one can't read a file outside the crate.
 # ---------------------------------------------------------------------------
 step "gate: standalone mirror layout"
 STANDALONE="$WORKDIR/mirror/rust/clients/sdk-rs"
@@ -485,6 +487,15 @@ done
 (cd "$STANDALONE" && "$CARGO" package --allow-dirty --manifest-path "$STANDALONE/Cargo.toml") ||
   die "a standalone copy laid out like the mirror's rust/ folder does not package (output above); no workspace inheritance or path dependency may remain"
 ok "a standalone copy packages cleanly"
+
+# Packaging doesn't promise the examples compile, and an example that
+# includes a file outside the crate (a spec, say) is green in this tree and
+# broken for everyone who downloads the package. Compiling them in the
+# standalone copy is the check that used to be a text scan in
+# check-crate-spec-boundary.sh (#150811).
+(cd "$STANDALONE" && "$CARGO" test --examples --no-run --manifest-path "$STANDALONE/Cargo.toml") ||
+  die "the standalone copy's examples do not compile (output above); an example may not read a file outside the crate"
+ok "the standalone examples compile"
 
 echo ""
 if [[ "$MODE" == "build-only" ]]; then

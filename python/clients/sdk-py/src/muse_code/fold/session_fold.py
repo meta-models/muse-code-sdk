@@ -321,8 +321,9 @@ class ApprovalReviewingNotice:
     was presented, and no decision is open until ``approval/requested``
     releases it (or ``approval/resolved`` settles it) on the same id. A
     repeat of a reviewing cursor already seen is an
-    :class:`IgnoredStaleFrame` instead, so it can't take back a released
-    card.
+    :class:`IgnoredStaleFrame` instead, unless that cursor withdrew a
+    restored opening, which a replay can serve before its review: then the
+    repeat withdraws it again.
     """
 
     approval_id: str
@@ -361,8 +362,10 @@ class IgnoredStaleFrame:
     ``turn/retracted`` for a turn the fold has not seen; an
     ``approval/updated`` for an approval it never saw requested (or whose
     entry a resolution or a review retraction already deleted); an
-    ``approval/requested`` whose opening cursor a retraction took back, or
-    an ``approval/reviewing`` that repeats a cursor already applied, names
+    ``approval/requested`` whose opening cursor a retraction took back for
+    good (a provisional one restores instead), or an ``approval/reviewing``
+    that repeats a cursor already applied without a restored opening behind
+    it, names
     a settled approval, or carries no string cursor; or a redelivered
     ``approval/requested`` / ``userInput/requested`` for an approval/prompt
     that already has its durable terminal; or a ``userInput/requested``
@@ -960,9 +963,13 @@ class SessionFold:
         #.
         if approval_id in self._resolved_approvals:
             return IgnoredStaleFrame("approval/requested", approval_id)
-        # An opening a retraction took back doesn't present the card again;
-        # the release carries its own cursor.
-        if not self._presentations.note_requested(approval_id, params.get("viewCursor")):
+        # An opening a review retracted for good doesn't present the card
+        # again, while this notification is what restores a provisional one
+        # whose request overtook the review. Settled stays ahead of both
+        # above, since a folded terminal has no second resolution coming.
+        if not self._presentations.note_requested(
+            approval_id, params.get("viewCursor"), "view"
+        ):
             return IgnoredStaleFrame("approval/requested", approval_id)
         # A re-request REPLACES the entry, `latest_update` included: a
         # re-issued request already embodies the latest refresh,
@@ -979,7 +986,8 @@ class SessionFold:
         # `reviewStarted` update stale, since an update never opens one — so
         # only this frame retracts, and a bare start update from an old
         # server leaves the card where it is. A settled approval has nothing
-        # to withdraw, and the ledger rejects a repeat.
+        # to withdraw, and the ledger rejects a repeat with no
+        # restored opening behind it.
         approval_id = str(params["approvalId"])
         if approval_id in self._resolved_approvals or not (
             self._presentations.note_reviewing(approval_id, params.get("viewCursor"))

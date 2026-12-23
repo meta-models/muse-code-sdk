@@ -1330,7 +1330,11 @@ async def test_a_server_request_only_opening_is_retracted_before_its_task_runs()
     # opening; the main journey can't prove that, because the fold already
     # recorded its cursor. The decide coroutine also doesn't start until
     # the loop yields, so a retraction read in between means the handler
-    # never sees the card at all.
+    # never sees the card at all. This change reverses what this arm used to
+    # assert about the notification: it called v:3 stale in either form and
+    # waited for a distinct release, which is exactly how an inverted
+    # release stranded the card. The retraction still takes the opening
+    # back, and the ordered stream's own v:3 restores it.
     transport, session, _minted = wired()
     seen: List[Params] = []
 
@@ -1340,7 +1344,7 @@ async def test_a_server_request_only_opening_is_retracted_before_its_task_runs()
 
     session.on_approval(handler)
     first = session.apply(
-        {"method": "approval/request", "params": approval_requested()["params"]}
+        {"method": "approval/request", "params": escalated_release("v:3")["params"]}
     )
     assert session.fold.pending_approvals() == [], "the server request lists nothing"
     session.apply(approval_reviewing(viewCursor="v:2"))
@@ -1349,16 +1353,14 @@ async def test_a_server_request_only_opening_is_retracted_before_its_task_runs()
     assert transport.writes == []
     await settled_io(first.io)
 
-    session.apply({"method": "approval/request", "params": approval_requested()["params"]})
-    assert session.apply(approval_requested()).fold == IgnoredStaleFrame(
-        "approval/requested", "a-1"
-    )
+    session.apply({"method": "approval/request", "params": escalated_release("v:3")["params"]})
     await pump()
-    assert seen == [], "the stale opening asks nothing in either form"
+    assert seen == [], "a request repeat can't restore its own opening"
 
     release = session.apply(escalated_release("v:3"))
+    assert isinstance(release.fold, ApprovalPending), "the notification restores v:3"
     await wait_for_writes(transport, 1)
-    assert len(seen) == 1, "only the release asks"
+    assert len(seen) == 1, "the restored opening asks once"
     assert seen[0]["judgeEscalated"] is True
     assert seen[0]["reviewerReason"] == REVIEW_REASON
     assert sent_params(transport, 0)["choiceId"] == "deny"
@@ -1542,9 +1544,11 @@ async def test_a_cursor_less_opening_presents_and_a_cursor_less_reviewing_cant_r
 async def test_a_server_request_only_opening_nobody_answered_is_taken_back() -> None:
     # The TypeScript twin's other half: the router records the opening before
     # the handler check, so an opening that arrived with no handler registered
-    # is still one a retraction can take back.
+    # is still one a retraction can take back. This change reverses the
+    # notification's verdict here too, for the reason the arm above gives:
+    # the stream's own v:3 restores the opening instead of reading as stale.
     transport, session, _minted = wired()
-    session.apply({"method": "approval/request", "params": approval_requested()["params"]})
+    session.apply({"method": "approval/request", "params": escalated_release("v:3")["params"]})
     assert session.fold.pending_approvals() == [], "the server request lists nothing"
     session.apply(approval_reviewing(viewCursor="v:2"))
 
@@ -1555,17 +1559,15 @@ async def test_a_server_request_only_opening_nobody_answered_is_taken_back() -> 
         return ApprovalDecisionInput(choice_id="deny")
 
     session.on_approval(handler)
-    session.apply({"method": "approval/request", "params": approval_requested()["params"]})
-    assert session.apply(approval_requested()).fold == IgnoredStaleFrame(
-        "approval/requested", "a-1"
-    )
+    session.apply({"method": "approval/request", "params": escalated_release("v:3")["params"]})
     await pump()
-    assert seen == [], "the stale opening asks nothing in either form"
+    assert seen == [], "a request repeat can't restore its own opening"
     assert transport.writes == []
 
     release = session.apply(escalated_release("v:3"))
+    assert isinstance(release.fold, ApprovalPending), "the notification restores v:3"
     await wait_for_writes(transport, 1)
-    assert len(seen) == 1, "only the release asks"
+    assert len(seen) == 1, "the restored opening asks once"
     assert seen[0]["judgeEscalated"] is True
     assert seen[0]["reviewerReason"] == REVIEW_REASON
     assert sent_params(transport, 0)["choiceId"] == "deny"
@@ -1576,9 +1578,11 @@ async def test_a_server_request_only_opening_nobody_answered_is_taken_back() -> 
 @pytest.mark.asyncio
 async def test_a_release_claimed_on_the_wire_sends_nothing_once_our_decide_closes_it() -> None:
     # The server emitted the reviewing/release pair before our decide reached
-    # it, so the release claims a second handler while the ack is still out.
-    # A `terminal: true` ack then closes the whole approval, and the open
-    # answer must be rechecked against that record before it sends.
+    # it. This change makes the release wait for that decide the way a stage
+    # update already did, since the ack may settle the very stage it would
+    # ask about, so a `terminal: true` ack means no second ask at all. This
+    # reverses the arm's old timing on purpose; its promise, no second
+    # decide for a closed approval, only gets stronger.
     transport, session, _minted = wired()
     seen: List[Params] = []
     failures: List[ApprovalFailure] = []
@@ -1599,7 +1603,7 @@ async def test_a_release_claimed_on_the_wire_sends_nothing_once_our_decide_close
     session.apply(approval_reviewing(viewCursor="v:2"))
     release = session.apply(escalated_release("v:3"))
     await pump()
-    assert len(seen) == 2, "the release claimed its handler before the ack landed"
+    assert len(seen) == 1, "the release waits for the decide on the wire"
 
     answer(transport, 0, decide_result("mint-0"))  # terminal: true
     await settled_io(first.io)

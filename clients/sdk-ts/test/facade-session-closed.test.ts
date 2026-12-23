@@ -108,3 +108,32 @@ test("#107860 review: a close with no string reason fails the open turn with rea
   s.apply({ method: "session/closed", params: { sessionId: SESSION, viewCursor: null } });
   await assert.rejects(turn.completed, (error) => isClosedFailure(error, "unknown"));
 });
+
+test("#107860 review: a close rejects the turn's items() and deltas() after their buffered values", { timeout: 5_000 }, async () => {
+  const s = session();
+  const turn = s.turn("t-1");
+  s.apply(turnStarted("t-1", "v:1"));
+  const items = turn.items();
+  const deltas = turn.deltas();
+  s.apply({
+    method: "item/started",
+    params: {
+      sessionId: SESSION,
+      sourceRange: SOURCE,
+      viewCursor: "v:2",
+      item: { itemId: "i-1", kind: "agentMessage", revision: 1, sessionId: SESSION, status: "inProgress", turnId: "t-1" },
+    },
+  } as unknown as ViewEvent);
+  s.apply({
+    method: "item/delta",
+    params: { sessionId: SESSION, sourceRange: SOURCE, viewCursor: "v:3", itemId: "i-1", delta: "he", field: "text" },
+  } as unknown as ViewEvent);
+  s.apply(closed("journalError", "v:3"));
+
+  const item = await items.next();
+  assert.equal(item.done, false, "the item folded before the close still comes out");
+  await assert.rejects(items.next(), (error) => isClosedFailure(error, "journalError"));
+  const delta = await deltas.next();
+  assert.equal(delta.done, false, "the delta folded before the close still comes out");
+  await assert.rejects(deltas.next(), (error) => isClosedFailure(error, "journalError"));
+});

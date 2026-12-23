@@ -55,8 +55,8 @@ pub use self::handshake::sandbox::{SandboxAvailability, SandboxUnavailableReason
 
 pub use self::method::approval::{
     ApprovalDecideParams, ApprovalDecideResult, ApprovalListPendingParams,
-    ApprovalListPendingResult, ApprovalModeApplyOutcome, ClientApprovalRule,
-    ClientApprovalRuleState, PolicyRuleOrigin, SessionSetApprovalModeParams,
+    ApprovalListPendingResult, ApprovalModeApplyOutcome, ApprovalRuleSandboxEscalation,
+    ClientApprovalRule, ClientApprovalRuleState, PolicyRuleOrigin, SessionSetApprovalModeParams,
     SessionSetApprovalModeResult,
 };
 
@@ -180,6 +180,7 @@ pub use self::method::model_completed::{
 
 pub use self::method::model_fallback::{
     ModelFallbackCause, ModelFallbackPolicy, ModelFallbackTarget, ModelFallbackTrigger,
+    ModelFallbackTriggerMode, ModelFallbackTriggers,
 };
 
 pub use self::method::plugin::{
@@ -220,7 +221,9 @@ pub use self::method::runtime::model_catalog::{
     UnknownModelReasoningEffortVariants,
 };
 
-pub use self::method::session::{RunningElsewhere, RunningElsewhereOrigin, Session, SessionKind};
+pub use self::method::session::{
+    DiscoveryStatus, RunningElsewhere, RunningElsewhereOrigin, Session, SessionKind,
+};
 
 pub use self::method::session::members::ProbeDegradedReason;
 
@@ -253,7 +256,9 @@ pub use self::method::snapshot::{
     ReasoningEffortState, SnapshotAnchor, SnapshotState, TodoListState, TurnRef, ViewSnapshot,
 };
 
-pub use self::method::subagent::{SubagentListParams, SubagentListResult, SubagentRosterEntry};
+pub use self::method::subagent::{
+    SubagentEffectiveTools, SubagentListParams, SubagentListResult, SubagentRosterEntry,
+};
 
 pub use self::method::task::{
     TaskBackgroundParams, TaskCommandResult, TaskExecutionMode, TaskListEntry, TaskListParams,

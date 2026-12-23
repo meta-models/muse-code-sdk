@@ -61,7 +61,7 @@ impl Handoff {
         lock_notification_overflows(&self.queued_overflows).contains(session_id)
     }
 
-    fn counted(&self) -> HashMap<String, usize> {
+    fn counted(&self) -> HashMap<Arc<str>, usize> {
         lock_session_permits(&self.session_permits).clone()
     }
 
@@ -336,9 +336,72 @@ async fn a_batched_frame_counts_against_its_session_until_its_handler_call_start
     if started.is_none() {
         return Err("the first handler call never started".to_owned());
     }
-    if counted != HashMap::from([("second".to_owned(), 2)]) {
+    if counted != HashMap::from([(Arc::<str>::from("second"), 2)]) {
         return Err(format!(
             "counts while the first call ran: {counted:?}; second's two frames must still count"
+        ));
+    }
+    Ok(())
+}
+
+/// Admitted frames for an active session share one `Arc<str>` key
+/// across the permit map and every live `SessionPermit` instead of copying a
+/// fresh `String` per frame.
+#[test]
+fn admitted_frames_reuse_one_arc_session_id_key_while_held() -> Result<(), String> {
+    const FRAMES: usize = 16;
+    let mut handoff = handoff();
+    handoff.send("noisy", FRAMES)?;
+
+    let map_key = {
+        let held = lock_session_permits(&handoff.session_permits);
+        let (key, count) = held
+            .get_key_value("noisy")
+            .ok_or_else(|| "noisy must hold an entry in session_permits".to_owned())?;
+        if *count != FRAMES {
+            return Err(format!("expected {FRAMES} permits, got {count}"));
+        }
+        // 1 map key + FRAMES queued SessionPermits.
+        if Arc::strong_count(key) != FRAMES + 1 {
+            return Err(format!(
+                "expected {} Arc<str> clones (1 map key + {FRAMES} permits), got {}",
+                FRAMES + 1,
+                Arc::strong_count(key)
+            ));
+        }
+        Arc::clone(key)
+    };
+
+    for idx in 0..FRAMES {
+        let item = handoff
+            .dispatcher
+            .queue
+            .try_recv()
+            .map_err(|error| format!("missing queued frame {idx}: {error}"))?;
+        let NotificationDispatchItem::Notification { permit, .. } = item else {
+            return Err(format!("frame {idx} was unexpectedly an overflow marker"));
+        };
+        let (permit_key, _) = permit
+            .session
+            .as_ref()
+            .ok_or_else(|| format!("frame {idx} permit had no session key"))?;
+        if !Arc::ptr_eq(permit_key, &map_key) {
+            return Err(format!(
+                "frame {idx} allocated a distinct session key instead of reusing the map key"
+            ));
+        }
+    }
+
+    if !handoff.counted().is_empty() {
+        return Err(format!(
+            "dropping all permits must clear session_permits: {:?}",
+            handoff.counted()
+        ));
+    }
+    if Arc::strong_count(&map_key) != 1 {
+        return Err(format!(
+            "only the test's local Arc<str> handle should remain, got {}",
+            Arc::strong_count(&map_key)
         ));
     }
     Ok(())

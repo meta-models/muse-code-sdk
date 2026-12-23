@@ -1,5 +1,7 @@
 // @generated from the MSP stable schema and protocol sources; do not edit by hand.
 
+use super::session::AttentionFlag;
+use super::session::DiscoveryStatus;
 use super::session::NeedsInputReason;
 use super::session::ProbeDegradedReason;
 use super::session::RunningElsewhereOrigin;
@@ -57,6 +59,43 @@ impl SessionStatus {
             Self::NeedsInput => "needsInput",
             Self::Unknown(value) => value,
         }
+    }
+}
+
+impl AttentionFlag {
+    /// The exact wire spelling, including a value from a newer host.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::ApprovalPending => "approvalPending",
+            Self::InputPending => "inputPending",
+            Self::AdmissionPending => "admissionPending",
+            Self::Unknown(value) => value,
+        }
+    }
+}
+
+impl Serialize for AttentionFlag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for AttentionFlag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            "approvalPending" => Self::ApprovalPending,
+            "inputPending" => Self::InputPending,
+            "admissionPending" => Self::AdmissionPending,
+            _ => Self::Unknown(value),
+        })
     }
 }
 
@@ -241,5 +280,44 @@ impl<'de> Deserialize<'de> for ProbeDegradedReason {
     {
         let value = String::deserialize(deserializer)?;
         Ok(Self::from_wire(&value))
+    }
+}
+
+impl DiscoveryStatus {
+    /// The exact wire spelling, including a value from a newer host.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Corrupt => "corrupt",
+            Self::RequiresNewerVersion => "requiresNewerVersion",
+            Self::HoldsNodeRosterRecord => "holdsNodeRosterRecord",
+            Self::Unreadable => "unreadable",
+            Self::Unknown(value) => value,
+        }
+    }
+}
+
+impl Serialize for DiscoveryStatus {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for DiscoveryStatus {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            "corrupt" => Self::Corrupt,
+            "requiresNewerVersion" => Self::RequiresNewerVersion,
+            "holdsNodeRosterRecord" => Self::HoldsNodeRosterRecord,
+            "unreadable" => Self::Unreadable,
+            _ => Self::Unknown(value),
+        })
     }
 }

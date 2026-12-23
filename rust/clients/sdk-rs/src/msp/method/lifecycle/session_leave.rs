@@ -15,6 +15,13 @@ pub struct SessionLeaveParams {
     /// Explicitly cancel unfinished work before leaving. Omitted is `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop: Option<bool>,
+    /// Experimental: run every step of a stop-leave, tolerating the journal
+    /// writes a gone client cannot acknowledge, then release the writer lease
+    /// and unload the session; it stops whatever `stop` says. A connection that
+    /// did not opt into `experimentalApi` is refused `experimentalRequired`.
+    /// Omitted is `false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub force: Option<bool>,
 }
 
 /// The admission-only `session/leave` result.

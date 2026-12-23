@@ -14,6 +14,14 @@ use serde::Serialize;
 pub struct SubagentListParams {
     /// The target session (the parent whose children to list).
     pub session_id: String,
+    /// Asks for each row's `effectiveTools`; absent means `false`, today's
+    /// answer. **Experimental** (`subagent/list.effectiveTools`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include_effective_tools: Option<bool>,
+    /// Asks for each row's `attempts`; absent means `false`, today's answer.
+    /// **Experimental** (`subagent/list.attempts`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include_attempts: Option<bool>,
 }
 
 /// `subagent/list` result: the session's roster rows. Empty only when the
@@ -97,4 +105,47 @@ pub struct SubagentRosterEntry {
     /// observed one. **Additive-optional**: absent until first observation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
+    /// The tools this child actually got at spawn, from the durable grant
+    /// audit on its spawn record. Present only when the call asked for it
+    /// and the spawn carries an audit; historical spawns have none, and
+    /// the host never guesses one. **Experimental**
+    /// (`subagent/list.effectiveTools`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_tools: Option<SubagentEffectiveTools>,
+    /// How many attempts the child has had: the length of its owner
+    /// projection's attempt list, the count the switch-off TUI draws as
+    /// `attempt 1/N` to `attempt N/N · latest`. Present only when the
+    /// call asked for it and the child has an owner projection under the
+    /// session that spawned it. **Experimental** (`subagent/list.attempts`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempts: Option<u32>,
+}
+
+/// One child's effective tool grant: the exact names the child started with,
+/// plus the counts that explain how the request shrank. The names are the
+/// audit's, sorted; a tool staging dropped before Muse saw the definition
+/// simply isn't here, which is what a caller asserts on. It carries no
+/// capability context, configuration epoch, or denied names. **Experimental**
+/// (`subagent/list.effectiveTools`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct SubagentEffectiveTools {
+    /// The work tools the child got, sorted.
+    pub work_tools: Vec<String>,
+    /// The session control tools the child got, sorted.
+    pub session_control_tools: Vec<String>,
+    /// How many work tools the definition asked for. A definition with no
+    /// tool restriction asks for the parent's whole work surface, so this
+    /// counts that surface.
+    pub requested_work_tool_count: u32,
+    /// Requested work tools the parent didn't have, so the child didn't get
+    /// them. This is the silent drop a tracked change exists to show.
+    pub parent_omitted_work_tool_count: u32,
+    /// Work tools the definition's own `disallowedTools` removed.
+    pub definition_denied_work_tool_count: u32,
+    /// Work tools a caller-side cap removed.
+    pub caller_narrowed_work_tool_count: u32,
+    /// Tools, work or session control, that the launch lane hard-denies.
+    pub lane_denied_tool_count: u32,
 }

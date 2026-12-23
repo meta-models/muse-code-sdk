@@ -98,6 +98,9 @@ pub(super) struct SessionState {
     pub(super) event_source_failure: Option<TurnWaitError>,
     // The `session/closed` this session applied; a later claim fails with it.
     pub(super) session_closed: Option<TurnWaitError>,
+    // Closes queued for this session id before its open registered: they
+    // closed the load before this one, so they latch nothing.
+    pub(super) prior_load_closes: usize,
     pub(super) settled_turns: HashMap<String, Turn>,
     pub(super) settled_turn_order: VecDeque<String>,
     pub(super) retired_turns: HashMap<String, Option<String>>,

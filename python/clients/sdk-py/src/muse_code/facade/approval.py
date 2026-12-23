@@ -30,7 +30,7 @@ from muse_code_msp import (
 )
 
 from ..connection.connection import Connection, _CommandDropped
-from ..fold.approval_presentations import ApprovalPresentations
+from ..fold.approval_presentations import ApprovalOpeningSource, ApprovalPresentations
 
 # Every ``approval/decide`` member the guard chain below forwards. Composition
 # alone does not stop drift — the chain is hand-listed — so a regenerated
@@ -106,7 +106,10 @@ ApprovalHandler = Callable[
 """The consumer's decision callback. May be sync or async.
 
 A review can take a presented card back and hand the same requirement back,
-so this can be asked twice about one requirement. The release can carry the
+and a release whose request overtook its own reviewing frame comes back at
+that same cursor once the stream catches up, so this can be asked twice
+about one requirement either way. A stage the host already acknowledged
+doesn't ask again. The release can carry the
 judge's reason, but a failure, a timeout and some other outcomes carry none.
 The second ask doesn't wait for the first call, and the SDK won't cancel that
 call for you, so a handler that shows a dialog should close the first one
@@ -222,10 +225,20 @@ class ApprovalRouter:
         # and a live release can claim a handler while the decide that closes
         # it is still on the wire.
         self._terminal_approvals: set[str] = set()
+        # Stages whose decide the host acknowledged, keyed without the
+        # generation. The decide response advances past ordinary backlog too,
+        # so a handler can answer the first stage successfully while the
+        # reviewing frame is still queued, and the generation bump would walk
+        # past the latch above and ask about a settled stage again. Only an
+        # acknowledgement records one: a failure or a dropped decide leaves
+        # the stage presentable.
+        self._acknowledged_stages: set[str] = set()
         # The decide each approval has on the wire, set when its ack lands.
         # An update read in the same chunk as a ``terminal: true`` ack is
         # folded before that decide resumes, so the update must wait for it.
         self._in_flight: dict[str, asyncio.Event] = {}
+        # The same waits by stage, since an opening only waits for its own.
+        self._in_flight_stages: dict[str, asyncio.Event] = {}
 
     def on_approval(self, handler: ApprovalHandler) -> None:
         """Register the decision callback.
@@ -240,7 +253,9 @@ class ApprovalRouter:
         """Observe round trips that did not complete. See :data:`ApprovalFailure`."""
         self._on_failure = handler
 
-    def requested(self, params: ApprovalRequestParams) -> Awaitable[None] | None:
+    def requested(
+        self, params: ApprovalRequestParams, source: ApprovalOpeningSource
+    ) -> Awaitable[None] | None:
         """An ``approval/requested`` the fold kept pending, or a routed
         ``approval/request``. Returns the decision round trip to
         await, or ``None`` when this call schedules nothing — no handler, an
@@ -252,15 +267,26 @@ class ApprovalRouter:
         SDK parks nothing — no queued decision, no synthesized denial, no
         local hold.
         """
-        # Recorded before the handler check, because an opening nobody
-        # answers still has to be one a retraction can take back. The fold
-        # may already have recorded a notification, which the ledger takes
-        # twice harmlessly; a stale server request stops here.
-        if not self._presentations.note_requested(
-            params["approvalId"], params.get("viewCursor")
-        ):
+        # Recorded before the handler check and the stage latch, because an
+        # opening nobody answers still has to be one a retraction can take
+        # back, and a second release that overtakes while a dialog stands
+        # needs its opening on the ledger too. The fold may already have
+        # recorded a notification, which the ledger takes twice harmlessly; a
+        # stale or still-provisional server request stops here.
+        noted = self._presentations.note_requested(
+            params["approvalId"], params.get("viewCursor"), source
+        )
+        if not noted:
             return None
-        return self._claim(params, self._presentations.generation(params["approvalId"]))
+        generation = self._presentations.generation(params["approvalId"])
+        # An opening claim waits for a decide already on the wire, the way a
+        # stage update does: the ack may settle the very stage it would ask
+        # about, restored or distinct. The wait starts when the decide is
+        # sent, so it never makes a second ask wait for an open dialog.
+        acked = self._in_flight_stages.get(self._stage_key(params))
+        if acked is not None:
+            return self._after_ack(acked, params, generation)
+        return self._claim(params, generation)
 
     def _claim(
         self, params: ApprovalRequestParams, generation: int
@@ -277,6 +303,8 @@ class ApprovalRouter:
             return None
         handler = self._handler
         if handler is None:
+            return None
+        if self._stage_key(params) in self._acknowledged_stages:
             return None
         stage = self._stage_key(params, generation)
         if stage in self._decided_stages:
@@ -388,12 +416,15 @@ class ApprovalRouter:
         )
 
     @staticmethod
-    def _stage_key(params: ApprovalRequestParams, generation: int) -> str:
+    def _stage_key(
+        params: ApprovalRequestParams, generation: int | None = None
+    ) -> str:
         requirement = params["currentRequirementId"]
-        return (
+        stage = (
             f"{params['approvalId']} "
-            f"{requirement['approvalId']}:{requirement['sourceIndex']}:{generation}"
+            f"{requirement['approvalId']}:{requirement['sourceIndex']}"
         )
+        return stage if generation is None else f"{stage}:{generation}"
 
     async def _decide(
         self,
@@ -513,6 +544,8 @@ class ApprovalRouter:
         approval_id = params["approvalId"]
         acked = asyncio.Event()
         self._in_flight[approval_id] = acked
+        stage = self._stage_key(params)
+        self._in_flight_stages[stage] = acked
         try:
             # No explicit ``command_id``: unlike ``send_user_turn``, nothing
             # here needs the id before the ack, so the connection mints and
@@ -530,6 +563,8 @@ class ApprovalRouter:
             )
             # A dropped decide isn't a failure to report: its question is
             # gone, exactly as when the handler itself was overtaken.
+            if not isinstance(result, _CommandDropped):
+                self._acknowledged_stages.add(self._stage_key(params))
             if not isinstance(result, _CommandDropped) and result.get("terminal") is True:
                 self._terminal_approvals.add(approval_id)
         except Exception as error:  # noqa: BLE001 - reported, never escapes
@@ -538,6 +573,8 @@ class ApprovalRouter:
             acked.set()
             if self._in_flight.get(approval_id) is acked:
                 del self._in_flight[approval_id]
+            if self._in_flight_stages.get(stage) is acked:
+                del self._in_flight_stages[stage]
 
     def _report(self, failure: ApprovalFailure) -> None:
         handler = self._on_failure

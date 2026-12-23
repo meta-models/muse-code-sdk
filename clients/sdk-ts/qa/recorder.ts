@@ -245,17 +245,6 @@ export class RecordedHost {
     return undefined;
   }
 
-  /** The typed error kind a step settled with, if it settled as an error. */
-  errorKindOf(step: string): string | undefined {
-    for (let index = this.#observations.length - 1; index >= 0; index -= 1) {
-      const entry = this.#observations[index];
-      if (entry?.kind === "requestError" && entry.step === step) {
-        return entry.error.kind ?? entry.error.name;
-      }
-    }
-    return undefined;
-  }
-
   /** The typed `data.reason` a step's LAST settlement carried, if any. */
   rejectionReasonOf(step: string): string | undefined {
     for (let index = this.#observations.length - 1; index >= 0; index -= 1) {
@@ -264,13 +253,6 @@ export class RecordedHost {
       if (entry?.kind === "requestOk" && entry.step === step) return undefined;
     }
     return undefined;
-  }
-
-  /** The recorded notification methods, in arrival order. */
-  notificationMethods(): readonly string[] {
-    return this.#observations
-      .filter((entry) => entry.kind === "notification")
-      .map((entry) => (entry as { method: string }).method);
   }
 
   async #settle(

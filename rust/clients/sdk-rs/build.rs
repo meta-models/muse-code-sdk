@@ -33,6 +33,8 @@ const FINGERPRINT_EMBED: &str = "msp-stable-fingerprint.txt";
 const EPOCH_EMBED: &str = "msp-stable-compatibility-epoch.txt";
 
 fn main() {
+    // Declared on every target, so a restore that backdates the checkout does not rerun this script.
+    println!("cargo::rerun-if-changed=build.rs");
     let manifest_dir =
         PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect(
             "CARGO_MANIFEST_DIR is unset; refusing to fingerprint schema bytes from nowhere",

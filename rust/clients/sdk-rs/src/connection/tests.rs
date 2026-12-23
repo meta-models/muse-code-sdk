@@ -11,6 +11,7 @@ use tokio::sync::mpsc;
 use super::*;
 
 mod batching;
+mod child_approval_completeness;
 mod close_settlement;
 mod dispatch_capacity;
 mod dispatch_order;

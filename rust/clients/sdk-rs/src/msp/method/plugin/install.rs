@@ -1,5 +1,6 @@
 // @generated from the MSP stable schema and protocol sources; do not edit by hand.
 
+use super::PluginContributes;
 use super::PluginSource;
 use crate::msp::method::turn::CommandStatus;
 use serde::Deserialize;
@@ -121,4 +122,9 @@ pub struct PluginInstallResult {
     /// fetched none. **Experimental** (`plugin/install.receipt`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fetched_marketplace: Option<String>,
+    /// What the installed package declares, the `plugin/list` detail's
+    /// `contributes`, so a client can draw the installed page from the answer.
+    /// **Experimental** (`plugin/install.receipt`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contributes: Option<PluginContributes>,
 }

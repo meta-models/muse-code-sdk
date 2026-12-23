@@ -178,10 +178,19 @@ pub struct ErrorData {
     /// and the `attempt.error` of a `session/rewindRead` result whose
     /// publication the materializer refused so. The value is the refused turn's
     /// own text: "This chat cannot take another turn because its saved history
-    /// is out of order. To continue, fork the original chat again." Absent on
-    /// every other error, never null or empty. A client shows the words after
-    /// its own refusal text and never branches on them. The host leaves it out
-    /// for a connection without `experimentalApi`.
+    /// is out of order. To continue, fork the original chat again." A
+    /// `session/fork` refused because its explicit cut sits below a compaction
+    /// checkpoint carries "The history at this cut sits below a compaction
+    /// checkpoint, so the fork cannot start there. To continue, fork from the
+    /// latest state." A `session/fork` refused because the source's saved
+    /// history cannot be read carries the words for its damage: "This chat's
+    /// saved history holds a record this version cannot read, so it cannot be
+    /// branched. To continue, keep working in this chat." or "This chat's saved
+    /// history is corrupt, so it cannot be branched or resumed. To continue,
+    /// start a new chat." Absent on every other error, never null or empty. A
+    /// client shows the words after its own refusal text and never branches on
+    /// their value. The host leaves it out for a connection without
+    /// `experimentalApi`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_step: Option<String>,
     /// Candidate retained paths on `sessionAmbiguous`.

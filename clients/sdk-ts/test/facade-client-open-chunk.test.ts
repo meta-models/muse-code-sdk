@@ -36,6 +36,17 @@ function client(): { client: MuseClient; transport: FakeDuplex } {
   return { client: new MuseClient(new Connection(transport), DURABLE), transport };
 }
 
+/** A client whose fold extension records every `session/closed` it folds. */
+function closeWatchingClient(): { client: MuseClient; transport: FakeDuplex; seen: unknown[] } {
+  const transport = new FakeDuplex();
+  const seen: unknown[] = [];
+  const c = new MuseClient(new Connection(transport), {
+    ...DURABLE,
+    extensions: [{ method: "session/closed", apply: (params: unknown) => void seen.push(params) }],
+  });
+  return { client: c, transport, seen };
+}
+
 function ack(id: unknown, result: Record<string, unknown>): string {
   return frame({ jsonrpc: "2.0", id, result });
 }
@@ -210,5 +221,57 @@ test("TEST-49790-1: two overlapping opens each fold only their own frames", asyn
     b.fold.turns().map((turn) => turn.turnId),
     ["t-b"],
   );
+  await c.close();
+});
+
+test("#138516: a close for the old load held during resumeSession does not close the resumed session", async () => {
+  // An idle unload is still draining when the resume runs: the host's
+  // session/closed for the OLD load lands before the resume result, is held
+  // while the open is in flight and replayed into the new Session. It closed
+  // the load before this one, so the resumed session still runs turns.
+  const { client: c, transport, seen } = closeWatchingClient();
+  const pending = c.resumeSession({ sessionId: SESSION });
+  await waitForWrites(transport, 1);
+  const sent = sentFrame(transport, 0);
+  transport.chunks.push(
+    frame({ jsonrpc: "2.0", method: "session/closed", params: { reason: "idle", sessionId: SESSION, viewCursor: "v:1" } }) +
+      ack(sent["id"], resumeResult(SESSION)),
+  );
+  const session = await pending;
+  let outcome = "pending";
+  session.turn("t-new").completed.then(
+    () => (outcome = "resolved"),
+    () => (outcome = "rejected"),
+  );
+  await settleMicrotasks();
+  assert.equal(outcome, "pending", "the resumed session's turn waits for its terminal");
+  assert.equal(seen.length, 1, "the held close still reached the fold (ADR 107860 D2 item 4)");
+  await c.close();
+});
+
+test("#138516: a close held during startSession does not close the started session", async () => {
+  // The same rule on the start path: a session/closed for the server-named id
+  // that lands before the start result is held while the open is in flight
+  // and replayed into the new Session; it came before the open's result, so
+  // the started session still runs turns.
+  const { client: c, transport, seen } = closeWatchingClient();
+  const pending = c.startSession();
+  await waitForWrites(transport, 1);
+  const sent = sentFrame(transport, 0);
+  assert.equal(sent["method"], "session/start");
+  transport.chunks.push(
+    frame({ jsonrpc: "2.0", method: "session/closed", params: { reason: "idle", sessionId: SESSION, viewCursor: "v:1" } }) +
+      ack(sent["id"], startResult(SESSION)),
+  );
+  const session = await pending;
+  assert.equal(session.sessionId, SESSION);
+  let outcome = "pending";
+  session.turn("t-new").completed.then(
+    () => (outcome = "resolved"),
+    () => (outcome = "rejected"),
+  );
+  await settleMicrotasks();
+  assert.equal(outcome, "pending", "the started session's turn waits for its terminal");
+  assert.equal(seen.length, 1, "the held close still reached the fold (ADR 107860 D2 item 4)");
   await c.close();
 });

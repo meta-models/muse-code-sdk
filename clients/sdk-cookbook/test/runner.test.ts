@@ -14,13 +14,13 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { access, readdir } from "node:fs/promises";
+import { access, readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join, relative } from "node:path";
 
 import { argument } from "../src/args.js";
 import { runJourney, summarize } from "../src/kit/segments.js";
-import { formatCookbookReport, runRecipes, selectRecipes } from "../src/runner.js";
+import { HOST_ENV, formatCookbookReport, runRecipes, selectRecipes } from "../src/runner.js";
 import type { Recipe, RecipeHosts } from "../src/runner.js";
 import { RECIPES } from "../src/manifest.js";
 
@@ -263,5 +263,47 @@ test("every cookbook page except the index is backed by exactly one recipe", asy
       backing.includes(repoRelative),
       `orphan cookbook page with no backing recipe: ${repoRelative} — register a recipe in src/manifest.ts or remove the page`,
     );
+  }
+});
+
+/**
+ * A page command a reader copies has to point the runner at every host its
+ * recipe declares. CI sets both variables itself, so it could not see the
+ * fixture-host pages shipping TypeScript commands that set neither variable
+ * (or only MUSE_BIN). The cases come from the manifest and each recipe's own
+ * page when the test runs, so a new recipe enters without a list edit here.
+ */
+test("every cookbook page TypeScript command supplies the hosts its recipe needs", async () => {
+  const packageRoot = fileURLToPath(new URL("../..", import.meta.url));
+  const projectRoot = join(packageRoot, "..", "..");
+  for (const recipe of RECIPES) {
+    const page = await readFile(join(projectRoot, recipe.docsPage), "utf8");
+    const commands = [...page.matchAll(/```sh\n([\s\S]*?)\n```/g)]
+      .map((match) => match[1] ?? "")
+      .filter((block) => block.includes("npm run recipes"));
+    // The page must keep a focused command for its own recipe; a command
+    // that names another recipe is judged against that recipe's needs, and
+    // a whole-manifest command against every host any recipe declares.
+    let focused = 0;
+    for (const command of commands) {
+      const only = command.match(/--only[=\s]+([a-z0-9-]+)/)?.[1];
+      if (only === recipe.id) focused += 1;
+      const selected =
+        only === undefined ? RECIPES : RECIPES.filter((candidate) => candidate.id === only);
+      assert.ok(
+        selected.length > 0,
+        `${recipe.docsPage} runs a recipe the manifest does not know: ${only}`,
+      );
+      for (const candidate of selected) {
+        for (const need of candidate.needs) {
+          assert.match(
+            command,
+            new RegExp(`^\\s*${HOST_ENV[need]}=`, "m"),
+            `${recipe.docsPage} runs ${candidate.id} without ${HOST_ENV[need]}, which the recipe declares in needs`,
+          );
+        }
+      }
+    }
+    assert.ok(focused > 0, `${recipe.docsPage} must keep a focused --only ${recipe.id} command`);
   }
 });

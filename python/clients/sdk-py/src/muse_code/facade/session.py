@@ -84,6 +84,7 @@ from muse_code_msp import (
 from ..connection.connection import Connection, ProtocolError
 from ..connection.connection import Params as WireParams
 from ..errors import MuseSessionClosedError
+from ..fold.approval_presentations import ApprovalOpeningSource
 from ..fold.item_store import IgnoredStaleRevision
 from ..fold.session_fold import (
     ApprovalPending,
@@ -1019,7 +1020,7 @@ class Session(Generic[_I]):
                 and request["approvalId"] not in self._resolved_approval_ids
             ):
                 self._approval_requested(
-                    cast(ApprovalRequestParams, request), sink.tasks
+                    cast(ApprovalRequestParams, request), sink.tasks, "request"
                 )
             return IgnoredUnrecognizedMethod("approval/request")
         outcome = self._fold.apply(event)
@@ -1074,7 +1075,7 @@ class Session(Generic[_I]):
             # opening a review retracted — must author no decision.
             if isinstance(outcome, ApprovalPending):
                 self._approval_requested(
-                    cast(ApprovalRequestParams, params), sink.tasks
+                    cast(ApprovalRequestParams, params), sink.tasks, "view"
                 )
         elif method == "approval/updated":
             # A stage advance arrives as this frame alone on the notification
@@ -1775,8 +1776,9 @@ class Session(Generic[_I]):
         self,
         params: ApprovalRequestParams,
         tasks: List[Awaitable[tuple[PendingRetirement[_I], ...]]],
+        source: ApprovalOpeningSource,
     ) -> None:
-        decided = self._approvals.requested(params)
+        decided = self._approvals.requested(params, source)
         # An approval decision retires no pending command — it is not a
         # pending entry — but it still has to be awaitable through the same
         # ``io``, or a consumer has no barrier for the round trip it just

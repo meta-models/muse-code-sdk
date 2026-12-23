@@ -53,6 +53,7 @@ import type { DeepReadonly } from "../fold/session-fold.js";
 import { discoverMuseBin } from "../connection/discovery.js";
 import { abortError, initializeAnswered, SIGTERM_GRACE_MS, spawnMspConnection } from "../connection/spawn.js";
 import { SchemaCompatibilityError } from "../fingerprint.js";
+import type { FingerprintWarning } from "../fingerprint.js";
 import type {
   ExitClassification,
   MuseServeChild,
@@ -79,6 +80,7 @@ import {
   forwardsEvents,
   grantedCapabilities,
   pumpDropsApplyResults,
+  replaysOpenFrames,
   resumeResultOf,
   serverRequestFrame,
   Session,
@@ -379,8 +381,8 @@ export interface MuseClientSpawnOptions {
    * See `SpawnMspConnectionOptions.refuseDeclaredBreakingSchema` (ADR 22936
    * D3, default off): refuse the declared-breaking schema tier at connect
    * with a `SchemaCompatibilityError`, the host closed. Off, the connection
-   * goes ahead and nothing here warns: read the tier with
-   * `classifyServedSchema(client.initializeResult.schema)`.
+   * goes ahead, and `client.fingerprintWarning` carries the tier for the
+   * caller to show or ignore; the SDK prints nothing itself.
    */
   readonly refuseDeclaredBreakingSchema?: boolean;
   /**
@@ -447,6 +449,7 @@ export class MuseClient {
   /** The spawned host, when `spawn` built this client. */
   readonly #child: MuseServeChild | undefined;
   readonly #initializeResult: InitializeResult | undefined;
+  readonly #fingerprintWarning: FingerprintWarning | undefined;
   /**
    * Set by `close()` BEFORE the connection is torn down.
    *
@@ -468,6 +471,7 @@ export class MuseClient {
     this.#extensions = options.extensions ?? [];
     this.#child = options.host?.child;
     this.#initializeResult = options.host?.initializeResult;
+    this.#fingerprintWarning = options.host?.fingerprintWarning;
     // THE ONE INBOUND PUMP (FR-018/FR-019). `Session.apply` is the only event
     // entry point and `#connection` is private, so without this a spawn-built
     // consumer has no way to hear a single view frame: every turn wait hangs
@@ -665,6 +669,18 @@ export class MuseClient {
       throw new Error("initializeResult is only available on a client built by MuseClient.spawn");
     }
     return this.#initializeResult;
+  }
+
+  /**
+   * The schema mismatch the handshake saw, when it saw one.
+   *
+   * A value rather than a print: clients own UI, so the caller decides what
+   * a person sees. `undefined` covers both a host whose fingerprint matches
+   * this build and a hand-built client that supplied no host, because in
+   * neither case is there a mismatch this client can report.
+   */
+  get fingerprintWarning(): FingerprintWarning | undefined {
+    return this.#fingerprintWarning;
   }
 
   /** The host's SS2.11 exit row, when this client was built by `spawn`. */
@@ -1079,7 +1095,7 @@ export class MuseClient {
     const held = this.#held.get(sessionId);
     if (held !== undefined) {
       this.#held.delete(sessionId);
-      for (const frame of held) session.apply(frame);
+      session[replaysOpenFrames](held);
     }
     return session;
   }

@@ -30,10 +30,29 @@ From a `muse-code-sdk` checkout:
 
 ```sh
 npm ci          # installs the pinned workspace devDependencies from the lockfile
-npm run check   # tsc --strict over both packages (this one has no tests of its own)
+npm run check   # tsc --strict over this workspace's packages, this one's unknown-value types included
 ```
 
 The SDK continuous-integration job runs exactly these commands.
+
+## Unknown values
+
+A newer host may send item kinds, statuses and other values that didn't
+exist when these types were made, and the open types accept them: an unknown item still
+carries its kind, status and `fallbackText`, which is what a client renders
+generically. `test/unknown-values.types.ts` assigns five of those open types — the
+item kind and status, the turn terminal, the error kind, and the session
+status — along with the string fields beside them, so this package's check
+fails if the committed declarations close any of the five. It doesn't sample
+the rest, because the renderer's own tests already hold every open type in
+the embed to the same arm.
+
+Two things stay closed here, and both belong to the consumer.
+`MspNotification` lists the known notification names, so it isn't the type
+of an incoming wire method; read that as a string and ignore names you
+don't know. The interfaces likewise name known fields only, so they aren't
+a validator for wire JSON and shouldn't be used to reject a frame that
+carries something extra.
 
 ## Coverage today
 

@@ -20,7 +20,10 @@
 
 import { commandDropped, commandWhileCurrent } from "../connection/connection.js";
 import type { Connection } from "../connection/connection.js";
-import type { ApprovalPresentations } from "../fold/approval-presentations.js";
+import type {
+  ApprovalOpeningSource,
+  ApprovalPresentations,
+} from "../fold/approval-presentations.js";
 import type { DeepReadonly } from "../fold/session-fold.js";
 
 import type {
@@ -107,7 +110,10 @@ export type ApprovalDecisionInput = Readonly<Pick<ApprovalDecideParams, "choiceI
  * FR-019: the consumer's decision callback. May be sync or async.
  *
  * A review can take a presented card back and hand the same requirement
- * back (#144882), so this can be asked twice about one requirement. The
+ * back (#144882), and a release whose request overtook its own reviewing
+ * frame comes back at that same cursor once the stream catches up
+ * (#147516), so this can be asked twice about one requirement either way.
+ * A stage the host already acknowledged doesn't ask again. The
  * release can carry the judge's reason, but a failure, a timeout and some
  * other outcomes carry none. The second ask doesn't wait for the first
  * promise, and the SDK can't cancel that promise for you, so a handler that
@@ -196,6 +202,15 @@ export class ApprovalRouter {
    */
   readonly #terminalApprovals = new Set<string>();
   /**
+   * Stages whose decide the host acknowledged, keyed without the generation.
+   * The decide response advances past ordinary backlog too, so a handler can
+   * answer the first stage successfully while the reviewing frame is still
+   * queued, and the generation bump would walk past the latch above and ask
+   * about a settled stage again (#147516). Only an acknowledgement records
+   * one: a failure or a dropped decide leaves the stage presentable.
+   */
+  readonly #acknowledgedStages = new Set<string>();
+  /**
    * The most recently sent decide each approval has on the wire, settled when
    * its ack lands or the decide fails. A trailing `stageResolved` update read
    * in the SAME chunk as a `terminal: true` ack is routed before
@@ -204,6 +219,8 @@ export class ApprovalRouter {
    * decide that never started blocks nobody.
    */
   readonly #inFlight = new Map<string, Promise<void>>();
+  /** The same waits by stage, since an opening only waits for its own stage. */
+  readonly #inFlightStages = new Map<string, Promise<void>>();
 
   constructor(
     sessionId: string,
@@ -240,13 +257,26 @@ export class ApprovalRouter {
    * (D-008): the client runs under the server's own default-deny, and this SDK
    * parks nothing — no queued decision, no synthesized denial, no local hold.
    */
-  requested(params: ApprovalRequestParams): Promise<void> | undefined {
-    // Recorded before the handler check, because an opening nobody answers
-    // still has to be one a retraction can take back. The fold may already
-    // have recorded a notification, which the ledger takes twice harmlessly;
-    // a stale server request carrying a retracted cursor stops here.
-    if (!this.#presentations.noteRequested(params.approvalId, params.viewCursor)) return undefined;
-    return this.#claim(params, this.#presentations.generation(params.approvalId));
+  requested(
+    params: ApprovalRequestParams,
+    source: ApprovalOpeningSource,
+  ): Promise<void> | undefined {
+    // Recorded before the handler check and the stage latch, because an
+    // opening nobody answers still has to be one a retraction can take back,
+    // and a second release that overtakes while a dialog stands needs its
+    // opening on the ledger too (#147516). The fold may already have recorded
+    // a notification, which the ledger takes twice harmlessly; a stale or
+    // still-provisional server request stops here.
+    const noted = this.#presentations.noteRequested(params.approvalId, params.viewCursor, source);
+    if (!noted) return undefined;
+    const generation = this.#presentations.generation(params.approvalId);
+    // An opening claim waits for a decide already on the wire, the way a
+    // stage update does: the ack may settle the very stage it would ask
+    // about, restored or distinct. The wait starts when the decide is sent,
+    // so it never makes a second ask wait for an open dialog.
+    const acked = this.#inFlightStages.get(ApprovalRouter.#stageKey(params));
+    if (acked !== undefined) return this.#afterAck(acked, params, generation);
+    return this.#claim(params, generation);
   }
 
   /**
@@ -264,6 +294,7 @@ export class ApprovalRouter {
     if (!this.#stillCurrent(params.approvalId, generation)) return undefined;
     const handler = this.#handler;
     if (handler === undefined) return undefined;
+    if (this.#acknowledgedStages.has(ApprovalRouter.#stageKey(params))) return undefined;
     const stage = ApprovalRouter.#stageKey(params, generation);
     if (this.#decidedStages.has(stage)) return undefined;
     // Latched BEFORE the first await: a redelivery folded on the very next
@@ -362,10 +393,10 @@ export class ApprovalRouter {
     );
   }
 
-  static #stageKey(params: ApprovalRequestParams, generation: number): string {
+  static #stageKey(params: ApprovalRequestParams, generation?: number): string {
     const requirement = params.currentRequirementId;
-    const stage = `${requirement.approvalId}:${String(requirement.sourceIndex)}`;
-    return `${params.approvalId} ${stage}:${String(generation)}`;
+    const stage = `${params.approvalId} ${requirement.approvalId}:${String(requirement.sourceIndex)}`;
+    return generation === undefined ? stage : `${stage}:${String(generation)}`;
   }
 
   async #decide(
@@ -470,6 +501,8 @@ export class ApprovalRouter {
       settle = resolve;
     });
     this.#inFlight.set(approvalId, acked);
+    const stage = ApprovalRouter.#stageKey(params);
+    this.#inFlightStages.set(stage, acked);
     try {
       // No explicit `commandId`: unlike `sendUserTurn`, nothing here needs the
       // id before the ack, so the connection mints and stamps it — and its own
@@ -484,6 +517,7 @@ export class ApprovalRouter {
       );
       // A dropped decide isn't a failure to report: its question is gone,
       // exactly as when the handler itself was overtaken.
+      if (ack !== commandDropped) this.#acknowledgedStages.add(ApprovalRouter.#stageKey(params));
       if (ack !== commandDropped && ack.terminal === true) {
         // A `terminal: true` ack closed the WHOLE approval; remember it so
         // the trailing stale-frontier update #37538 permits cannot re-prompt.
@@ -494,6 +528,7 @@ export class ApprovalRouter {
     } finally {
       settle();
       if (this.#inFlight.get(approvalId) === acked) this.#inFlight.delete(approvalId);
+      if (this.#inFlightStages.get(stage) === acked) this.#inFlightStages.delete(stage);
     }
   }
 

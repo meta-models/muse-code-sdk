@@ -20,17 +20,17 @@ const ELEMENTS_MAX = 2_000;
 const TEXT_MAX = 65_536;
 /** The lines of each `Markdown` and `Code` element. */
 const LINES_MAX = 400;
-/** The lines of a `Diff`'s text, as the host counts them (D149). */
+/** The lines of a `Diff`'s text, as the host counts them. */
 const DIFF_LINES_MAX = 1_000;
-/** The lines of a `LogView` (FR-127160-10). */
+/** The lines of a `LogView`. */
 const LOG_LINES_MAX = 1_000;
 /** The longest tree that Muse Code sends on, in UTF-16 code units of JSON text. */
 const JSON_MAX = 262_144;
 /** The `Terminal` elements of one tree: each running terminal costs the TUI a process and a reader thread. */
 const TERMINALS_MAX = 4;
 
-/** The 23 element types. The TUI keeps only an unknown element's `type`, `key` and `fallback`. */
-const KNOWN = new Set(["Box", "Text", "List", "Button", "Divider", "Table", "Input", "Select", "Link", "Markdown", "Code", "Progress", "Meter", "Tree", "Tabs", "Sparkline", "Split", "Terminal", "BarChart", "Gauge", "Diff", "Checkbox", "LogView"]);
+/** The 24 element types. The TUI keeps only an unknown element's `type`, `key` and `fallback`. */
+const KNOWN = new Set(["Box", "Text", "List", "Button", "Divider", "Table", "Input", "Select", "Link", "Markdown", "Code", "Progress", "Meter", "Tree", "Tabs", "Sparkline", "Split", "Terminal", "BarChart", "Gauge", "Diff", "Checkbox", "LogView", "TextArea"]);
 /** The props whose values the text limit leaves out: enum words, and the children, which count as elements. */
 const UNCOUNTED = new Set(["type", "direction", "border", "escape", "sticky", "role", "variant", "change", "kind", "truncate", "align", "orientation", "children"]);
 /** The lists of an element whose entries count as elements. */
@@ -39,10 +39,12 @@ const PARTS: Record<string, readonly string[]> = { Box: ["keys"], Text: ["spans"
 const BARS = "Text.spans.bar@1";
 /** The TUI's line split. */
 const LINE_END = /\r\n|\n|\u2028|\u2029/;
-/** The words of the view-key word lists (FR-106143-7), which no label of a screen's key holds. */
+/** The words of the view-key word lists, which no label of a screen's key holds. */
 const LISTED = new Set([...APPROVAL_LIKE_WORDS, ...DESTRUCTIVE_WORDS]);
 /** The characters that a terminal shows as nothing, which the word split leaves out. */
 const IGNORABLE = /\p{Default_Ignorable_Code_Point}/gu;
+/** A character that a terminal shows: neither white space nor one that shows as nothing (TUI: `shows_something`). */
+const SHOWN = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}]/u;
 /** What ends a word: a word is a run of letters, digits and marks, so `DeleteAll` is one word. */
 const NOT_WORD = /[^\p{L}\p{N}\p{M}]+/u;
 /** The marks, which the word fold leaves out. */
@@ -168,24 +170,25 @@ export function treeProblem(tree: Tree, json: string, serves: (name: string) => 
     if (typeof key === "string") {
       if (keys.has(key)) return `has two elements with the key ${JSON.stringify(key)}`;
       keys.add(key);
-    } else if (type === "Button" || type === "Input" || type === "Select" || type === "Tree" || type === "Tabs" || type === "Split" || type === "Terminal" || type === "Checkbox" || type === "LogView") return `has a ${type} with no key`;
+    } else if (type === "Button" || type === "Input" || type === "Select" || type === "Tree" || type === "Tabs" || type === "Split" || type === "Terminal" || type === "Checkbox" || type === "LogView" || type === "TextArea") return `has a ${type} with no key`;
     else if ((type === "List" || type === "Table") && element.selectable === true) return `has a selectable ${type} with no key`;
     else if (type === "Box" && element.collapsible === true) return "has a collapsible Box with no key";
-    // Spec 13100 FR-030: a view key is unique in its tree, as an element's key is.
+    // A view key is unique in its tree, as an element's key is.
     if (known && typeof element.accessKey === "string") {
       if (accessKeys.has(element.accessKey)) return `has two elements with the view key ${JSON.stringify(element.accessKey)}`;
       accessKeys.add(element.accessKey);
     }
-    // FM-106143-1: a view key on a box binds only where the box is a section, and the TUI's decode refuses it elsewhere.
+    // A view key on a box binds only where the box is a section, and the TUI's decode refuses it elsewhere.
     if (type === "Box" && typeof element.accessKey === "string" && element.collapsible !== true) return "has an accessKey on a Box that is not collapsible";
-    // FR-127160-5: the keys of a screen sit only on the root box with a key, each key once, each label not empty and
-    // with no word of the lists (TUI prepare: root_keys).
+    // The keys of a screen sit only on the root box with a key, each key once, each label not empty, showing a
+    // character, and with no word of the lists (TUI prepare: root_keys).
     if (type === "Box" && Array.isArray(element.keys)) {
       if (depth !== 1 || typeof key !== "string") return "has keys on a Box that is not the root Box with a key";
       for (const entry of element.keys) {
         if (!isObject(entry) || typeof entry.key !== "string" || typeof entry.label !== "string") continue;
         const named = JSON.stringify(entry.key);
         if (entry.label === "") return `has the root key ${named} with an empty label`;
+        if (!SHOWN.test(entry.label)) return `has the root key ${named} with a label that shows as nothing`;
         if (rootKeys.has(entry.key)) return `has the root key ${named} twice`;
         if (holdsListedWord(entry.label)) return `has the root key ${named} with a label that holds a word of the view-key word lists`;
         rootKeys.add(entry.key);

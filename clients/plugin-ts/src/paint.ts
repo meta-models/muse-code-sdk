@@ -1,5 +1,5 @@
-// The snapshot test of FR-127160-16 (row P11 of #127160): a view's first tree as the TUI's own painter paints it, so a
-// plugin's test can keep that text as a snapshot file.
+// The snapshot test: a view's first tree as the TUI's own painter paints it, so a plugin's test can keep that text as
+// a snapshot file.
 
 /** The view that `paintView` paints, and its size. */
 export interface PaintOptions {
@@ -25,7 +25,7 @@ export interface PaintOptions {
  * ```
  */
 export async function paintView(dir: string, options: PaintOptions): Promise<string> {
-  // The text and the failures of `muse plugins render` are FR-127575-1 of spec 79509.
+  // The text and the failures are the ones that `muse plugins render` gives.
   // A dynamic import keeps the import graph of the server's entry free of Node's modules.
   const { execFile } = await import("node:child_process");
   const args = ["plugins", "render", dir, "--view", options.view, "--columns", String(options.columns), "--rows", String(options.rows)];

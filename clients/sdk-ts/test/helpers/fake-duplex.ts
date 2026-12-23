@@ -4,8 +4,6 @@
  * (`connection.test.ts`, `connection-error-arms.test.ts`, `facade-client.ts`),
  * which crosses the repo's two-consumer bar for a shared path and meant any
  * frame-shape change had to be made in triplicate.
- *
- * The two older suites migrate in their own lane; this is the seam they move to.
  */
 
 import assert from "node:assert/strict";

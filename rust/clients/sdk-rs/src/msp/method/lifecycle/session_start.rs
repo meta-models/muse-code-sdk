@@ -56,9 +56,9 @@ pub struct SessionStartParams {
     /// omitted `workspaceRoot`. Without a `worktree` ask it must name the
     /// folder `workspaceRoot` names (canonical forms), or the request is
     /// invalid params. Explicit `null` is invalid params. **Experimental,
-    /// served only by the per-run host a TUI run starts, to the TUI that
-    /// started it** (`session/start.cwd`; unopted callers are refused `-32602`,
-    /// as is every other client).
+    /// served only by the per-run host a TUI run starts or the host in that
+    /// TUI's own process, to that TUI** (`session/start.cwd`; unopted callers
+    /// are refused `-32602`, as is every other client).
     #[serde(
         default,
         deserialize_with = "super::deserialize_non_null_optional",
@@ -97,13 +97,12 @@ pub struct SessionStartParams {
         skip_serializing_if = "Option::is_none"
     )]
     pub permission_profile: Option<String>,
-    /// The session's client-supplied shell prefix allow-rules: `{argvPrefix}`
-    /// objects in the `ShellPrefixSuggestion.argv_prefix` shape. Omitted means
-    /// no client rules. Explicit `null` is invalid params; an empty array is an
-    /// explicit empty set. Until the served-handler slice, a host refuses any
-    /// spelled `approvalRules` on `session/start`/`fork`/`resume` with
-    /// `-32602`; clients omit it. **Experimental**
-    /// (`session/start.approvalRules`).
+    /// The session's client-supplied shell prefix allow-rules: `{argvPrefix,
+    /// sandboxEscalation?}` objects in the `ShellPrefixSuggestion.argv_prefix`
+    /// shape. Omitted means no client rules. Explicit `null` is invalid params;
+    /// an empty array is an explicit empty set. A refused set
+    /// (`commandRejected` / `approval_rule_rejected`) creates no session.
+    /// **Experimental** (`session/start.approvalRules`).
     #[serde(
         default,
         deserialize_with = "super::deserialize_non_null_optional",

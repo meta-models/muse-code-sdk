@@ -177,6 +177,10 @@ impl MuseClient {
             }
             None => self.shared.note_open(session.session_id()),
         };
+        // Every notification read before the start's answer reaches the
+        // router first, so a close it queued for this id is counted as the
+        // load before this one's.
+        self.shared.notifications_received_applied().await;
         self.shared.register(&session, reopened);
         match required {
             Some(requested) => {
@@ -328,6 +332,10 @@ impl MuseClient {
         );
         before_handoff(&session);
         session.fix_resume_approval_routing();
+        // Every notification read before the resume's answer reaches the
+        // router first, so a close for the old load is queued, and counted,
+        // before this registers.
+        self.shared.notifications_received_applied().await;
         self.shared.register(&session, reopened);
         Ok(session)
     }

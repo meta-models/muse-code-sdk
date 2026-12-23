@@ -139,6 +139,47 @@ pub struct ClientApprovalRule {
     /// The argv-token prefix. Must be non-empty with no empty token; banned
     /// prefixes refuse the carrying call.
     pub argv_prefix: Vec<String>,
+    /// Whether the rule may also leave the sandbox. Omitted means `default`; a
+    /// word the server does not know refuses the carrying call with `{index,
+    /// check: "shape"}`. Explicit `null` is invalid params: the set of members
+    /// that tolerate `null` is closed.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::msp::method::lifecycle::deserialize_non_null_optional"
+    )]
+    pub sandbox_escalation: Option<ApprovalRuleSandboxEscalation>,
+}
+
+/// A client rule's `sandboxEscalation`. **Open**: the client keeps an unknown
+/// word so a newer value reaches the server, which refuses that rule as
+/// `shape`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum ApprovalRuleSandboxEscalation {
+    /// Allows the command without a prompt where the ordinary evaluation
+    /// would ask; an escalated call it matches still asks.
+    Default,
+    /// Also lets an escalated managed-shell call run outside the sandbox
+    /// with no prompt, under the limits of a saved escalation rule.
+    Allowed,
+    #[serde(untagged)]
+    Unknown(String),
+}
+
+impl<'de> Deserialize<'de> for ApprovalRuleSandboxEscalation {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let word = String::deserialize(deserializer)?;
+        Ok(match word.as_str() {
+            "default" => Self::Default,
+            "allowed" => Self::Allowed,
+            _ => Self::Unknown(word),
+        })
+    }
 }
 
 /// Where a session policy rule came from.
@@ -162,4 +203,6 @@ pub struct ClientApprovalRuleState {
     /// Always `client` on this surface; carried so the listing stays
     /// attributable if it ever merges families.
     pub origin: PolicyRuleOrigin,
+    /// The rule's `sandboxEscalation`, always present.
+    pub sandbox_escalation: ApprovalRuleSandboxEscalation,
 }

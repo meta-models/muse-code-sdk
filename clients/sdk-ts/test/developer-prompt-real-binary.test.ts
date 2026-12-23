@@ -181,8 +181,6 @@ class Client {
       .join("\n");
   }
 
-  notificationCount(): number { return this.notifications.length; }
-
   /** One completed turn, live: waits for turn/completed and returns output. */
   async liveTurn(sessionId: string, text: string): Promise<string> {
     const seen = this.notifications.length;

@@ -272,6 +272,21 @@ test("an ephemeral host death resolves terminalUnknown with the items folded so 
   assert.equal(result.usage, undefined);
 });
 
+test("#107860 review: a session/closed before the turn ends rejects run with MuseSessionClosedError", async () => {
+  const { session, running } = await runTo("started");
+  session.apply({
+    method: "session/closed",
+    params: { sessionId: SESSION, reason: "journalError", viewCursor: null },
+  } as unknown as ViewEvent);
+  await assert.rejects(
+    running,
+    (error) =>
+      error instanceof Error &&
+      error.name === "MuseSessionClosedError" &&
+      (error as Error & { reason?: unknown }).reason === "journalError",
+  );
+});
+
 test("a refused submit rejects with its own error", async () => {
   const { session, transport } = wired();
   const running = session.run("go");

@@ -406,3 +406,99 @@ test("Session.apply drops an approval/request missing a member the router reads"
     ["submitFailed"],
   );
 });
+
+test("#147516: a re-issue that overtakes the resume suffix doesn't strand the escalated card", async () => {
+  // The replay arm, one chunk at a time so nothing rides on scheduling. The
+  // suffix holds reviewing v:5 and requested v:7 at its tail, and the
+  // re-issue runs as soon as the reply crosses, so the request reaches the
+  // client while those frames are still working through the queue.
+  const transport = new FakeDuplex();
+  const seen: ApprovalRequestParams[] = [];
+  const gates: Array<(decision: { choiceId: string }) => void> = [];
+  const session = await resume(
+    transport,
+    {
+      onApproval: (request) => {
+        seen.push(request);
+        return new Promise<{ choiceId: string }>((resolve) => gates.push(resolve));
+      },
+    },
+    "",
+  );
+  const escalated = { ...approval("v:7"), judgeEscalated: true, reviewerReason: "pipes a script into sh" };
+
+  transport.chunks.push(frame({ jsonrpc: "2.0", id: 7, method: "approval/request", params: escalated }));
+  await settleMicrotasks();
+  assert.equal(seen.length, 1, "the re-issue asks first, in its own chunk");
+
+  transport.chunks.push(frame({ jsonrpc: "2.0", method: "approval/reviewing", params: approval("v:5") }));
+  await settleMicrotasks();
+  assert.deepEqual(session.fold.pendingApprovals(), [], "the card comes down in the window");
+
+  transport.chunks.push(frame({ jsonrpc: "2.0", method: "approval/requested", params: escalated }));
+  await settleMicrotasks();
+  assert.deepEqual(session.fold.pendingApprovals().map((a) => a.approvalId), ["a-1"]);
+  assert.equal(seen.length, 2, "the suffix's own v:7 restores the card");
+  assert.equal(seen[1]?.reviewerReason, "pipes a script into sh");
+
+  gates[1]?.({ choiceId: "deny" });
+  await settleMicrotasks();
+  assert.equal(decides(transport).length, 1);
+  gates[0]?.({ choiceId: "allow_once" });
+  await settleMicrotasks();
+  assert.equal(decides(transport).length, 1, "the re-issue's stale answer sends nothing");
+});
+
+test("#147516: a second resume from an older cursor doesn't present a card the judge holds", async () => {
+  // The one shipped route that replays old view frames into a ledger that
+  // already saw the review. The pump routes by session id to every tracked
+  // Session, so resuming s-9 again from a cursor the caller saved earlier
+  // streams the requested frame and then the reviewing frame into the first
+  // session as well as the fresh one. Nothing on the wire marks that suffix
+  // as a page, and the first session must still end with the card down.
+  const transport = new FakeDuplex();
+  const client = new MuseClient(new Connection(transport), DURABLE);
+  const asks: Array<Array<(decision: { choiceId: string }) => void>> = [[], []];
+  const handler = (index: number) => () =>
+    new Promise<{ choiceId: string }>((resolve) => asks[index]?.push(resolve));
+
+  const opening = client.resumeSession({ sessionId: "s-9", onApproval: handler(0) });
+  await waitForWrites(transport, 1);
+  transport.chunks.push(resumeAck(transport));
+  const first = await opening;
+
+  // A card the judge really holds: re-issued request-only, then withdrawn.
+  transport.chunks.push(frame({ jsonrpc: "2.0", id: 7, method: "approval/request", params: approval("v:2") }));
+  await settleMicrotasks();
+  transport.chunks.push(frame({ jsonrpc: "2.0", method: "approval/reviewing", params: approval("v:5") }));
+  await settleMicrotasks();
+  assert.deepEqual(first.fold.pendingApprovals(), []);
+
+  const again = client.resumeSession({ sessionId: "s-9", cursor: "v:1", onApproval: handler(1) });
+  await waitForWrites(transport, 3);
+  transport.chunks.push(
+    frame({
+      jsonrpc: "2.0",
+      id: sentFrame(transport, 2)["id"],
+      result: {
+        session: { sessionId: "s-9", status: "idle" },
+        history: { mode: "none", items: [] },
+        pendingRequests: [],
+        viewCursor: "v:5",
+      },
+    }),
+  );
+  const second = await again;
+
+  // The suffix, in view order, one chunk at a time.
+  transport.chunks.push(frame({ jsonrpc: "2.0", method: "approval/requested", params: approval("v:2") }));
+  await settleMicrotasks();
+  transport.chunks.push(frame({ jsonrpc: "2.0", method: "approval/reviewing", params: approval("v:5") }));
+  await settleMicrotasks();
+
+  assert.deepEqual(first.fold.pendingApprovals(), [], "the held card stays down in the first session");
+  assert.deepEqual(second.fold.pendingApprovals(), [], "and in the fresh one");
+  for (const gates of asks) for (const gate of gates) gate({ choiceId: "allow_once" });
+  await settleMicrotasks();
+  assert.equal(decides(transport).length, 0, "no answer to a held card decides it");
+});

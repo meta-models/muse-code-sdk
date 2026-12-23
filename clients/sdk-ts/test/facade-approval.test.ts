@@ -1632,8 +1632,14 @@ test(
     // opening — and it has to do so before the handler check, since no
     // handler is registered yet. The main journey can't prove either half,
     // because the fold already recorded that cursor with a handler present.
+    // #147516 reverses what this arm used to assert about the notification:
+    // it called v:3 stale in either form and waited for a distinct release,
+    // which is exactly how an inverted release stranded the card. The
+    // retraction still takes the opening back, and a request repeat still
+    // asks nothing, but the ordered stream's own v:3 settles the question
+    // and restores it.
     const { session, transport } = wired();
-    session.apply({ method: "approval/request", params: approvalRequested().params });
+    session.apply({ method: "approval/request", params: escalatedRelease("v:3").params });
     assert.deepEqual(session.fold.pendingApprovals(), [], "the server request lists nothing");
     session.apply(approvalReviewing({ viewCursor: "v:2" }));
 
@@ -1642,19 +1648,15 @@ test(
       seen.push(request);
       return { choiceId: "deny" };
     });
-    session.apply({ method: "approval/request", params: approvalRequested().params });
-    assert.deepEqual(session.apply(approvalRequested()).fold, {
-      kind: "ignoredStaleFrame",
-      method: "approval/requested",
-      id: "a-1",
-    });
+    session.apply({ method: "approval/request", params: escalatedRelease("v:3").params });
     await settleMicrotasks();
-    assert.equal(seen.length, 0, "the stale opening asks nothing in either form");
+    assert.equal(seen.length, 0, "a request repeat can't restore its own opening");
     assert.equal(transport.writes.length, 0);
 
     const release = session.apply(escalatedRelease("v:3"));
+    assert.equal(release.fold.kind, "approvalPending", "the notification restores v:3");
     await waitForWrites(transport, 1);
-    assert.equal(seen.length, 1, "only the release asks");
+    assert.equal(seen.length, 1, "the restored opening asks once");
     assert.equal(seen[0]?.judgeEscalated, true);
     assert.equal(seen[0]?.reviewerReason, REVIEW_REASON);
     assert.equal(sentParams(transport, 0)["choiceId"], "deny");
@@ -1849,9 +1851,11 @@ test(
   { timeout: ARM_TIMEOUT },
   async () => {
     // The server emitted the reviewing/release pair before our decide reached
-    // it, so the release claims a second handler while the ack is still out.
-    // A `terminal: true` ack then closes the whole approval, and the open
-    // answer must be rechecked against that record before it sends.
+    // it. #147516 makes the release wait for that decide the way a stage
+    // update already did, since the ack may settle the very stage it would
+    // ask about, so a `terminal: true` ack means no second ask at all. This
+    // reverses the arm's old timing on purpose; its promise, no second
+    // decide for a closed approval, only gets stronger.
     const { session, transport } = wired();
     const seen: ApprovalRequestParams[] = [];
     const failures: ApprovalFailure[] = [];
@@ -1867,7 +1871,7 @@ test(
 
     session.apply(approvalReviewing({ viewCursor: "v:2" }));
     const release = session.apply(escalatedRelease("v:3"));
-    assert.equal(seen.length, 2, "the release claimed its handler before the ack landed");
+    assert.equal(seen.length, 1, "the release waits for the decide on the wire");
 
     answer(transport, 0, decideResult("mint-0")); // terminal: true
     await first.io;

@@ -79,6 +79,13 @@ pub struct TurnInputPart {
     /// host's machine. **Experimental** (`TurnInputPart.sourcePath`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_path: Option<String>,
+    /// File name of an inline document attachment, required on a `document`
+    /// part: valid UTF-8 of 1 to 256 bytes, any characters; an empty or longer
+    /// name is invalid params. Ignored on other part types once
+    /// `experimentalApi` is negotiated. **Experimental**
+    /// (`TurnInputPart.name`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// Where the text of a `text` part came from: `person` (text the person
     /// wrote, the meaning when absent) or `delivery` (a platform delivery the
     /// client relays, such as a task notice, a scheduled prompt or a message
@@ -159,4 +166,9 @@ pub enum TurnInputPartType {
     /// only; the host joins metadata from the stored upload. An unknown or
     /// expired id fails the whole request `-32038 uploadNotFound`.
     Video,
+    /// An inline PDF document part. Requires `mediaType: "application/pdf"`,
+    /// `base64Data`, and `name`; `width`, `height`, and `uploadId` are refused.
+    /// Allowed on `turn/start` and `turn/steer`. **Experimental**
+    /// (`TurnInputPartType.document`).
+    Document,
 }

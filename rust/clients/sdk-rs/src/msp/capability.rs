@@ -111,6 +111,13 @@ pub enum CapabilityName {
     /// on a host whose composition binds the source, so an absent grant means
     /// the client shouldn't call.
     BundledSkills,
+    /// A session's hook diagnostics: a connection that holds it and is attached
+    /// to the session's view is sent `session/hookDiagnostic` for a selector
+    /// the host couldn't evaluate and for an async hook that failed unseen.
+    /// Experimental-tier only; granted only where the host bound the diagnostic
+    /// lane, never by one composed for an embedded TUI, which already holds the
+    /// channel in process; gates no method.
+    HookDiagnostics,
     /// A value from a newer host, kept verbatim so an older client decodes the
     /// rest of the message. Never construct it with a known word.
     Unknown(String),

@@ -25,6 +25,8 @@ from typing import Any, AsyncIterable, Awaitable, Callable, Final, Protocol, cas
 
 from muse_code_msp import ErrorKind, RequestId
 
+from .child_approval_completeness import ChildApprovalCompleteness
+
 DEFAULT_FRAME_LIMIT_BYTES = 10_485_760
 
 Params = dict[str, Any]
@@ -153,6 +155,7 @@ _COMMAND_DROPPED: Final[_CommandDropped] = _CommandDropped()
 @dataclass
 class _Pending:
     future: asyncio.Future[Params | _CommandDropped]
+    validate_result: Callable[[Params], str | None]
 
 
 def _request_key(request_id: RequestId) -> str:
@@ -304,6 +307,7 @@ class Connection:
         self._mint_request_id = mint_request_id or self._sequential_request_id
         self._next_request_id = 1
         self._pending: dict[str, _Pending] = {}
+        self._child_approval_completeness = ChildApprovalCompleteness()
         self._commands: dict[str, _CommandMemory] = {}
         self._server_request_handler: ServerRequestHandler | None = None
         self._notification_handler: NotificationHandler | None = None
@@ -417,7 +421,9 @@ class Connection:
         frame: Params = {"jsonrpc": "2.0", "id": request_id, "method": method}
         if params is not None:
             frame["params"] = params
-        self._pending[key] = _Pending(outcome)
+        self._pending[key] = _Pending(
+            outcome, self._child_approval_completeness.validator(method, params)
+        )
         write_outcome = self._enqueue_write(frame, still_current)
 
         def on_write_done(done: asyncio.Future[_CommandDropped | None]) -> None:
@@ -859,6 +865,10 @@ class Connection:
             )
             return
         if pending.future.done():
+            # A successful handshake fixes connection state even when its
+            # consumer is gone. Malformed or error replies negotiate nothing.
+            if "error" not in frame and isinstance(result := frame.get("result"), dict):
+                pending.validate_result(result)
             # The caller cancelled its await (or an asyncio.wait_for timed
             # out): the request is abandoned, not unknown — the late reply is
             # dropped and the CONNECTION stays healthy (the owning spec Edge Cases:
@@ -887,6 +897,9 @@ class Connection:
                 pending.future.set_exception(
                     ProtocolError("response result must be an object", line)
                 )
+                return
+            if validation_message := pending.validate_result(result):
+                pending.future.set_exception(ProtocolError(validation_message, line))
                 return
             pending.future.set_result(result)
             return

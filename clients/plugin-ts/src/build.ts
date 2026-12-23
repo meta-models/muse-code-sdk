@@ -180,6 +180,9 @@ export async function watchPlugin(options: BuildOptions, onBuild: (build: DevBui
 /** The name of the command, which starts each line that it prints to stderr. */
 const COMMAND = "muse-code-plugin";
 
+/** The oldest major version of Node.js that the plugin tools run on, as the README says. */
+export const NODE_MAJOR = 22;
+
 /** How long `dev` waits for esbuild to end its watch after Ctrl-C, in ms. */
 const DISPOSE_WAIT_MS = 2_000;
 
@@ -231,6 +234,8 @@ export interface CliIo {
   stop?: Promise<void>;
   /** The temporary folder, which holds the socket of `dev --inspect`: `os.tmpdir()` unless named. */
   tmp?: string;
+  /** The version and the path of the Node.js that runs the command: this process's own unless named. */
+  node?: { version: string; path: string };
 }
 
 /** Runs the package's command with `argv`, the arguments after its name, and returns the exit code. */
@@ -259,6 +264,13 @@ export async function cli(argv: string[], io: CliIo = {}): Promise<number> {
   if (misuse) {
     stderr(`${COMMAND}: ${misuse}\n\n${USAGE}`);
     return 2;
+  }
+  // Under a Node.js older than esbuild's package for the platform supports, npm skips that package, an optional
+  // dependency, and esbuild then fails with an error about optional dependencies. So the command checks Node.js first.
+  const node = io.node ?? { version: process.versions.node, path: process.execPath };
+  if (Number.parseInt(node.version, 10) < NODE_MAJOR) {
+    stderr(`${COMMAND} ${command}: the plugin tools need Node.js ${NODE_MAJOR} or later, and ${node.path} is Node.js ${node.version}\n`);
+    return 1;
   }
   const options = {
     dir: path.resolve(cwd, dir ?? "."),

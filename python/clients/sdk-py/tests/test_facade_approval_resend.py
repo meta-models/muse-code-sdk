@@ -496,3 +496,130 @@ async def test_apply_drops_an_approval_request_missing_a_member_the_router_reads
     await pump()
     assert isinstance(outcome.fold, IgnoredUnrecognizedMethod)
     assert [type(failure).__name__ for failure in failures] == ["SubmitFailed"]
+
+
+@pytest.mark.asyncio
+async def test_a_reissue_that_overtakes_the_resume_suffix_doesnt_strand_the_card() -> None:
+    # The replay arm, one chunk at a time. The suffix holds reviewing v:5 and
+    # requested v:7 at its tail, and the re-issue runs as soon as the reply
+    # crosses, so the request reaches the client in an earlier chunk while
+    # those frames are still working through the queue. Pumping after each
+    # chunk is what makes this deterministic here: in one chunk the request's
+    # task wouldn't run until the notifications had already routed, and the
+    # card would survive by scheduling accident instead.
+    seen: list[Params] = []
+    gates: list[asyncio.Future[str]] = []
+
+    async def handler(request: Params) -> ApprovalDecisionInput:
+        seen.append(dict(request))
+        gate: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+        gates.append(gate)
+        return ApprovalDecisionInput(choice_id=await gate)
+
+    client, session, transport = await _resume(
+        ResumeSessionOptions(session_id=SESSION, on_approval=handler), ""
+    )
+    escalated = {**_approval("v:7"), "judgeEscalated": True, "reviewerReason": "pipes a script into sh"}
+
+    transport.chunks.push(
+        frame({"jsonrpc": "2.0", "id": 7, "method": "approval/request", "params": escalated})
+    )
+    await pump(40)
+    assert len(seen) == 1, "the re-issue really asked first, in an earlier chunk"
+
+    transport.chunks.push(
+        frame({"jsonrpc": "2.0", "method": "approval/reviewing", "params": _approval("v:5")})
+    )
+    await pump(40)
+    assert session.fold.pending_approvals() == [], "the card comes down in the window"
+
+    transport.chunks.push(
+        frame({"jsonrpc": "2.0", "method": "approval/requested", "params": escalated})
+    )
+    await pump(40)
+    assert [a.approval_id for a in session.fold.pending_approvals()] == ["a-1"]
+    assert len(seen) == 2, "the suffix's own v:7 restores the card"
+    assert seen[1]["reviewerReason"] == "pipes a script into sh"
+
+    gates[1].set_result("deny")
+    await pump(40)
+    assert len(_decides(transport)) == 1
+    gates[0].set_result("allow_once")
+    await pump(40)
+    assert len(_decides(transport)) == 1, "the re-issue's stale answer sends nothing"
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_second_resume_from_an_older_cursor_doesnt_present_a_held_card() -> None:
+    # The one shipped route that replays old view frames into a ledger that
+    # already saw the review. The pump routes by session id to every tracked
+    # Session, so resuming s-9 again from a cursor the caller saved earlier
+    # streams the requested frame and then the reviewing frame into the first
+    # session as well as the fresh one. Nothing on the wire marks that suffix
+    # as a page, and the first session must still end with the card down.
+    asks: list[list[asyncio.Future[str]]] = [[], []]
+
+    def handler(index: int) -> Any:
+        async def ask(_request: Params) -> ApprovalDecisionInput:
+            gate: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+            asks[index].append(gate)
+            return ApprovalDecisionInput(choice_id=await gate)
+
+        return ask
+
+    client, first, transport = await _resume(
+        ResumeSessionOptions(session_id=SESSION, on_approval=handler(0)), ""
+    )
+    # A card the judge really holds: re-issued request-only, then withdrawn.
+    transport.chunks.push(
+        frame({"jsonrpc": "2.0", "id": 7, "method": "approval/request", "params": _approval("v:2")})
+    )
+    await pump(40)
+    assert len(asks[0]) == 1, "the re-issue really asked, in its own chunk"
+    transport.chunks.push(
+        frame({"jsonrpc": "2.0", "method": "approval/reviewing", "params": _approval("v:5")})
+    )
+    await pump(40)
+    assert first.fold.pending_approvals() == []
+
+    again = asyncio.ensure_future(
+        client.resume_session(
+            ResumeSessionOptions(session_id=SESSION, cursor="v:1", on_approval=handler(1))
+        )
+    )
+    await wait_for_writes(transport, 3)
+    transport.chunks.push(
+        frame(
+            {
+                "jsonrpc": "2.0",
+                "id": sent_frame(transport, 2)["id"],
+                "result": {
+                    "session": {"sessionId": SESSION, "status": "idle"},
+                    "history": {"mode": "none", "items": []},
+                    "pendingRequests": [],
+                    "viewCursor": "v:5",
+                },
+            }
+        )
+    )
+    second = await again
+
+    # The suffix, in view order, one chunk at a time.
+    transport.chunks.push(
+        frame({"jsonrpc": "2.0", "method": "approval/requested", "params": _approval("v:2")})
+    )
+    await pump(40)
+    transport.chunks.push(
+        frame({"jsonrpc": "2.0", "method": "approval/reviewing", "params": _approval("v:5")})
+    )
+    await pump(40)
+
+    assert first.fold.pending_approvals() == [], "the held card stays down in the first session"
+    assert second.fold.pending_approvals() == [], "and in the fresh one"
+    for gates in asks:
+        for gate in gates:
+            gate.set_result("allow_once")
+    await pump(40)
+    assert _decides(transport) == [], "no answer to a held card decides it"
+    await client.close()

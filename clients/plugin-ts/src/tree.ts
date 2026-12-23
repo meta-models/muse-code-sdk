@@ -1,11 +1,11 @@
-// @muse-code/sdk/plugin/tree, the widget trees of the Muse terminal app: one function for each of the 23 elements, which returns the JSON
+// @muse-code/sdk/plugin/tree, the widget trees of the Muse terminal app: one function for each of the 24 elements, which returns the JSON
 // element of the schema's type, and `h` and `Fragment`, which JSX calls with `"jsx": "react"`, `"jsxFactory": "h"` and
 // `"jsxFragmentFactory": "Fragment"`. A tree is data: the TUI paints it, and no code of the plugin runs in the TUI. An
 // element's handlers, such as `onPress`, stay in the plugin: the SDK leaves them out of the tree that it sends. The
 // composite states `EmptyState`, `LoadingState` and `ErrorState` expand to those elements. `router` keeps the screens
 // of one view as a stack, with a breadcrumb line and Esc as back.
 
-import type { BarChartElement, BoxElement, ButtonElement, CheckboxElement, CodeElement, DiffElement, DividerElement, ElementKey, GaugeElement, InputElement, LinkElement, ListElement, LogViewElement, MarkdownElement, MeterElement, ProgressElement, SelectElement, SparklineElement, SplitElement, TableElement, TabsElement, TerminalElement, TextElement, TextSpan, ToolName, Tree, TreeElement, TreeViewElement } from "./manifest.generated.ts";
+import type { BarChartElement, BoxElement, ButtonElement, CheckboxElement, CodeElement, DiffElement, DividerElement, ElementKey, GaugeElement, InputElement, LinkElement, ListElement, LogViewElement, MarkdownElement, MeterElement, ProgressElement, SelectElement, SparklineElement, SplitElement, TableElement, TabsElement, TerminalElement, TextAreaElement, TextElement, TextSpan, ToolName, Tree, TreeElement, TreeViewElement } from "./manifest.generated.ts";
 
 /** What a box holds: an element, a list of children, or nothing (`null`, `undefined`, `true` or `false`). */
 export type Child = TreeElement | readonly Child[] | null | undefined | boolean;
@@ -89,9 +89,10 @@ export function Split({ children, ...props }: SplitProps): SplitElement {
 /** A terminal's props: `onExit` gets the command's exit status as decimal text, such as `"0"`, when it ends by itself. */
 export type TerminalProps = Props<TerminalElement> & { onExit?(status: string): unknown };
 /**
- * A live terminal: the TUI runs `command` in a pseudo-terminal in the element's box. The element takes no focus yet, so
- * no key that the person types reaches the command. A tree holds at most 4. Proposed, with the `terminal` capability: the
- * plugin lists `terminal@1` in its manifest's `proposals`, and `host.supports("terminal@1")` says whether the app runs it.
+ * A live terminal: the TUI runs `command` in a pseudo-terminal in the element's box, and sends it the keys that the
+ * person types while the element has the focus. A tree holds at most 4. Stable, with the `terminal` capability: the
+ * plugin does not need to list `terminal@1` in its manifest's `proposals`, and `host.supports("terminal@1")` says
+ * whether the app runs it.
  */
 export const Terminal = (props: TerminalProps): TerminalElement => ({ type: "Terminal", ...props });
 /**
@@ -125,6 +126,15 @@ export const Checkbox = (props: CheckboxProps): CheckboxElement => ({ type: "Che
  * `host.supports("logview@1")` says whether the app draws it.
  */
 export const LogView = (props: Props<LogViewElement>): LogViewElement => ({ type: "LogView", ...props });
+/** A text area's props: `onInput` gets the whole text, with an LF between its lines, as the person types. */
+export type TextAreaProps = Props<TextAreaElement> & { onInput?(text: string): unknown };
+/**
+ * A text field with many lines, such as the first message of a session. Enter adds a line break and sends nothing, so
+ * a `Button` sends the text. The app keeps the draft: raise `revision` to put `value` in its place. Proposed: the
+ * plugin lists `textarea@1` in its manifest's `proposals`, and `host.supports("textarea@1")` says whether the app draws
+ * it; where it is false, use an `Input`.
+ */
+export const TextArea = (props: TextAreaProps): TextAreaElement => ({ type: "TextArea", ...props });
 
 /** An empty state's props: its `title`, a `detail` under it, and an `action`, a button's props. The plugin writes every word. */
 export type EmptyStateProps = { title: string; detail?: string; action?: ButtonProps };
@@ -149,7 +159,7 @@ export function ErrorState({ title, detail, retry }: ErrorStateProps): BoxElemen
 }
 
 /** The elements that take no children, by their functions: every element but a box, and the composite states. */
-const LEAVES = new Map<unknown, string>([[Text, "Text"], [List, "List"], [Button, "Button"], [Divider, "Divider"], [Table, "Table"], [Input, "Input"], [Select, "Select"], [Tabs, "Tabs"], [Link, "Link"], [Markdown, "Markdown"], [Code, "Code"], [Progress, "Progress"], [Meter, "Meter"], [TreeView, "Tree"], [Sparkline, "Sparkline"], [Terminal, "Terminal"], [BarChart, "BarChart"], [Gauge, "Gauge"], [Diff, "Diff"], [Checkbox, "Checkbox"], [LogView, "LogView"], [EmptyState, "EmptyState"], [LoadingState, "LoadingState"], [ErrorState, "ErrorState"]]);
+const LEAVES = new Map<unknown, string>([[Text, "Text"], [List, "List"], [Button, "Button"], [Divider, "Divider"], [Table, "Table"], [Input, "Input"], [Select, "Select"], [Tabs, "Tabs"], [Link, "Link"], [Markdown, "Markdown"], [Code, "Code"], [Progress, "Progress"], [Meter, "Meter"], [TreeView, "Tree"], [Sparkline, "Sparkline"], [Terminal, "Terminal"], [BarChart, "BarChart"], [Gauge, "Gauge"], [Diff, "Diff"], [Checkbox, "Checkbox"], [LogView, "LogView"], [TextArea, "TextArea"], [EmptyState, "EmptyState"], [LoadingState, "LoadingState"], [ErrorState, "ErrorState"]]);
 
 /**
  * Makes no element: its children join its parent box, in their place. JSX calls it for `<>…</>`. A tree's `root` is one
@@ -307,19 +317,19 @@ export function router(home: Screen, options: RouterOptions = {}): Router {
     const events = ROW_EVENTS[type as string];
     if (events && selectable === true && typeof key === "string") {
       // The TUI forgot the row when the element left the tree, so the row comes back as `selected`. Before any pick,
-      // the first row comes as `selected`, because Enter sends only a selected row (owner decision D95, #133485).
+      // the first row comes as `selected`, because Enter sends only a selected row.
       const row = entry.rows.get(key) ?? selected ?? firstRow(given);
       if (row !== undefined && revision === undefined) copy.selected = row;
       if (revision === undefined && selected === undefined) {
         // The TUI takes `selected` only when the element first shows or when its `revision` rises. So a list whose first
         // tree had no row gets its first row later with a `revision` of the router's own, which then stays the same,
-        // so the person's own moves win (#133517).
+        // so the person's own moves win.
         const before = entry.firsts.get(key);
         const now = before === undefined ? (row === undefined ? "waiting" : "shown") : before === "waiting" && row !== undefined ? "late" : before;
         entry.firsts.set(key, now);
       }
       // Once late, the router's `revision` stays one above the plugin's own, so the plugin's first own `revision` is
-      // still a rise for the TUI (#133626).
+      // still a rise for the TUI.
       if (entry.firsts.get(key) === "late") copy.revision = ((revision as number | undefined) ?? 0) + 1;
       for (const prop of events) {
         const handler = given[prop] as ((row: string) => unknown) | undefined;
@@ -345,7 +355,7 @@ export function router(home: Screen, options: RouterOptions = {}): Router {
     },
     reset() {
       const home = stack[0];
-      // The next opening starts fresh: the TUI forgets the old selection, so a late list must be late again (#133629).
+      // The next opening starts fresh: the TUI forgets the old selection, so a late list must be late again.
       if (stack.length === 1) return void (home.rows.clear(), home.firsts.clear());
       // The rows of home and their first-row states go inside the edit, so a send that throws gives them back with the
       // stack.

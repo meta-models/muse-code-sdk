@@ -21,17 +21,20 @@ use serde::Serialize;
 
 mod catch_all;
 
-/// `userMessage` image attachment metadata: metadata only — the durable bytes
-/// live in the log and are reachable on the raw altitude.
+/// `userMessage` attachment metadata: metadata only — the durable bytes live in
+/// the log and are reachable on the raw altitude. `"document"` entries go only
+/// to connections that negotiated `experimentalApi`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct MessageAttachment {
-    /// Attachment type, `"image"` in v1 (free string: attachment vocabulary
-    /// grows additively with the runtime's intake surface).
+    /// Attachment type: `"image"`, or `"document"` on a connection that
+    /// negotiated `experimentalApi` (free string: attachment vocabulary grows
+    /// additively with the runtime's intake surface).
     #[serde(rename = "type")]
     pub attachment_type: String,
-    /// The image media type (e.g. `"image/png"`).
+    /// The attachment media type (e.g. `"image/png"`, or `"application/pdf"`
+    /// on a `"document"` entry).
     pub media_type: String,
     /// Pixel width, when known.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -39,6 +42,14 @@ pub struct MessageAttachment {
     /// Pixel height, when known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// Document file name: present on `"document"` entries, absent on `"image"`
+    /// entries. **Experimental** (`MessageAttachment.name`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Document page count when known; omitted when unknown or on `"image"`
+    /// entries. **Experimental** (`MessageAttachment.pageCount`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_count: Option<u32>,
     /// This attachment's name, `<itemId>/<n>` — the item's id plus this entry's
     /// 1-based position in its `attachments` array. Name only: no link form and
     /// no byte read by id.

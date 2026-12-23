@@ -16,4 +16,17 @@ pub struct SubagentMembers {
     /// unknown value as unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace_placement: Option<WorkspacePlacement>,
+    /// `subagent`: whether the child's latest recorded owner state is
+    /// `stopped`. `true` after an owner stop and `false` once a later owner
+    /// state replaces that stop; absent for a child the fold never saw stopped,
+    /// so absence asserts nothing. Experimental.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_stopped: Option<bool>,
+    /// `subagent`: the spawn's committed display description, exactly as the
+    /// durable spawn record holds it, so two children with one role keep the
+    /// human identity gate-off reads from that record. Absent when the spawn
+    /// recorded none and on a resumed task's item; absence asserts nothing.
+    /// Experimental.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spawn_description: Option<String>,
 }

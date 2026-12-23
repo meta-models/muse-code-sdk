@@ -8,8 +8,6 @@ use crate::msp::view::state::ReviewerAuthority;
 use serde::Deserialize;
 use serde::Serialize;
 
-mod catch_all;
-
 /// `session/listChanged` params: one changed row of the `session/list` shape —
 /// the full Session object as the answering host's list face serves it at
 /// emission, a replace, never a delta. Emitted only on connections that
@@ -38,7 +36,8 @@ pub enum AttentionFlag {
     /// per-connection for unopted callers.
     AdmissionPending,
     /// A value from a newer host, kept verbatim so an older client decodes the
-    /// rest of the message. Never construct it with a known word.
+    /// rest of the message. Excluded from the generated schema while the enum
+    /// stays declared open; never construct it with a known word.
     Unknown(String),
 }
 

@@ -25,6 +25,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -237,12 +238,13 @@ done
   return { bin, log };
 }
 
-function runBuild(args: {
+function spawnBuild(args: {
   readonly root: string;
   readonly tree: string;
   readonly version: string;
   readonly previousStable?: string;
-}): { readonly keepDir: string; readonly tarball: string; readonly output: string } {
+  readonly env?: Readonly<Record<string, string>>;
+}): { readonly keepDir: string; readonly status: number | null; readonly output: string } {
   const keepDir = join(args.root, "keep");
   mkdirSync(keepDir, { recursive: true });
   const argv = ["--tree", args.tree, "--version", args.version];
@@ -256,15 +258,87 @@ function runBuild(args: {
       SDK_PACKAGE_DIR: sdkDir,
       TBH_SDK_KEEP_DIR: keepDir,
       TSC_BIN: tscBin,
+      ...args.env,
     },
     stdio: "pipe",
     timeout: CHILD_CAP_MS,
   });
-  const output = `${child.stdout}${child.stderr}`;
-  assert.equal(child.status, 0, `build succeeds: ${output}`);
+  return { keepDir, output: `${child.stdout}${child.stderr}`, status: child.status };
+}
+
+function runBuild(args: {
+  readonly root: string;
+  readonly tree: string;
+  readonly version: string;
+  readonly previousStable?: string;
+  readonly env?: Readonly<Record<string, string>>;
+}): { readonly keepDir: string; readonly tarball: string; readonly output: string } {
+  const { keepDir, output, status } = spawnBuild(args);
+  assert.equal(status, 0, `build succeeds: ${output}`);
   const tarball = join(keepDir, `muse-code-sdk-experimental-${args.version}.tgz`);
   assert.ok(existsSync(tarball), `build stages ${tarball}`);
   return { keepDir, output, tarball };
+}
+
+/**
+ * The export a fixture tree's `msp-export` would write, plus a fake `cargo`
+ * that writes it to `--out`. `FAKE_MSP_MODE` steers the refusal arms: `fail`
+ * exits non-zero, `short` drops a file the job reads, and `corrupt` writes
+ * a stable bundle that isn't JSON. The fake goes first on `PATH`, so the
+ * script needs no override of its own.
+ */
+function writeFakeCargo(root: string): {
+  readonly env: Record<string, string>;
+  readonly log: string;
+} {
+  const source = join(root, "msp-export-source");
+  mkdirSync(join(source, "stable"), { recursive: true });
+  mkdirSync(join(source, "experimental"), { recursive: true });
+  writeFileSync(join(source, "stable", "msp.schema.json"), JSON.stringify(STABLE_FIXTURE));
+  writeFileSync(
+    join(source, "experimental", "msp.schema.json"),
+    JSON.stringify(EXPERIMENTAL_FIXTURE),
+  );
+  writeFileSync(join(source, "msp.d.ts"), `// stable declarations\n${MSP_TYPES_FIXTURE}`);
+  writeFileSync(join(source, "experimental", "msp.d.ts"), MSP_TYPES_FIXTURE);
+  const bin = join(root, "bin");
+  mkdirSync(bin, { recursive: true });
+  const log = join(root, "cargo.log");
+  writeFileSync(
+    join(bin, "cargo"),
+    `#!/usr/bin/env bash
+set -euo pipefail
+echo "$(pwd) $*" >> "${log}"
+[[ "\${FAKE_MSP_MODE:-ok}" != fail ]] || exit 99
+out=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --out) out="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[[ -n "$out" ]] || exit 98
+mkdir -p "$out"
+cp -R "${source}/." "$out/"
+case "\${FAKE_MSP_MODE:-ok}" in
+  short) rm -- "$out/experimental/msp.d.ts" ;;
+  corrupt) printf 'not json' > "$out/stable/msp.schema.json" ;;
+esac
+`,
+  );
+  execFileSync("chmod", ["+x", join(bin, "cargo")], { timeout: CHILD_CAP_MS });
+  return { env: { PATH: `${bin}:${process.env["PATH"] ?? ""}` }, log };
+}
+
+/** A tree that carries `msp-export`, so the script exports its own bundle. */
+function writeExportBinary(tree: string): void {
+  mkdirSync(join(tree, "crates", "protocol", "src", "bin"), { recursive: true });
+  writeFileSync(join(tree, "crates", "protocol", "src", "bin", "msp-export.rs"), "fn main() {}\n");
+}
+
+function writeChangelog(tree: string, versions: readonly string[]): void {
+  const sections = versions.map((v) => `## ${v}\n\n### Fixes\n\n- Seeded\n`).join("\n");
+  writeFileSync(join(tree, "CHANGELOG.md"), `# Changelog\n\n${sections}`);
 }
 
 function unpack(tarball: string, dest: string): void {
@@ -342,12 +416,213 @@ test("the build script resolves the previous bundle from the release history", (
     );
     git(["add", "-A"], tree);
     git(["commit", "-qm", "cut"], tree);
-    const { output, tarball } = runBuild({ root, tree, version: HOST_VERSION });
+    // This tree predates msp-export, so a cargo that would fail still
+    // leaves the committed copies buildable.
+    const cargo = writeFakeCargo(root);
+    const { output, tarball } = runBuild({
+      env: { ...cargo.env, FAKE_MSP_MODE: "fail" },
+      root,
+      tree,
+      version: HOST_VERSION,
+    });
+    assert.ok(!existsSync(cargo.log), "an old tag doesn't reach for cargo");
     assert.match(output, new RegExp(`previous stable bundle: ${PREVIOUS_VERSION}`));
     const unpacked = join(root, "unpacked");
     unpack(tarball, unpacked);
     const client = readFileSync(join(unpacked, "package", "dist", "client.js"), "utf8");
     assert.match(client, /sNew/, "the resolved window keeps the one-release re-export");
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("a shallow post-cutover checkout exports itself and reads the frozen anchor", () => {
+  const root = freshRoot("addon-anchor-");
+  try {
+    // No committed current bundle at all. The previous release survives
+    // only as its frozen anchor, which a depth-1 checkout of the current
+    // tag does hold, because the anchor is a file in that tree rather
+    // than history the clone would need.
+    const origin = join(root, "origin");
+    writeExportBinary(origin);
+    writeChangelog(origin, [HOST_VERSION, PREVIOUS_VERSION]);
+    mkdirSync(join(origin, "schema", "msp", "releases", PREVIOUS_VERSION), { recursive: true });
+    writeFileSync(
+      join(origin, "schema", "msp", "releases", PREVIOUS_VERSION, "msp.schema.json"),
+      JSON.stringify(PREVIOUS_STABLE_FIXTURE),
+    );
+    writeFileSync(
+      join(origin, "schema", "msp", "releases", PREVIOUS_VERSION, "manifest.json"),
+      "{}",
+    );
+    git(["init", "-b", "main", "-q"], origin);
+    git(["add", "-A"], origin);
+    git(["commit", "-qm", "cut"], origin);
+    git(["tag", `releases/muse/${HOST_VERSION}`], origin);
+    const tree = join(root, "tree");
+    git(
+      ["clone", "-q", "--depth", "1", "--branch", `releases/muse/${HOST_VERSION}`, `file://${origin}`, tree],
+      root,
+    );
+    assert.ok(!existsSync(join(tree, "schema", "msp", "stable", "msp.schema.json")));
+    assert.ok(
+      !git(["tag", "--list"], tree).includes(PREVIOUS_VERSION),
+      "the clone holds no earlier tag",
+    );
+    const cargo = writeFakeCargo(root);
+    const { output, tarball } = runBuild({ env: cargo.env, root, tree, version: HOST_VERSION });
+    assert.match(
+      output,
+      new RegExp(`previous stable bundle: ${PREVIOUS_VERSION} \\(frozen anchor\\)`),
+    );
+    assert.ok(
+      !git(["tag", "--list"], tree).includes(PREVIOUS_VERSION),
+      "the anchor answered, so nothing fetched a tag",
+    );
+    const cargoLog = readFileSync(cargo.log, "utf8");
+    assert.ok(cargoLog.startsWith(`${realpathSync(tree)} run --locked`), cargoLog);
+    assert.match(cargoLog, /-p tbh-protocol --bin msp-export -- --out /);
+    // The staged files go away again, because the cut bumps its version
+    // right after this build and refuses a dirty tree.
+    assert.ok(!existsSync(join(tree, "schema", "msp", "stable", "msp.schema.json")));
+    assert.ok(!existsSync(join(tree, "schema", "msp", "msp.d.ts")));
+    assert.equal(git(["status", "--porcelain"], tree), "");
+    const unpacked = join(root, "unpacked");
+    unpack(tarball, unpacked);
+    const client = readFileSync(join(unpacked, "package", "dist", "client.js"), "utf8");
+    assert.match(client, /xAlpha/, "the exported experimental wrapper ships");
+    assert.match(client, /sNew/, "the anchor keeps the one-release re-export");
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("a previous release from before the anchor still comes off its tag", () => {
+  const root = freshRoot("addon-preanchor-");
+  try {
+    // The transitional shape, and today's: the current tag exports
+    // itself, while the release before it was cut before any anchor
+    // existed and carries committed bytes. A depth-1 clone holds neither
+    // that tag nor its tree, so the script's fetch on demand is what
+    // recovers it.
+    const origin = join(root, "origin");
+    writeTree(origin);
+    rmSync(join(origin, "previous-stable.json"));
+    writeFileSync(
+      join(origin, "schema", "msp", "stable", "msp.schema.json"),
+      JSON.stringify(PREVIOUS_STABLE_FIXTURE),
+    );
+    writeChangelog(origin, [PREVIOUS_VERSION]);
+    git(["init", "-b", "main", "-q"], origin);
+    git(["add", "-A"], origin);
+    git(["commit", "-qm", "seed"], origin);
+    git(["tag", `releases/muse/${PREVIOUS_VERSION}`], origin);
+    rmSync(join(origin, "schema"), { force: true, recursive: true });
+    writeExportBinary(origin);
+    writeChangelog(origin, [HOST_VERSION, PREVIOUS_VERSION]);
+    git(["add", "-A"], origin);
+    git(["commit", "-qm", "cut"], origin);
+    git(["tag", `releases/muse/${HOST_VERSION}`], origin);
+    const tree = join(root, "tree");
+    git(
+      ["clone", "-q", "--depth", "1", "--branch", `releases/muse/${HOST_VERSION}`, `file://${origin}`, tree],
+      root,
+    );
+    assert.ok(!existsSync(join(tree, "schema", "msp", "releases")), "no anchor exists yet");
+    assert.ok(
+      !git(["tag", "--list"], tree).includes(PREVIOUS_VERSION),
+      "the clone holds no earlier tag",
+    );
+    const { output, tarball } = runBuild({
+      env: writeFakeCargo(root).env,
+      root,
+      tree,
+      version: HOST_VERSION,
+    });
+    assert.match(output, new RegExp(`previous stable bundle: ${PREVIOUS_VERSION}`));
+    assert.ok(
+      git(["tag", "--list"], tree).includes(PREVIOUS_VERSION),
+      "the script fetched the tag it needed",
+    );
+    const unpacked = join(root, "unpacked");
+    unpack(tarball, unpacked);
+    const client = readFileSync(join(unpacked, "package", "dist", "client.js"), "utf8");
+    assert.match(client, /sNew/, "the tagged bytes keep the one-release re-export");
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("a failed, short or corrupt export refuses and stages no tarball", () => {
+  const cases = [
+    ["fail", /msp-export failed/],
+    ["short", /msp-export wrote no experimental\/msp\.d\.ts/],
+    ["corrupt", /stable bundle .* is not valid JSON/],
+  ] as const;
+  for (const [mode, reason] of cases) {
+    const root = freshRoot(`addon-export-${mode}-`);
+    try {
+      const tree = join(root, "tree");
+      writeExportBinary(tree);
+      const cargo = writeFakeCargo(root);
+      const { keepDir, output, status } = spawnBuild({
+        env: { ...cargo.env, FAKE_MSP_MODE: mode },
+        root,
+        tree,
+        version: HOST_VERSION,
+      });
+      assert.notEqual(status, 0, `${mode} export refuses: ${output}`);
+      assert.match(output, reason);
+      assert.ok(
+        !existsSync(join(keepDir, `muse-code-sdk-experimental-${HOST_VERSION}.tgz`)),
+        "nothing staged",
+      );
+    } finally {
+      cleanup(root);
+    }
+  }
+});
+
+test("a tree carrying both a committed bundle and msp-export keeps its files", () => {
+  const root = freshRoot("addon-both-");
+  try {
+    // Today's cut tree has both, and cleanup that dropped the committed
+    // files would stop the cut on the dirty tree its bump refuses.
+    const tree = join(root, "tree");
+    writeTree(tree);
+    rmSync(join(tree, "previous-stable.json"));
+    writeFileSync(join(tree, "schema", "msp", "msp.d.ts"), `// stable declarations\n${MSP_TYPES_FIXTURE}`);
+    writeExportBinary(tree);
+    writeChangelog(tree, [HOST_VERSION]);
+    git(["init", "-b", "main", "-q"], tree);
+    git(["add", "-A"], tree);
+    git(["commit", "-qm", "cut"], tree);
+    runBuild({ env: writeFakeCargo(root).env, root, tree, version: HOST_VERSION });
+    assert.ok(existsSync(join(tree, "schema", "msp", "stable", "msp.schema.json")));
+    assert.ok(existsSync(join(tree, "schema", "msp", "experimental", "msp.d.ts")));
+    assert.equal(git(["status", "--porcelain"], tree), "");
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("a frozen anchor without its schema refuses instead of falling back", () => {
+  const root = freshRoot("addon-empty-anchor-");
+  try {
+    const tree = join(root, "tree");
+    writeExportBinary(tree);
+    writeChangelog(tree, [HOST_VERSION, PREVIOUS_VERSION]);
+    mkdirSync(join(tree, "schema", "msp", "releases", PREVIOUS_VERSION), { recursive: true });
+    writeFileSync(join(tree, "schema", "msp", "releases", PREVIOUS_VERSION, "manifest.json"), "{}");
+    const { keepDir, output, status } = spawnBuild({
+      env: writeFakeCargo(root).env,
+      root,
+      tree,
+      version: HOST_VERSION,
+    });
+    assert.notEqual(status, 0, `empty anchor refuses: ${output}`);
+    assert.match(output, /frozen anchor for .* holds no msp\.schema\.json/);
+    assert.ok(!existsSync(join(keepDir, `muse-code-sdk-experimental-${HOST_VERSION}.tgz`)));
   } finally {
     cleanup(root);
   }

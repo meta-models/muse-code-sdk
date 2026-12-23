@@ -404,8 +404,9 @@ export type FoldOutcome =
    * for it, since the review may have started after the card was presented,
    * and no decide is open until `approval/requested` releases it (or
    * `approval/resolved` settles it) on the same id. A repeat of a reviewing
-   * cursor already seen is stale instead, so it can't take back a released
-   * card. Ids only, so nothing here needs sealing.
+   * cursor already seen is stale instead, unless that cursor withdrew a
+   * restored opening, which a replay can serve before its review (#147516):
+   * then the repeat withdraws it again. Ids only, so nothing needs sealing.
    */
   | { readonly kind: "approvalReviewing"; readonly approvalId: string }
   | {
@@ -504,8 +505,9 @@ export type FoldOutcome =
        * not seen; an `approval/updated` for an approval it never saw
        * requested (or whose entry a resolution or a review retraction
        * already deleted); an `approval/requested` whose opening cursor a
-       * retraction took back, or an `approval/reviewing` that repeats a
-       * cursor already applied, names a settled approval, or carries no
+       * retraction took back for good (a provisional one restores
+       * instead), or an `approval/reviewing` that repeats a cursor already
+       * applied without a restored opening behind it, names a settled approval, or carries no
        * string cursor (#144882); or a redelivered
        * `approval/requested` / `userInput/requested` for an
        * approval/prompt that already has its durable terminal; or a
@@ -1157,9 +1159,11 @@ export class SessionFold {
     if (this.#resolvedApprovals.has(params.approvalId)) {
       return { kind: "ignoredStaleFrame", method: "approval/requested", id: params.approvalId };
     }
-    // An opening a retraction took back doesn't present the card again
-    // (#144882); the release carries its own cursor.
-    if (!this.#presentations.noteRequested(params.approvalId, params.viewCursor)) {
+    // An opening a review retracted for good doesn't present the card again
+    // (#144882), while this notification is what restores a provisional one
+    // whose request overtook the review (#147516). Settled stays ahead of
+    // both above, since a folded terminal has no second resolution coming.
+    if (!this.#presentations.noteRequested(params.approvalId, params.viewCursor, "view")) {
       return { kind: "ignoredStaleFrame", method: "approval/requested", id: params.approvalId };
     }
     // A re-request REPLACES the entry, `latestUpdate` included: a re-issued
@@ -1178,7 +1182,8 @@ export class SessionFold {
     // the entry also makes the trailing `reviewStarted` update stale, since
     // an update never opens one — so only this frame retracts, and a bare
     // start update from an old server leaves the card where it is. A settled
-    // approval has nothing to withdraw, and the ledger rejects a repeat.
+    // approval has nothing to withdraw, and the ledger rejects a repeat with
+    // no restored opening behind it.
     if (
       this.#resolvedApprovals.has(params.approvalId) ||
       !this.#presentations.noteReviewing(params.approvalId, params.viewCursor)

@@ -241,12 +241,12 @@
         "services",
         "sessions.mark"
       ],
-      "description": "A Proposed capability. Muse Code Desktop turns one on for a user plugin only through its staged proposal, in the builds that its stage reaches, and the terminal app (TUI) turns the data capabilities on only behind its `tui_plugins` gate. `composer.attach` attaches pictures to the draft. The data capabilities belong to the proposal `data@1`: `data.projects` sees the names and folders of the projects that the person picks on the plugin's card, `data.turns` sees when turns start and end in them, and `data.toolCalls` sees which tools run in them and when, never what a turn says or what a tool reads or writes. `secrets.own` saves, reads and deletes the plugin's own secret values, such as an OAuth token, which the app keeps encrypted apart from the secrets that a person enters, with the keystore limit of `secrets` (proposal `secrets.own@1`). `model`, with the proposal `model@1`, asks the person's model for completions on their model allowance, within a daily budget for each plugin. The hooks belong to the proposal `hooks@1`: `hooks.session` runs the plugin's hooks when a session starts and when a turn ends, `hooks.prompt` when the person sends a prompt, and `hooks.tool` before and after tool calls. `services`, with the proposal `services@1`, calls the services that the manifest's `services` names, as the person. `sessions.mark`, with the proposal `sessions.mark@1`, gives the threads that the plugin starts a label, a group and a pin, which the person can remove. Each capability limits what the app does for the plugin: `services` limits only the calls that the app makes for the plugin. The plugin's program runs as the person, so no capability limits what that program itself can reach."
+      "description": "A Proposed capability. Muse Code Desktop turns one on for a user plugin only through its staged proposal, in the builds that its stage reaches, and the terminal app (TUI) turns the data capabilities on only in its plugin preview. `composer.attach` attaches pictures to the draft. The data capabilities belong to the proposal `data@1`: `data.projects` sees the names and folders of the projects that the person picks on the plugin's card, `data.turns` sees when turns start and end in them, and `data.toolCalls` sees which tools run in them and when, never what a turn says or what a tool reads or writes. `secrets.own` saves, reads and deletes the plugin's own secret values, such as an OAuth token, which the app keeps encrypted apart from the secrets that a person enters, with the keystore limit of `secrets` (proposal `secrets.own@1`). `model`, with the proposal `model@1`, asks the person's model for completions on their model allowance, within a daily budget for each plugin. The hooks belong to the proposal `hooks@1`: `hooks.session` runs the plugin's hooks when a session starts and when a turn ends, `hooks.prompt` when the person sends a prompt, and `hooks.tool` before and after tool calls. `services`, with the proposal `services@1`, calls the services that the manifest's `services` names, as the person. `sessions.mark`, with the proposal `sessions.mark@1`, gives the threads that the plugin starts a label, a group and a pin, which the person can remove. Each capability limits what the app does for the plugin: `services` limits only the calls that the app makes for the plugin. The plugin's program runs as the person, so no capability limits what that program itself can reach."
     },
     "TuiCapability": {
       "type": "string",
       "const": "status",
-      "description": "A capability that the Muse terminal app (TUI) serves, Proposed: a plugin lists its proposal, and the TUI turns it on only behind its `tui_plugins` gate. `status` sets the plugin's short status lines (`status@1`): the TUI shows them in its status bar, and Muse Code Desktop in a row under the composer, in the builds that its staged proposal reaches."
+      "description": "A capability that the Muse terminal app (TUI) serves, Proposed: a plugin lists its proposal, and the TUI turns it on only in its plugin preview. `status` sets the plugin's short status lines (`status@1`): the TUI shows them in its status bar, and Muse Code Desktop in a row under the composer, in the builds that its staged proposal reaches."
     },
     "Proposal": {
       "type": "string",
@@ -431,7 +431,7 @@
           "items": {
             "$ref": "#/$defs/StatusItem"
           },
-          "description": "The plugin's short status lines: the terminal app (TUI) shows them in its status bar, and Muse Code Desktop in a row under the composer. Proposed: each app shows them only with `status@1` in `proposals`, the TUI behind its `tui_plugins` gate and Muse Code in the builds that serve the proposal. Each app reads the first 16. The TUI needs `start: \"atLaunch\"` for status items. Muse Code shows them while the plugin's server runs, whatever its `start`.",
+          "description": "The plugin's short status lines: the terminal app (TUI) shows them in its status bar, and Muse Code Desktop in a row under the composer. Proposed: each app shows them only with `status@1` in `proposals`, the TUI in its plugin preview and Muse Code in the builds that serve the proposal. Each app reads the first 16. The TUI needs `start: \"atLaunch\"` for status items. Muse Code shows them while the plugin's server runs, whatever its `start`.",
           "maxItems": 64
         },
         "hooks": {
@@ -439,7 +439,7 @@
           "items": {
             "$ref": "#/$defs/Hook"
           },
-          "description": "The plugin's hooks, which run at the agent's events. Proposed: an app runs them only with `hooks@1` in `proposals`, Muse Code in the builds that serve the proposal and the terminal app (TUI) behind its `tui_plugins` gate. A plugin with hooks needs `start: \"atLaunch\"`.",
+          "description": "The plugin's hooks, which run at the agent's events. Proposed: Muse Code runs them only with `hooks@1` in `proposals`, in the builds that serve the proposal. The terminal app (TUI) doesn't run plugin hooks yet. A plugin with hooks needs `start: \"atLaunch\"`.",
           "maxItems": 64
         }
       },
@@ -845,7 +845,7 @@
           "items": {
             "$ref": "#/$defs/SlashCommand"
           },
-          "description": "Commands that a person types in the composer after `/`. Proposed: each app serves them only with `composer.slashCommands@1` in `proposals`, Muse Code in the builds that serve the proposal and the terminal app (TUI) behind its `tui_plugins` gate.",
+          "description": "Commands that a person types in the composer after `/`. Proposed: each app serves them only with `composer.slashCommands@1` in `proposals`, Muse Code in the builds that serve the proposal and the terminal app (TUI) in its plugin preview.",
           "maxItems": 64
         }
       },

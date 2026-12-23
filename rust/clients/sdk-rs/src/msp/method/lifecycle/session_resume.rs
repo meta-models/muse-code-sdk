@@ -69,8 +69,8 @@ pub struct SessionResumeParams {
     /// session's sandbox unless the session's folder is that folder or lies
     /// inside it, in place of the recorded root. With `workspaceRoot` and no
     /// `worktree` ask it must name the same folder. Explicit `null` is invalid
-    /// params. **Experimental, served only by the per-run host a TUI run
-    /// starts, to the TUI that started it** (`session/resume.cwd`).
+    /// params. **Experimental, served only by a TUI run's own host, to that
+    /// run's own TUI** (`session/resume.cwd`).
     #[serde(
         default,
         deserialize_with = "super::deserialize_non_null_optional",
@@ -155,10 +155,9 @@ pub struct SessionResumeParams {
     pub continue_paused_source: Option<ContinuePausedSource>,
     /// Client-supplied shell prefix allow-rules override: omitted reinstalls
     /// the session's rules from the audit fact, present replaces with that set
-    /// (an explicit empty array clears). Explicit `null` is invalid params.
-    /// Until the served-handler slice, a host refuses any spelled
-    /// `approvalRules` on `session/start`/`fork`/`resume` with `-32602`;
-    /// clients omit it. **Experimental** (`session/resume.approvalRules`).
+    /// (an explicit empty array clears). Explicit `null` is invalid params; a
+    /// refused override refuses the resume. **Experimental**
+    /// (`session/resume.approvalRules`).
     #[serde(
         default,
         deserialize_with = "super::deserialize_non_null_optional",
@@ -191,11 +190,15 @@ pub struct SessionResumeParams {
     /// place of the recorded set's first folder, compared with symlinks
     /// resolved; otherwise it composes the session untrusted and names
     /// `workspaceTrusted` in `tightenedAxes`, since the ask is the trust of the
-    /// folder the request names. **Experimental, served only by the per-run
-    /// host a TUI run starts** (`session/resume.limits`; unopted callers are
-    /// refused `-32602`, as are opted callers on every other host, where a
-    /// session resumes with its saved trust choice, a fork or side-chat child
-    /// included). Explicit `null` is invalid params.
+    /// folder the request names. The shared daemon takes the ask too: an actual
+    /// move saves it with the new set, a resume that names no folder holds it
+    /// for that load only and stamps nothing, and a named folder that moves
+    /// nothing decides nothing with it. Its ceiling and floor bound the ask as
+    /// they bound a saved choice. **Experimental, served only by the per-run
+    /// host a TUI run starts and the shared daemon** (`session/resume.limits`;
+    /// unopted callers are refused `-32602`, as are opted callers on every
+    /// other host, where a session resumes with its saved trust choice, a fork
+    /// or side-chat child included). Explicit `null` is invalid params.
     #[serde(
         default,
         deserialize_with = "super::deserialize_non_null_optional",

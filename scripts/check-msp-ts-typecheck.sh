@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # MSP TypeScript typecheck.
 #
-# Proves the committed MSP declarations (`schema/msp/msp.d.ts`) compile under
-# `tsc --strict --noEmit` with no hand edits. The required
-# test `generate_ts_reproduces_the_committed_declarations` pins the CLI export
-# to the build-time embed, not the committed file: the committed copy can fall
-# behind until it is regenerated (the `msp_bundle_stale` notice reports that),
-# and equals the emitted stable render only while it is fresh.
+# Proves the MSP declarations in the schema directory the caller supplies
+# in TBH_MSP_SCHEMA_DIR compile under `tsc --strict --noEmit` with no hand
+# edits. There is no default: a caller that builds the protocol exports
+# its own bundle first (`msp-export --out <dir>`) and names that render,
+# because a committed copy can fall behind the wire types until someone
+# regenerates it. A tree that ships no exporter names its own `schema/msp`
+# explicitly instead.
 #
 # This runs in the non-required, path-filtered SDK TypeScript lane — NOT in a
 # required run: no required job ships a TypeScript compiler, and the Rust
@@ -19,35 +20,41 @@
 # exact version, and the resolved version is asserted before it is trusted.
 #
 # Exit: 0 clean / 1 the declarations fail to typecheck / 2 fail-closed
-# (missing file, no npx, or the pinned compiler cannot be resolved or reports
-# the wrong version — a typecheck that silently no-ops is a green light that
-# checked nothing).
+# (no supplied directory, missing file, no npx, or the pinned compiler
+# cannot be resolved or reports the wrong version — a typecheck that
+# silently no-ops is a green light that checked nothing).
 set -uo pipefail
 
 # The single source of the pin. Bump deliberately; CI and local runs share it.
 TYPESCRIPT_VERSION="7.0.2"
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT" || {
-  echo "FAIL: cannot enter $ROOT — failing closed."
+if [ -z "${TBH_MSP_SCHEMA_DIR:-}" ]; then
+  echo "FAIL: TBH_MSP_SCHEMA_DIR has no schema directory; run msp-export --out <dir> and name that dir, or name schema/msp explicitly where no exporter ships."
   exit 2
-}
+fi
+# A relative directory names what the caller meant, so it resolves against
+# the caller's directory rather than this script's tree.
+case "$TBH_MSP_SCHEMA_DIR" in
+  /*) SCHEMA_DIR="$TBH_MSP_SCHEMA_DIR" ;;
+  *) SCHEMA_DIR="$PWD/$TBH_MSP_SCHEMA_DIR" ;;
+esac
+if [ ! -d "$SCHEMA_DIR" ]; then
+  echo "FAIL: TBH_MSP_SCHEMA_DIR=$SCHEMA_DIR is not a directory holding msp.d.ts; produce it with msp-export --out $SCHEMA_DIR."
+  exit 2
+fi
 
-DECLS="schema/msp/msp.d.ts"
-EXPERIMENTAL_DECLS="schema/msp/experimental/msp.d.ts"
-
-# The stable declarations are always required. The experimental twin ships
-# only where its bundle ships: the published SDK mirror
-# (scripts/sdk-source-closure.json) carries the stable surface only, and this
-# script must keep working there.
-FILES=("$DECLS")
-if [ -d "schema/msp/experimental" ]; then
-  FILES+=("$EXPERIMENTAL_DECLS")
+# The stable declarations are always required. The experimental twin is
+# required where its bundle ships, which its manifest marks: an export
+# carries both, while the published SDK mirror carries the experimental
+# schema document alone, and this script must keep working there.
+FILES=("$SCHEMA_DIR/msp.d.ts")
+if [ -f "$SCHEMA_DIR/experimental/manifest.json" ]; then
+  FILES+=("$SCHEMA_DIR/experimental/msp.d.ts")
 fi
 
 for file in "${FILES[@]}"; do
   if [ ! -f "$file" ]; then
-    echo "FAIL: $file is missing — nothing to typecheck, failing closed."
+    echo "FAIL: $file is missing from TBH_MSP_SCHEMA_DIR — nothing to typecheck, failing closed. Produce the directory with msp-export --out $SCHEMA_DIR."
     exit 2
   fi
 done

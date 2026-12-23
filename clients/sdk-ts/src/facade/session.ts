@@ -20,6 +20,7 @@
  * verbs loudly rather than dropping a caller's input on the floor.
  */
 
+import type { ApprovalOpeningSource } from "../fold/approval-presentations.js";
 import type { FoldExtension } from "../fold/extension.js";
 import { approvalPresentations, SessionFold } from "../fold/session-fold.js";
 import type { DeepReadonly, FoldOutcome, ViewEvent } from "../fold/session-fold.js";
@@ -555,6 +556,16 @@ export const followsSubagents = Symbol("Session.followsSubagents");
  */
 export const followedSubagentCount = Symbol("Session.followedSubagentCount");
 
+/**
+ * Module-private friend seam (never on the package barrel): `MuseClient`
+ * replays the frames it held while this session's open was in flight. A
+ * `session/closed` among them came before the open's result, so it closed the
+ * load before this one: it folds without closing this session.
+ *
+ * @internal
+ */
+export const replaysOpenFrames = Symbol("Session.replaysOpenFrames");
+
 /** @internal See {@link followsSubagents}. */
 export type SubagentFollower = (
   childSessionId: string,
@@ -631,6 +642,13 @@ export class Session<I = unknown> {
   #reloadReplied = false;
   /** A close folded for the session a reload is reopening, latched once that reload completes. */
   #reopenedClose: MuseSessionClosedError | undefined;
+  /**
+   * The closes the in-flight reload tagged for the session it is reopening. A
+   * reload that fails after its reply re-tags them to the current load, so one
+   * a gap fill still holds closes this session when it folds, and a later
+   * reload never takes it for the session that one reopens.
+   */
+  readonly #reopenTagged: object[] = [];
   /** The reopen count when each turn handle was minted, so a close from before a reopen still ends the turns open then. */
   readonly #mintedAt = new WeakMap<TurnHandle<I>, number>();
   /** The cursor of the last view notification folded, else the opening's head: where `reload()` resumes. */
@@ -741,6 +759,14 @@ export class Session<I = unknown> {
   /** @internal See {@link pumpDropsApplyResults}. */
   [pumpDropsApplyResults](): void {
     this.#applyResultsDropped = true;
+  }
+
+  /** @internal See {@link replaysOpenFrames}. */
+  [replaysOpenFrames](frames: readonly WireFrame[]): void {
+    for (const frame of frames) {
+      if (frame.method === "session/closed") this.#closeArrivals.set(frame, this.#reopens - 1);
+      this.apply(frame);
+    }
   }
 
   /** @internal See {@link followsSubagents}. */
@@ -1052,7 +1078,10 @@ export class Session<I = unknown> {
 
     const params = (event as { params?: unknown }).params;
     if (event.method === "session/closed" && isRecord(params) && params.sessionId === this.sessionId) {
-      this.#closeArrivals.set(event, this.#reloadReplied ? this.#reopens + 1 : this.#reopens);
+      if (!this.#closeArrivals.has(event)) {
+        this.#closeArrivals.set(event, this.#reloadReplied ? this.#reopens + 1 : this.#reopens);
+        if (this.#reloadReplied) this.#reopenTagged.push(event);
+      }
     }
 
     // An SS4.8 fill is in flight, so the live tail waits for the paged prefix
@@ -1195,12 +1224,15 @@ export class Session<I = unknown> {
       return result;
     } catch (error) {
       this.#replayed = undefined;
-      // Never leave a wait pending on a close the client has seen (INV-014).
+      // Never leave a wait pending on a close the client has seen (INV-014):
+      // one already folded latches here, and one still held latches when it folds.
       this.#closedError = this.#reopenedClose ?? this.#closedError;
+      for (const close of this.#reopenTagged) this.#closeArrivals.set(close, this.#reopens);
       throw error;
     } finally {
       this.#reloadReplied = false;
       this.#reopenedClose = undefined;
+      this.#reopenTagged.length = 0;
     }
   }
 
@@ -1258,7 +1290,7 @@ export class Session<I = unknown> {
     if (event.method === "approval/request" && isRecord(event.params)) {
       const params = event.params;
       if (isRoutableApprovalRequest(params) && !this.#resolvedApprovalIds.has(params.approvalId)) {
-        this.#approvalRequested(params, tasks);
+        this.#approvalRequested(params, tasks, "request");
       }
       return { kind: "ignoredUnrecognizedMethod", method: event.method };
     }
@@ -1316,7 +1348,7 @@ export class Session<I = unknown> {
         // FR-019's outbound half. Gated on the fold's own verdict: a request
         // the fold IGNORED — already durably resolved, or an opening a review
         // retracted — must author no decision.
-        if (outcome.kind === "approvalPending") this.#approvalRequested(known.params, tasks);
+        if (outcome.kind === "approvalPending") this.#approvalRequested(known.params, tasks, "view");
         break;
 
       case "approval/updated":
@@ -1969,8 +2001,9 @@ export class Session<I = unknown> {
   #approvalRequested(
     params: ApprovalRequestParams,
     tasks: Promise<readonly PendingRetirement<I>[]>[],
+    source: ApprovalOpeningSource,
   ): void {
-    const decided = this.#approvals.requested(params);
+    const decided = this.#approvals.requested(params, source);
     // An approval decision retires no pending command — it is not an SS4.13
     // entry — but it still has to be awaitable through the same `io`, or a
     // consumer has no barrier for the round trip it just triggered.

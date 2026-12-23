@@ -345,12 +345,17 @@ impl SessionInner {
             // keeps its outcome. Not an event-source failure: a resume
             // reopens the session.
             "session/closed" => {
-                if let Ok(params) = decode::<SessionClosedParams>(&method, params) {
+                let mut state = lock(&self.state);
+                // A close queued before this open registered spends its count
+                // whether or not it decodes, so a malformed one cannot leave
+                // the count set and swallow a later close.
+                if state.prior_load_closes > 0 {
+                    state.prior_load_closes -= 1;
+                } else if let Ok(params) = decode::<SessionClosedParams>(&method, params) {
                     let closed = TurnWaitError::SessionClosed {
                         session_id: params.session_id,
                         reason: params.reason,
                     };
-                    let mut state = lock(&self.state);
                     state.session_closed = Some(closed.clone());
                     state.fail_and_retire_active_turns(closed);
                 }
@@ -395,6 +400,12 @@ impl SessionInner {
         // After the walker abort and before the settle, as in `transport_ended`.
         self.stop_fold_on_cut_fill();
         lock(&self.state).settle_source_failure(failure);
+    }
+
+    /// `count` closes were queued for this session id before its open
+    /// registered; the router drains them first, and they latch nothing.
+    pub(crate) fn expect_prior_load_closes(&self, count: usize) {
+        lock(&self.state).prior_load_closes = count;
     }
 
     /// The session's retained event-source failure, for the client's own
@@ -3099,6 +3110,224 @@ mod tests {
                 return Err(format!("the retried input stays pending: {pending:?}"));
             }
             Ok(())
+        })
+    }
+
+    /// A runtime for the queued-close tests: `multi_thread` runs the
+    /// dispatcher on its own worker, so only the open's barrier orders it.
+    fn queued_close_runtime(multi_thread: bool) -> Result<tokio::runtime::Runtime, String> {
+        let mut builder = if multi_thread {
+            tokio::runtime::Builder::new_multi_thread()
+        } else {
+            tokio::runtime::Builder::new_current_thread()
+        };
+        builder
+            .enable_all()
+            .build()
+            .map_err(|error| format!("caller runtime: {error}"))
+    }
+
+    fn closed_frame(params: serde_json::Value) -> String {
+        format!(
+            "{}\n",
+            serde_json::json!({"jsonrpc": "2.0", "method": "session/closed", "params": params})
+        )
+    }
+
+    fn resume_reply_frame() -> String {
+        format!(
+            "{}\n",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                    "session": {
+                        "sessionId": "session-1",
+                        "path": "/tmp/session.jsonl",
+                        "status": "idle",
+                        "activeTurnId": null,
+                        "createdAt": "2026-09-29T00:00:00Z",
+                        "updatedAt": "2026-09-29T00:00:00Z",
+                        "workspaceRoot": null,
+                        "providerId": null,
+                        "modelId": null,
+                        "turnCount": 1,
+                        "forkedFrom": null
+                    },
+                    "viewCursor": "cursor-1",
+                    "history": served_history(HistoryForm::Inline, serde_json::json!([])),
+                    "pendingRequests": []
+                }
+            })
+        )
+    }
+
+    /// Resumes `session-1` with `before` read ahead of the resume's reply:
+    /// in the reply's own read when `same_read`, else on its own a few
+    /// scheduler turns earlier. Returns once the router has handed over
+    /// every notification read so far, with the inbound sender: dropping it
+    /// ends the transport, so the caller keeps it until its checks are done.
+    async fn resume_after(
+        before: String,
+        same_read: bool,
+    ) -> Result<(MuseClient, Session, mpsc::UnboundedSender<String>), String> {
+        let (inbound, reads) = mpsc::unbounded_channel();
+        if !same_read {
+            inbound
+                .send(before.clone())
+                .map_err(|error| format!("close queued: {error}"))?;
+        }
+        let client = MuseClient::with_command_id_minter(
+            ChannelTransport { inbound: reads },
+            SessionDurability::Durable,
+            || "command-1".to_owned(),
+        );
+        let resume = client.resume_session(ResumeSessionOptions {
+            session_id: "session-1".to_owned(),
+            ..ResumeSessionOptions::default()
+        });
+        let feed = async {
+            if same_read {
+                inbound.send(format!("{before}{}", resume_reply_frame()))
+            } else {
+                for _ in 0..16 {
+                    tokio::task::yield_now().await;
+                }
+                inbound.send(resume_reply_frame())
+            }
+        };
+        // antipattern-ok(timeout-wrapper): failure-only cap; success ends when the resume answers
+        let joined = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            tokio::join!(resume, feed)
+        })
+        .await
+        .map_err(|_| "the resume answers within the failure cap".to_owned())?;
+        let (session, fed) = joined;
+        fed.map_err(|error| format!("resume reply queued: {error}"))?;
+        let session = session.map_err(|error| format!("session resumes: {error}"))?;
+        session.inner.client.notifications_received_applied().await;
+        Ok((client, session, inbound))
+    }
+
+    /// Starts `session-1` by name with `before` in the start answer's own
+    /// read. Returns once the router has handed over every notification read
+    /// so far, with the inbound sender (dropping it ends the transport).
+    async fn start_after(
+        before: String,
+    ) -> Result<(MuseClient, Session, mpsc::UnboundedSender<String>), String> {
+        let (inbound, reads) = mpsc::unbounded_channel();
+        let client = MuseClient::with_command_id_minter(
+            ChannelTransport { inbound: reads },
+            SessionDurability::Durable,
+            || "command-1".to_owned(),
+        );
+        let start = client.start_session(StartSessionOptions {
+            session_id: Some("session-1".to_owned()),
+            ..StartSessionOptions::default()
+        });
+        let feed = async { inbound.send(format!("{before}{}", opened_session(1, "session-1"))) };
+        // antipattern-ok(timeout-wrapper): failure-only cap; success ends when the start answers
+        let joined = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            tokio::join!(start, feed)
+        })
+        .await
+        .map_err(|_| "the start answers within the failure cap".to_owned())?;
+        let (session, fed) = joined;
+        fed.map_err(|error| format!("start reply queued: {error}"))?;
+        let session = session.map_err(|error| format!("session starts: {error}"))?;
+        session.inner.client.notifications_received_applied().await;
+        Ok((client, session, inbound))
+    }
+
+    /// Claims a fresh turn, then applies a later close for the resumed load:
+    /// the queued close must leave the turn waiting, and the later one must
+    /// fail it with `SessionClosed`.
+    fn assert_only_the_later_close_closes(session: &Session) -> Result<(), String> {
+        let turn = session.inner.claim_turn("turn-new");
+        let before = poll_once(turn.completed().as_mut());
+        if before.is_ready() {
+            return Err(format!(
+                "the resumed session's turn waits for its terminal: {before:?}"
+            ));
+        }
+        session.inner.apply(session_closed("hostShutdown"));
+        let turn = session.inner.claim_turn("turn-after");
+        match poll_once(turn.completed().as_mut()) {
+            Poll::Ready(Err(MuseError::SessionClosed { .. })) => Ok(()),
+            other => Err(format!(
+                "a close for the resumed load still closes it: {other:?}"
+            )),
+        }
+    }
+
+    /// A `session/closed` for the load before a resume, read while the resume
+    /// was in flight, is queued for the session id and drained into the new
+    /// `Session`. It closed the earlier load, so the resumed session still
+    /// runs turns; a later close closes it as before.
+    #[test]
+    fn a_close_queued_during_the_resume_does_not_close_the_resumed_session() -> Result<(), String> {
+        queued_close_runtime(false)?.block_on(async {
+            let close = closed_frame(
+                serde_json::json!({"sessionId": "session-1", "reason": "idle", "viewCursor": "cursor-1"}),
+            );
+            let (client, session, _inbound) = resume_after(close, false).await?;
+            let checked = assert_only_the_later_close_closes(&session);
+            client.close().await;
+            checked
+        })
+    }
+
+    /// The old load's close and the resume's reply in one read: the resume
+    /// waits for the router to take the close before it registers, so the
+    /// close is counted as the earlier load's even with the dispatcher on
+    /// another worker.
+    #[test]
+    fn a_close_in_the_resume_replys_read_does_not_close_the_resumed_session() -> Result<(), String>
+    {
+        queued_close_runtime(true)?.block_on(async {
+            for _ in 0..32 {
+                let close = closed_frame(
+                    serde_json::json!({"sessionId": "session-1", "reason": "idle", "viewCursor": "cursor-1"}),
+                );
+                let (client, session, _inbound) = resume_after(close, true).await?;
+                let checked = assert_only_the_later_close_closes(&session);
+                client.close().await;
+                checked?;
+            }
+            Ok(())
+        })
+    }
+
+    /// The start path: a close for the id and the named start's answer in
+    /// one read. The start waits for the router to take the close before it
+    /// registers, so the close is counted as the earlier load's even with the
+    /// dispatcher on another worker.
+    #[test]
+    fn a_close_in_the_starts_read_does_not_close_the_started_session() -> Result<(), String> {
+        queued_close_runtime(true)?.block_on(async {
+            for _ in 0..32 {
+                let close = closed_frame(
+                    serde_json::json!({"sessionId": "session-1", "reason": "idle", "viewCursor": "cursor-1"}),
+                );
+                let (client, session, _inbound) = start_after(close).await?;
+                let checked = assert_only_the_later_close_closes(&session);
+                client.close().await;
+                checked?;
+            }
+            Ok(())
+        })
+    }
+
+    /// A queued close that does not decode still spends its count, so the
+    /// next real close for the resumed load closes it.
+    #[test]
+    fn an_undecodable_queued_close_does_not_swallow_the_next_close() -> Result<(), String> {
+        queued_close_runtime(false)?.block_on(async {
+            let close = closed_frame(serde_json::json!({"sessionId": "session-1"}));
+            let (client, session, _inbound) = resume_after(close, false).await?;
+            let checked = assert_only_the_later_close_closes(&session);
+            client.close().await;
+            checked
         })
     }
 

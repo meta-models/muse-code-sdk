@@ -1,5 +1,5 @@
 // The tree inspector's tap. A tree inspector for a server listens on a socket in a folder that only this user may
-// enter, and `muse-code-plugin dev --inspect` starts one (row P11 of #127160). While one listens,
+// enter, and `muse-code-plugin dev --inspect` starts one. While one listens,
 // the server's stdio connection sends each view message that it sends or gets to the socket: the trees, a view's
 // first tree in a call's result, and the view events. Nothing stays on disk, and a server whose socket has no
 // listener sends nothing.
@@ -51,16 +51,16 @@ function viewMessage(line: string): unknown {
 /** What the inspector gets of a message that goes `to` the app or the server. */
 export type Tap = (to: "app" | "server", line: string) => void;
 
-/** FM-127160-5: while more than this many bytes wait unread in the tap, it skips view messages. */
+/** While more than this many bytes wait unread in the tap, it skips view messages. */
 const MOST_WAITING = 1024 * 1024;
 /**
  * The tap writes at most this many bytes at a time. Once the system's buffer is full, it takes a write only when the
  * inspector reads, so each look sees whether the inspector read since the last one, also within a long message.
  */
 const SLICE = 16 * 1024;
-/** FM-127160-5: the tap looks this often whether the inspector read any waiting byte. */
+/** The tap looks this often whether the inspector read any waiting byte. */
 const LOOK_MS = 250;
-/** FM-127160-5: the tap ends after this many looks in a row with bytes waiting and none read, 1 s. */
+/** The tap ends after this many looks in a row with bytes waiting and none read, 1 s. */
 const STALLED_LOOKS = 1000 / LOOK_MS;
 
 /**

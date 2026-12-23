@@ -35,6 +35,15 @@ pub enum ItemKind {
     /// A skill-read notice: single-shot only, status `completed` — a notice has
     /// no progress. Experimental: stripped per-connection for unopted callers.
     SkillRead,
+    /// A tool call's arguments as the model writes them: opened `inProgress`
+    /// when the provider reports the call's start with its call id and tool,
+    /// `item/delta` `field: "args"` carries each fragment verbatim, and it
+    /// settles once (`completed`, or `failed` for a burned attempt or at the
+    /// turn-end settle). Fragment-only: never journaled, absent from
+    /// `view/page`. Paired with the following `toolCall` by `callId`; the
+    /// `toolCall` is authoritative. Experimental: the session view withholds
+    /// every event of this kind from a connection without `experimentalApi`.
+    ToolCallArguments,
     /// A provider-hosted web search call: a plain additive value of this open
     /// enum — never strip-armed, since `kind` is required (the `AuthRequired`
     /// precedent). Only the seven `webSearch` members are experimental-gated.

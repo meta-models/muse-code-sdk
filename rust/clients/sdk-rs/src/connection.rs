@@ -1,5 +1,6 @@
 //! MSP NDJSON framing and request matching.
 
+mod child_approval_completeness;
 mod dispatch;
 mod driver;
 mod error;
@@ -52,6 +53,7 @@ struct OutboundRequest {
     id: RequestId,
     frame: String,
     response: oneshot::Sender<RequestResult>,
+    reply_contract: child_approval_completeness::ReplyContract,
 }
 
 enum OutboundMessage {
@@ -77,12 +79,12 @@ enum NotificationDispatchItem {
 
 // Handoff permits held per session. A session has an entry
 // only while it holds at least one permit.
-type SessionPermits = Arc<Mutex<HashMap<String, usize>>>;
+type SessionPermits = Arc<Mutex<HashMap<Arc<str>, usize>>>;
 
 // One handoff permit, counted against its frame's session if it has one.
 // Dropping it releases both.
 struct SessionPermit {
-    session: Option<(String, SessionPermits)>,
+    session: Option<(Arc<str>, SessionPermits)>,
     _permit: OwnedSemaphorePermit,
 }
 
@@ -138,8 +140,8 @@ fn lock_notification_overflows(queued: &Mutex<HashSet<String>>) -> MutexGuard<'_
 }
 
 fn lock_session_permits(
-    held: &Mutex<HashMap<String, usize>>,
-) -> MutexGuard<'_, HashMap<String, usize>> {
+    held: &Mutex<HashMap<Arc<str>, usize>>,
+) -> MutexGuard<'_, HashMap<Arc<str>, usize>> {
     match held.lock() {
         Ok(held) => held,
         Err(poisoned) => poisoned.into_inner(),
@@ -281,6 +283,7 @@ impl Connection {
             params,
             trace: None,
         };
+        let reply_contract = child_approval_completeness::ReplyContract::for_request(&request);
         let mut frame = serde_json::to_string(&request).map_err(|error| {
             ConnectionError::Protocol(ProtocolError::new(
                 format!("request could not be encoded: {error}"),
@@ -294,6 +297,7 @@ impl Connection {
                 id,
                 frame,
                 response,
+                reply_contract,
             }))
             .await
             .map_err(|_| ConnectionError::Closed)?;

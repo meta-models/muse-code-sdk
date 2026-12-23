@@ -254,6 +254,21 @@ test("#107860 review: a turn claimed after a reload reopened a closed session wa
   assert.equal(outcome, "pending");
 });
 
+test("#107860 review: a failed reload leaves the closed session closed", async () => {
+  const { session, transport } = await held();
+  transport.chunks.push(view("session/closed", { reason: "idle", viewCursor: "v:5" }));
+  await settleMicrotasks();
+  const reloading = session.reload();
+  await waitForWrites(transport, 2);
+  transport.chunks.push(reply(transport, 1, { viewCursor: "v:5", pendingRequests: [] }));
+  await assert.rejects(reloading, ProtocolError);
+  const outcome = await settled(session.turn("t-after").completed);
+  assert.ok(
+    "rejected" in outcome && outcome.rejected instanceof Error && outcome.rejected.name === "MuseSessionClosedError",
+    `a turn claimed after a failed reload fails with the close: ${JSON.stringify(outcome)}`,
+  );
+});
+
 test("a re-sent server request does not move the cursor reload resumes from", async () => {
   const { session, transport } = await held();
   transport.chunks.push(itemStarted("i-2", "v:2"));
@@ -476,6 +491,70 @@ test("#107860 review: a session/closed routed before the reload reply belongs to
   assert.equal(late, "pending", "a turn claimed after the reload waits for its terminal");
 });
 
+test("#107860 review: a close in the same read as a reload reply the client cannot use still closes the session", async () => {
+  const { session, transport } = await held();
+  const reloading = session.reload();
+  await waitForWrites(transport, 2);
+  // One read: a reply missing `session`, then a close. Nothing closed the session before.
+  transport.chunks.push(
+    reply(transport, 1, { viewCursor: "v:1", pendingRequests: [] }) +
+      view("session/closed", { reason: "journalError", viewCursor: "v:1" }),
+  );
+  await assert.rejects(reloading, ProtocolError);
+  const outcome = await settled(session.turn("t-after").completed);
+  assert.ok(
+    "rejected" in outcome && outcome.rejected instanceof Error && outcome.rejected.name === "MuseSessionClosedError",
+    `the close the client saw still closes the session: ${JSON.stringify(outcome)}`,
+  );
+});
+
+test("#107860 review: a close a gap fill held behind a reload reply the client cannot use closes the session when it drains", async () => {
+  const { session, transport } = await held();
+  transport.chunks.push(viewGap("v:1", "v:3"));
+  await waitForWrites(transport, 2); // the fill's view/page
+  const reloading = session.reload();
+  await waitForWrites(transport, 3);
+  // One read: a reply missing `session`, then a close the running fill holds.
+  transport.chunks.push(
+    reply(transport, 2, { viewCursor: "v:3", pendingRequests: [] }) +
+      view("session/closed", { reason: "journalError", viewCursor: "v:3" }),
+  );
+  await assert.rejects(reloading, ProtocolError);
+  transport.chunks.push(pageReply(transport, 1, [pagedDelta("h", "v:2"), pagedDelta("a", "v:3")], "v:3"));
+  await settleMicrotasks();
+  const outcome = await settled(session.turn("t-after").completed);
+  assert.ok(
+    "rejected" in outcome && outcome.rejected instanceof Error && outcome.rejected.name === "MuseSessionClosedError",
+    `the held close closes the session once the fill drains: ${JSON.stringify(outcome)}`,
+  );
+});
+
+test("#107860 review: after that held close, a later successful reload reopens the session, and its new turn waits", async () => {
+  const { session, transport } = await held();
+  transport.chunks.push(viewGap("v:1", "v:3"));
+  await waitForWrites(transport, 2); // the fill's view/page
+  const failing = session.reload();
+  await waitForWrites(transport, 3);
+  transport.chunks.push(
+    reply(transport, 2, { viewCursor: "v:3", pendingRequests: [] }) +
+      view("session/closed", { reason: "journalError", viewCursor: "v:3" }),
+  );
+  await assert.rejects(failing, ProtocolError);
+  transport.chunks.push(pageReply(transport, 1, [pagedDelta("h", "v:2"), pagedDelta("a", "v:3")], "v:3"));
+  await settleMicrotasks();
+  const reloading = session.reload();
+  await waitForWrites(transport, 4);
+  transport.chunks.push(reply(transport, 3, resumeResult("v:3")));
+  await reloading;
+  let late = "pending";
+  session.turn("t-reopened").completed.then(
+    () => (late = "resolved"),
+    () => (late = "rejected"),
+  );
+  await settleMicrotasks();
+  assert.equal(late, "pending", "the earlier close does not close the session the later reload reopened");
+});
+
 test("a reload reply without `session` rejects with a ProtocolError", async () => {
   const { session, transport } = await held();
   const reloading = session.reload();
@@ -670,4 +749,43 @@ test("a reload with config while another is in flight is refused, never silently
   await first;
   await settleMicrotasks();
   assert.equal(transport.writes.length, 2, "one session/resume");
+});
+
+test("#147516: a reload re-issue that overtakes its suffix still ends with the card presented", async () => {
+  // The same Session keeps its fold and handlers across the reload, which is
+  // what makes this arm its own: the ledger that recorded the re-issue is
+  // the one the suffix then folds into. Each frame gets its own chunk, so
+  // the request really lands before the reviewing frame it overtook.
+  const { session, transport } = await held();
+  const seen: string[] = [];
+  const gates: Array<(decision: { choiceId: string }) => void> = [];
+  session.onApproval((request) => {
+    seen.push(request.viewCursor);
+    return new Promise<{ choiceId: string }>((resolve) => gates.push(resolve));
+  });
+  const reloading = session.reload();
+  await waitForWrites(transport, 2);
+  transport.chunks.push(reply(transport, 1, resumeResult("v:7")));
+  await reloading;
+
+  const escalated = { ...approval("v:7"), judgeEscalated: true, reviewerReason: "pipes a script into sh" };
+  transport.chunks.push(frame({ jsonrpc: "2.0", id: 71, method: "approval/request", params: escalated }));
+  await settleMicrotasks();
+  assert.deepEqual(seen, ["v:7"], "the re-issue asks first");
+
+  transport.chunks.push(view("approval/reviewing", approval("v:5")));
+  await settleMicrotasks();
+  assert.deepEqual(session.fold.pendingApprovals(), []);
+
+  transport.chunks.push(view("approval/requested", escalated));
+  await settleMicrotasks();
+  assert.deepEqual(session.fold.pendingApprovals().map((a) => a.approvalId), ["a-1"]);
+  assert.deepEqual(seen, ["v:7", "v:7"], "the suffix restores the same cursor");
+
+  gates[1]?.({ choiceId: "deny" });
+  await settleMicrotasks();
+  assert.equal(transport.writes.filter((line) => line.includes('"approval/decide"')).length, 1);
+  gates[0]?.({ choiceId: "allow_once" });
+  await settleMicrotasks();
+  assert.equal(transport.writes.filter((line) => line.includes('"approval/decide"')).length, 1);
 });

@@ -94,8 +94,9 @@ pub struct Item {
     /// `item/updated`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retracted: Option<bool>,
-    /// `userMessage`: image attachment metadata only — base64 payloads are not
-    /// echoed back on the view.
+    /// `userMessage`: attachment metadata only — base64 payloads are not echoed
+    /// back on the view, and `"document"` entries go only to connections that
+    /// negotiated `experimentalApi`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<MessageAttachment>>,
     /// `true` when the server's per-surface text budget saturated a streamed
@@ -370,6 +371,18 @@ pub struct Item {
     /// [`SubagentInputPhase`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_phase: Option<SubagentInputPhase>,
+    /// `subagentInput` (`queued`): the queued input's body, while `text`
+    /// carries its summary (**experimental**, descriptor `Item.inputBody`; the
+    /// host strips it for a connection that didn't opt into `experimentalApi`,
+    /// and the stable bundle doesn't carry it). A fresh fold always sets it on
+    /// the queued item, even when it equals `text`; it's absent on the
+    /// `delivered` item and every other kind, and never `null`. The body is
+    /// bounded on the wire at 64 KiB, and a cut ends in U+2026: that ellipsis
+    /// is its only cut marker, because on this item `truncated` describes
+    /// `text` only. Absence on a queued item also means the connection didn't
+    /// opt in, or that an older host or a saved view made the item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_body: Option<String>,
     /// `subagentInput` (`delivered`): `true` when the drain landed on its turn
     /// before that turn's terminal, which ends the turn's final answer as
     /// gate-off's drain record does; absent otherwise.

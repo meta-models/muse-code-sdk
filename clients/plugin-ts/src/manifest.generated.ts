@@ -1,5 +1,6 @@
-// Muse Code plugin API 1.1: the manifest's types, a command's call, the muse/plugin messages, the actions, a view's messages, the TUI's messages and widget trees, the model call, the data layer, the hook call, and the TUI's session list, session events and session control.
+// Muse Code plugin API 1.1: the manifest's types, a command's call, the muse/plugin messages, the actions, a view's messages, the TUI's messages and widget trees, the model call, the data layer, the hook call, the TUI's session list, session events and session control, and the plugins of the session's host.
 // Generated from api/schema by npm run gen; do not edit.
+// content-pin: the public mirror builds this package from src/ alone, with no schema tree beside it.
 
 /**
  * A Muse Code plugin's manifest: `plugin.json` at the root of the plugin folder, an Agent Plugins 1.0.0 manifest. Muse
@@ -207,23 +208,26 @@ export type StableCapability =
  * values, such as an OAuth token, which the app keeps encrypted apart from the secrets that a person enters, with the
  * keystore limit of `secrets` (proposal `secrets.own@1`). `model`, with the proposal `model@1`, asks the person's model for completions on their model
  * allowance, within a daily budget for each plugin. The hooks belong to the proposal `hooks@1`: `hooks.session` runs the
- * plugin's hooks when a session starts and when a turn ends, `hooks.prompt` when the person sends a prompt, and
- * `hooks.tool` before and after tool calls. `services`, with the proposal `services@1`, calls the services that the
+ * plugin's hooks when a session starts and when a turn ends, `hooks.prompt` when the person sends a prompt,
+ * `hooks.tool` before and after tool calls, and `hooks.compact` before and after the conversation is summarized to
+ * save space. `services`, with the proposal `services@1`, calls the services that the
  * manifest's `services` names, as the person. `sessions.mark`, with the proposal `sessions.mark@1`, gives the threads
  * that the plugin starts a label, a group and a pin, which the person can remove. Each capability limits what the app
  * does for the plugin: `services`
  * limits only the calls that the app makes for the plugin. The plugin's program runs as the person, so no capability
  * limits what that program itself can reach.
  */
-export type ProposedCapability = "composer.attach" | "data.projects" | "data.turns" | "data.toolCalls" | "secrets.own" | "model" | "hooks.session" | "hooks.prompt" | "hooks.tool" | "services" | "sessions.mark";
+export type ProposedCapability = "composer.attach" | "data.projects" | "data.turns" | "data.toolCalls" | "secrets.own" | "model" | "hooks.session" | "hooks.prompt" | "hooks.tool" | "hooks.compact" | "services" | "sessions.mark";
 
 /**
- * A capability of the Muse terminal app (TUI), in its plugin preview. Each one but
+ * A capability of the Muse terminal app (TUI), in its plugin preview. Each one but `terminal`,
  * `sessions.read` and `sessions.control` is Proposed: a plugin lists its proposal too. `status` sets the plugin's short
  * status lines (`status@1`): the TUI shows them in its status bar, and Muse Code Desktop in a row under the composer,
  * in the builds that its staged proposal reaches. `terminal` runs the commands of the plugin's `Terminal` elements
- * (`terminal@1`): the TUI paints the screen of each command. A `Terminal` takes no focus yet, so no key that the person
- * types reaches its command. `sessions.read` lists the Muse sessions that run on this computer and follows that list
+ * (`terminal@1`): the TUI paints the screen of each command and sends it the keys that the person types into its
+ * focused element, so the command that the plugin chooses reads those keys. `terminal` is Stable, so a plugin that
+ * holds it needs no proposal for it. `sessions.read` lists the Muse sessions
+ * that run on this computer and follows that list
  * and the events of a session (`sessions.read@1`). `sessions.control` sends messages to those sessions, answers their
  * questions, and starts and stops sessions (`sessions.control@1`). The two are Stable, so a plugin
  * that holds one needs no proposal for it. `plugins.read` reads the plugins and the marketplaces of the session's host
@@ -308,9 +312,9 @@ export interface Contributions {
    */
   statusItems?: StatusItem[];
   /**
-   * The plugin's hooks, which run at the agent's events. Proposed: an app runs them only with `hooks@1` in
-   * `proposals`, Muse Code in the builds that serve the proposal and the terminal app (TUI) in its plugin
-   * preview. A plugin with hooks needs `start: "atLaunch"`.
+   * The plugin's hooks, which run at the agent's events. Proposed: Muse Code runs them only with `hooks@1` in
+   * `proposals`, in the builds that serve the proposal. The terminal app (TUI) doesn't run plugin hooks yet. A
+   * plugin with hooks needs `start: "atLaunch"`.
    * @maxItems 64
    */
   hooks?: Hook[];
@@ -750,19 +754,22 @@ export interface StatusItem {
 
 /**
  * A hook: at one of the agent's events, the app that runs the plugin's server calls one of its tools, whose answer can
- * add text that the model reads, or stop or change a tool call or a prompt. A hook can never approve a tool call. Its
- * event needs its capability: `hooks.session`, `hooks.prompt` or `hooks.tool`. Only a `tool-pre` or `tool-post` hook
- * has a `matcher`.
+ * add text that the model reads, stop or change a tool call or a prompt, or advise or stop a summary of the
+ * conversation. A hook can never approve a tool call. Its event needs its capability: `hooks.session`, `hooks.prompt`,
+ * `hooks.tool` or `hooks.compact`. Only a `tool-pre`, `tool-post`, `pre-compact` or `post-compact` hook has a `matcher`.
  * @if {"properties": {"matcher": {"type": "string"}}, "required": ["matcher"]}
- * @then {"properties": {"event": {"type": "string", "enum": ["tool-pre", "tool-post"]}}}
+ * @then {"properties": {"event": {"type": "string", "enum": ["tool-pre", "tool-post", "pre-compact", "post-compact"]}}}
  */
 export interface Hook {
   /** The hook's ID. */
   id: ContributionId;
   event: HookEvent;
   /**
-   * Which calls a `tool-pre` or `tool-post` hook hears, as a matcher of the agent's other hooks reads it: by the
-   * tool's name. Every call when it is absent. A hook at another event has none.
+   * Which tool calls or summaries the hook hears, as a matcher of the agent's other hooks reads it: by the tool's name
+   * at `tool-pre` and `tool-post`, and by the trigger at `pre-compact` and `post-compact`, where an exact `auto` names
+   * `soft` and `hard` and a summary that the person started is `manual`. The input's `automatic` is not a trigger, so a
+   * matcher of exactly `automatic` hears no summary. Every call or summary when it is absent. A hook at another event
+   * has none.
    */
   matcher?: string;
   /** The tool that the app calls. The app makes it app-only, so the model can't call it. */
@@ -775,13 +782,19 @@ export interface Hook {
    * @default 2000
    */
   timeoutMs?: number;
+  /**
+   * Text that the person sees while the hook runs, never the model. The app cleans it, cuts a longer one to 1,000
+   * characters, and reads blank text as no status.
+   */
+  statusMessage?: string;
 }
 
 /**
  * When a hook runs: `session-start` when a session starts, `prompt-submit` when the person sends a prompt, `tool-pre`
- * before a tool call, `tool-post` after it, and `turn-complete` when a turn ends.
+ * before a tool call, `tool-post` after it, `turn-complete` when a turn ends, `pre-compact` before the conversation is
+ * summarized to save space, and `post-compact` after it.
  */
-export type HookEvent = "session-start" | "prompt-submit" | "tool-pre" | "tool-post" | "turn-complete";
+export type HookEvent = "session-start" | "prompt-submit" | "tool-pre" | "tool-post" | "turn-complete" | "pre-compact" | "post-compact";
 
 /**
  * A service's ID, as the manifest's `services` and the broker's allowlist name it: a lowercase ASCII letter, then up to
@@ -2120,7 +2133,7 @@ export interface Tree {
 }
 
 /**
- * One element of a widget tree: one of the 23 element types, or an element of a type that a later plugin API version
+ * One element of a widget tree: one of the 24 element types, or an element of a type that a later plugin API version
  * adds, which the TUI draws as its `fallback`. A malformed element of a known type makes the TUI refuse the whole tree.
  * Each element type or prop that a later version adds carries a version, which `supported.elements` lists when the app
  * draws it. An app ignores a prop that it doesn't know, and it may skip one that it knows but can't draw.
@@ -2149,12 +2162,14 @@ export type TreeElement =
   | DiffElement
   | CheckboxElement
   | LogViewElement
+  | TextAreaElement
   | UnknownElement;
 
 /**
  * An element's key, unique in its tree. The TUI keeps focus and what the person types on the element with the same key
  * and type from one tree to the next, and an element event names the element by it. `Button`, `Input`, `Select`,
- * `Tabs` and a selectable `List` need one.
+ * `Tabs`, `Tree`, `Split`, `Terminal`, `Checkbox`, `LogView`, `TextArea`, a collapsible `Box`, a selectable `List`
+ * and a selectable `Table` need one.
  */
 export type ElementKey = string;
 
@@ -2488,6 +2503,36 @@ export interface ButtonElement {
    * `supported.elements`.
    */
   accessKey?: AccessKey;
+  /**
+   * Binds the button to one approval that waits in another session. A press by the person answers
+   * that approval with the bound choice, and the plugin gets no `press`. The app paints the button's label and hint from
+   * the bound approval, not from `label`, and a button whose approval does not wait says `no approval waits`. Plugin
+   * code can't answer an approval in another way. A button gives either `command` or `approval`: an app that serves
+   * `approval` drops `command` from a button that has both, with one local trace line. Version 1 of `Button.approval`:
+   * an app that serves it lists `Button.approval@1` in `supported.elements`, and it serves it only to a plugin that
+   * holds the `sessions.control` capability. Elsewhere the app drops it with one local trace line, and the button
+   * stays a plain press button.
+   */
+  approval?: ButtonApproval;
+}
+
+/** The approval that a bound `Button` answers (`sessions.control@1`). Each ID is a string that is not empty. */
+export interface ButtonApproval {
+  /**
+   * The ID of the session where the approval waits.
+   * @minLength 1
+   */
+  session: string;
+  /**
+   * The ID of the approval's dialog, as the events of that session give it.
+   * @minLength 1
+   */
+  dialog: string;
+  /**
+   * The ID of one choice of that dialog.
+   * @minLength 1
+   */
+  choice: string;
 }
 
 /** A line between elements. */
@@ -2836,14 +2881,13 @@ export type SplitWeight = number;
 
 /**
  * A live terminal. The TUI runs `command` with `args` in a pseudo-terminal that has the size of the element's box,
- * and paints what the command writes. The element takes no focus yet, so no key that the person types reaches the
- * command.
+ * paints what the command writes, and sends the person's keys to the command while the element has the focus.
  * The command keeps running while the plugin runs, also when the element leaves the tree. An element with the same
  * `key`, `command`, `args` and `cwd` shows the same command again at once. A changed `command`, `args` or `cwd` ends
  * the old command and starts the new one, and a plugin keeps at most 8 commands. It counts as one element toward the
- * tree's limit, and a tree holds at most 4 `Terminal` elements. Proposed: an app that runs it lists `terminal@1` in
- * `supported.proposals`, and the plugin lists `terminal@1` in its manifest's `proposals` and `terminal` in its
- * `capabilities`.
+ * tree's limit, and a tree holds at most 4 `Terminal` elements. Stable: an app that runs it lists `terminal@1` in
+ * `supported.proposals`, and the plugin lists `terminal` in its manifest's `capabilities`. The plugin does not need to
+ * list `terminal@1` in its manifest's `proposals`.
  */
 export interface TerminalElement {
   type: "Terminal";
@@ -3020,8 +3064,10 @@ export interface CheckboxElement {
  * A window on log lines, such as the output of a build: `height` rows, one row for each line, cut and not wrapped. With
  * `follow`, the window starts at the last line and keeps it in view. `/` opens a find line under the window, which marks
  * each match and counts the matches. The view counts as two elements toward the tree's limit, and each span of its lines
- * as one more: a line of text is one span. Proposed: an app that draws it lists `logview@1` in `supported.proposals`, and
- * the plugin lists `logview@1` in its manifest's `proposals`.
+ * as one more: a line of text is one span. A line after the first that starts with a `BarSpan` counts one more span.
+ * Each line after the first also counts one byte toward the tree's text limit, for its line break. The lines sit one
+ * level below the view, so that level counts toward the tree's depth limit too. Proposed: an app that draws it lists
+ * `logview@1` in `supported.proposals`, and the plugin lists `logview@1` in its manifest's `proposals`.
  */
 export interface LogViewElement {
   type: "LogView";
@@ -3058,6 +3104,55 @@ export type LogLine = string | LogSpans;
  * @minItems 1
  */
 export type LogSpans = Span[];
+
+/**
+ * A text field with many lines, such as the first message of a session. The TUI keeps what the person types (the
+ * draft), and a new tree doesn't change it unless `revision` rises. Enter adds a line break and sends nothing, so the
+ * person sends the text with a `Button`. The plugin hears the whole draft in an `input` event 150 ms after the last
+ * change, at once when the field turns disabled, and before any later event of the view. The TUI holds at most 32,768
+ * bytes of UTF-8 in the field. It counts as one element toward the tree's limit, and its `value`, `label`,
+ * `placeholder`, `error` and `fallback` count toward the tree's text. Proposed: an app that draws it lists
+ * `textarea@1` in `supported.proposals`, and the plugin lists `textarea@1` in its manifest's `proposals`.
+ */
+export interface TextAreaElement {
+  type: "TextArea";
+  /** The TUI keeps the draft, the cursor and the scroll of the field by its key. */
+  key: ElementKey;
+  /** The row above the text, which also names the field for screen readers. */
+  label: string;
+  /**
+   * The text the field starts with, and its text again each time `revision` rises.
+   * @default ""
+   */
+  value?: string;
+  /**
+   * Raise it to put `value` in the field in place of the draft. 0 when it is absent.
+   * @asType integer
+   * @minimum 1
+   * @maximum 9007199254740991
+   */
+  revision?: number;
+  /** Words in the empty field. */
+  placeholder?: string;
+  /**
+   * The rows of the text, from 1 to 200. 5 when absent. A longer text scrolls, and the field keeps the cursor's row in
+   * view.
+   * @asType integer
+   * @minimum 1
+   * @maximum 200
+   */
+  height?: number;
+  /** @default false */
+  disabled?: boolean;
+  /**
+   * What is wrong with the text, such as `Write at most 3 lines`: one line under the text, after the mark `✗`, in the
+   * `error` color. The plugin checks the text when it hears `input`, and sends the words in its next tree. Words that
+   * are empty or only white space show nothing.
+   */
+  error?: string;
+  /** Plain text that an app shows in the field's place when it does not draw the field. */
+  fallback?: string;
+}
 
 /**
  * A tree of nodes, the `Tree` element: each parent node opens and closes, under guides that the app draws, and each node
@@ -3167,7 +3262,7 @@ export interface TreeNode {
 export interface UnknownElement {
   /**
    * The element's type, which isn't one of the types above.
-   * @pattern ^(?!(?:Box|Text|List|Button|Divider|Table|Input|Select|Tabs|Link|Markdown|Code|Progress|Meter|Tree|Sparkline|Split|Terminal|BarChart|Gauge|Diff|Checkbox|LogView)$)
+   * @pattern ^(?!(?:Box|Text|List|Button|Divider|Table|Input|Select|Tabs|Link|Markdown|Code|Progress|Meter|Tree|Sparkline|Split|Terminal|BarChart|Gauge|Diff|Checkbox|LogView|TextArea)$)
    */
   type: string;
   key?: ElementKey;
@@ -3335,24 +3430,25 @@ export interface ElementUsed {
   /** The element's `key`. */
   key: ElementKey;
   /**
-   * What the person did: `press` a `Button`, `input` text in an `Input` that sends changes (`change: "debounced"`),
-   * `submit` an `Input` with Enter, or `select` a row of a selectable `List` or `Table`, a node of a selectable `Tree`,
-   * an option of a `Select` or a tab of `Tabs`. `cursor`: the cursor rested for 150 ms on a row of a selectable
-   * `List`, or a node of a selectable `Tree`, with `cursorEvents`. `expand` or `collapse`: the person opened or closed a
-   * node of a `Tree`, or a collapsible `Box`. `escape`: the person pressed Esc on a screen whose root `Box` claims it,
-   * and `key` is the box's. `exit`, with the proposal `terminal@1`: the command of a `Terminal` ended by itself, and
-   * `key` is the terminal's. `key`: the person pressed one of the root `Box`'s `keys` (`keys@1`), and `key` is the
-   * box's. `change`, with the proposal `form@1`: the person ticked or cleared a `Checkbox`.
+   * What the person did: `press` a `Button`, `input` text in an `Input` that sends changes (`change: "debounced"`) or
+   * in a `TextArea` (`textarea@1`), `submit` an `Input` with Enter, or `select` a row of a selectable `List` or
+   * `Table`, a node of a selectable `Tree`, an option of a `Select` or a tab of `Tabs`. `cursor`: the cursor rested for
+   * 150 ms on a row of a selectable `List`, or a node of a selectable `Tree`, with `cursorEvents`. `expand` or
+   * `collapse`: the person opened or closed a node of a `Tree`, or a collapsible `Box`. `escape`: the person pressed
+   * Esc on a screen whose root `Box` claims it, and `key` is the box's. `exit`, with the proposal `terminal@1`: the
+   * command of a `Terminal` ended by itself, and `key` is the terminal's. `key`: the person pressed one of the root
+   * `Box`'s `keys` (`keys@1`), and `key` is the box's. `change`, with the proposal `form@1`: the person ticked or
+   * cleared a `Checkbox`.
    */
   kind: "press" | "input" | "submit" | "select" | "cursor" | "expand" | "collapse" | "escape" | "exit" | "key" | "change";
   /**
-   * The text of the `Input`, the `key` of the `List` or `Table` row, of the `Tree` node or of the tab, the `value` of the
-   * `Select` option, or the word that the screen claims Esc as: `back`, `cancel` or `pause`. For `key`, the pressed
-   * root key: one digit or letter, where an upper case letter is Shift and the letter. None for `press`, nor for a
-   * collapsible `Box`, whose `key` is the event's. For `exit`: the command's exit status as decimal text, as a shell
-   * gives it in `$?`. That is the exit code, 128 plus the signal's number when a signal ended the command, 127 when the
-   * program was not found, and 126 when it could not start. For `change`: `true` when the box is now ticked, `false`
-   * when it is now clear.
+   * The text of the `Input`, or of the `TextArea` with an LF between its lines, the `key` of the `List` or `Table`
+   * row, of the `Tree` node or of the tab, the `value` of the `Select` option, or the word that the screen claims Esc
+   * as: `back`, `cancel` or `pause`. For `key`, the pressed root key: one digit or letter, where an upper case letter
+   * is Shift and the letter. None for `press`, nor for a collapsible `Box`, whose `key` is the event's. For `exit`: the
+   * command's exit status as decimal text, as a shell gives it in `$?`. That is the exit code, 128 plus the signal's
+   * number when a signal ended the command, 127 when the program was not found, and 126 when it could not start. For
+   * `change`: `true` when the box is now ticked, `false` when it is now clear.
    */
   value?: string;
 }
@@ -3720,12 +3816,19 @@ export interface HookInputs {
   "tool-pre"?: ToolPreInput;
   "tool-post"?: ToolPostInput;
   "turn-complete"?: TurnCompleteInput;
+  "pre-compact"?: PreCompactInput;
+  "post-compact"?: PostCompactInput;
 }
 
 /** A session started. */
 export interface SessionStartInput {
   /** The plugin's own ID for the session: the thread ID that its command calls carry, never the session's ID. */
   session: string;
+  /**
+   * Why the session started: a new session, a session that the person resumed, a cleared session, the session after a
+   * summary of the conversation, or a fork. Absent when the app does not say.
+   */
+  source?: "startup" | "resume" | "clear" | "compact" | "fork";
 }
 
 /** The person sent a prompt, before the agent reads it. */
@@ -3772,6 +3875,32 @@ export interface TurnCompleteInput {
   turn: string;
 }
 
+/** The conversation is about to be summarized to save space. */
+export interface PreCompactInput {
+  /** The plugin's own ID for the session: the thread ID that its command calls carry, never the session's ID. */
+  session: string;
+  /** The turn's ID. */
+  turn: string;
+  /** Who started the summary: the app, to save space, or the person. */
+  source: "automatic" | "manual";
+  /** The trigger of an automatic summary. Only when `source` is `automatic`. */
+  trigger?: "soft" | "hard";
+  /** The instructions that the person sent with the summary. Only when `source` is `manual` and the person sent text. */
+  instructions?: string;
+}
+
+/** The conversation was summarized to save space. */
+export interface PostCompactInput {
+  /** The plugin's own ID for the session: the thread ID that its command calls carry, never the session's ID. */
+  session: string;
+  /** The turn's ID. */
+  turn: string;
+  /** Who started the summary: the app, to save space, or the person. */
+  source: "automatic" | "manual";
+  /** The trigger of an automatic summary. Only when `source` is `automatic`. */
+  trigger?: "soft" | "hard";
+}
+
 /**
  * A hook call's answer at each event, in the tool result's `structuredContent`. A timeout, a failed call, an answer that
  * its event doesn't allow, and an answer longer than 128 KiB as JSON each count as `continue`.
@@ -3782,6 +3911,8 @@ export interface HookAnswers {
   "tool-pre"?: ToolPreAnswer;
   "tool-post"?: ToolPostAnswer;
   "turn-complete"?: TurnCompleteAnswer;
+  "pre-compact"?: PreCompactAnswer;
+  "post-compact"?: PostCompactAnswer;
 }
 
 /**
@@ -3793,7 +3924,7 @@ export interface HookAnswers {
 export type HookContext = string;
 
 /**
- * Words that the person sees: why the hook stopped the call or the prompt, or what it asks.
+ * Words that the person sees: why the hook stopped the call, the prompt, the summary or the turn, or what it asks.
  * @minLength 1
  * @maxLength 1000
  */
@@ -3845,6 +3976,43 @@ export interface BlockAnswer {
   reason: HookReason;
 }
 
+/** Summarize the conversation, with advice for the summary or a note for the person. */
+export interface PreCompactContinueAnswer {
+  answer: "continue";
+  /**
+   * Advice for the summary, which the model reads. The app cuts a longer one at 64,000 characters, and the advice of
+   * all hooks together, command hooks' advice first, at 256,000 characters, each cut with a truncation marker and a
+   * warning. Blank text adds nothing.
+   */
+  context?: string;
+  /**
+   * A note that only the person sees. The app cleans and redacts it, and cuts a longer one inside 1,000 characters with
+   * a truncation marker. Blank text shows nothing.
+   */
+  systemMessage?: string;
+}
+
+/** Go on after the summary, with a note for the person. */
+export interface PostCompactContinueAnswer {
+  answer: "continue";
+  /**
+   * A note that only the person sees. The app cleans and redacts it, and cuts a longer one inside 1,000 characters with
+   * a truncation marker. Blank text shows nothing.
+   */
+  systemMessage?: string;
+}
+
+/** Don't summarize the conversation, or stop the rest of the turn after the summary. */
+export interface CompactionBlockAnswer {
+  answer: "block";
+  reason: HookReason;
+  /**
+   * A note that only the person sees. The app cleans and redacts it, and cuts a longer one inside 1,000 characters with
+   * a truncation marker. Blank text shows nothing.
+   */
+  systemMessage?: string;
+}
+
 /** At `session-start`: go on, with text that the model reads. */
 export type SessionStartAnswer = ContextAnswer;
 /** At `prompt-submit`: go on, change the prompt, or stop it. */
@@ -3855,6 +4023,10 @@ export type ToolPreAnswer = ContinueAnswer | DenyAnswer | AskAnswer | RewriteInp
 export type ToolPostAnswer = ContextAnswer;
 /** At `turn-complete`: go on. The hook only sees the event. */
 export type TurnCompleteAnswer = ContinueAnswer;
+/** At `pre-compact`: summarize the conversation, with advice for the summary, or stop the summary. */
+export type PreCompactAnswer = PreCompactContinueAnswer | CompactionBlockAnswer;
+/** At `post-compact`: go on, or stop the rest of the turn. */
+export type PostCompactAnswer = PostCompactContinueAnswer | CompactionBlockAnswer;
 
 /**
  * `muse/sessions/list`, from the server, with the capability `sessions.read`: the Muse sessions that run on this computer,
@@ -4326,3 +4498,61 @@ export interface SessionsStop {
  * now, so an earlier answer won. `refused`: the session's host refused the act. A plugin reads these as an open set.
  */
 export type SessionRefusedReason = "own" | "unknown" | "unreachable" | "noDialog" | "refused";
+
+/**
+ * `muse/plugins/call`, from the server: one MSP plugin method that the TUI sends to the host of the session that it
+ * shows. With the capability `plugins.read`: `plugin/list` and `plugin/marketplaceList`. With the capability
+ * `plugins.manage`: `plugin/install` with a `marketplace` target, `plugin/setEnabled` and
+ * `plugin/marketplaceUpdate`. No build serves `plugins.manage` yet, so the TUI sends no write. Where a build serves it, a
+ * write needs the person's press in one of the plugin's views just before, else it gets `notPersonCaused`, and then the
+ * person's confirm in the TUI. One confirm shows at a time: a write that comes while one shows gets `rateLimited`. The
+ * answer is the method's MSP result, as the host sent it. A method off the list, a `sessionId` or a `commandId` in
+ * `params`, or another install target gets -32602. A person who cancels the confirm gives `declined`, and a host that
+ * refuses gives `hostRefused`. A request that waits when the person switches to another session, or that the TUI has no
+ * MSP session for, gets -32603, whose message says why. The TUI never sends `plugin/approve`, `plugin/remove`, an
+ * install from a folder or a package, or a marketplace add or remove.
+ */
+export interface PluginsCall {
+  /**
+   * The MSP method, such as `plugin/list`.
+   * @minLength 1
+   */
+  method: string;
+  /** The method's MSP params without `sessionId` and `commandId`, which the TUI fills: its session, and a new command for a write. */
+  params?: { [key: string]: unknown };
+  _meta?: RequestMeta;
+}
+
+/** The answer to `muse/plugins/call`: the method's MSP result, as the host sent it. */
+export type PluginsCallAnswer = { [key: string]: unknown };
+
+/**
+ * `muse/plugins/review`, from the server, with the capability `plugins.read` and the person's press in one of the
+ * plugin's views just before, else it gets `notPersonCaused`: opens the TUI's own review of the plugin `id`, its page in
+ * `/plugins`, where the person approves or rejects it. The answer is `{}` once the page shows. The plugin hears nothing
+ * of what the person decides.
+ */
+export interface PluginsReview {
+  /**
+   * The plugin, as a `plugin/list` row names it.
+   * @minLength 1
+   */
+  id: string;
+  _meta?: RequestMeta;
+}
+
+/**
+ * `muse/notifications/plugins/changed`, from the TUI, to a plugin with the capability `plugins.read`: one plugin change
+ * of the session that the TUI shows, as the host sent it. No build sends this push yet. A push with no `notice`, after a
+ * session switch or a new host connection, asks the plugin to read again.
+ */
+export interface PluginsChanged {
+  notice?: PluginsNotice;
+}
+
+/** One MSP notice of the host: `plugin/changed`, `plugin/removed` or `plugin/marketplaceChanged`, with its params. */
+export interface PluginsNotice {
+  /** @minLength 1 */
+  method: string;
+  params: { [key: string]: unknown };
+}

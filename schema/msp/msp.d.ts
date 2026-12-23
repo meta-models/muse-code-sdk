@@ -1067,7 +1067,7 @@ export type HistoryMode = "anchoredSnapshot" | "inline" | "snapshot" | "none" | 
 /** Why a result served `history.mode: "none"` — the server's typed reason for serving no history, with one push-only exception: `projectionRebuildFailed` rides only a `session/viewHealthChanged` notification; no resume or read result carries it (see its variant doc). Open on the client side: an absent (older server) or unknown (newer server) value decodes conservatively as an unknown reason, and `viewCursor` text never substitutes for it. */
 export type HistoryNoneReason = "excluded" | "cursorSuffix" | "historyBudget" | "projectionUnavailable" | "projectionReadLimit" | "projectionRebuildFailed" | (string & {});
 
-/** The `history` request preference of `session/resume` (tdd SS2.5.2). The forced values downgrade `anchored` → `inline` → `snapshot` → `none`; under `auto` the full rung order is anchoredSnapshot → anchored pending cut → inline → snapshot → pending cut → elided snapshot → elided pending cut → none, a pending cut being the snapshot with its `monitorInbox` cut to the entries still awaiting delivery. */
+/** The `history` request preference of `session/resume` (tdd SS2.5.2). The forced values downgrade `anchored` → `inline` → `snapshot` → `none`; under `auto` the full rung order is anchoredSnapshot → anchored pending cut → inline → snapshot → pending cut → elided snapshot → elided pending cut → none, a pending cut being the snapshot with its `monitorInbox` cut to the entries still awaiting delivery plus each task's newest terminal notice (#150107). */
 export type HistoryPreference = "auto" | "inline" | "snapshot" | "anchored";
 
 /** One installed handler (tdd SS3.26.1). */
@@ -1148,7 +1148,7 @@ export interface Item {
   approvalId?: string;
   /** `toolCall`: the model-authored argument JSON, **verbatim**; clients parse. Verbatim keeps the fold byte-deterministic and survives model-emitted almost-JSON (tdd SS4.5.5). */
   args?: string;
-  /** `userMessage`: image attachment metadata only — base64 payloads are not echoed back on the view (tdd SS4.5.2). */
+  /** `userMessage`: attachment metadata only — base64 payloads are not echoed back on the view, and `"document"` entries go only to connections that negotiated `experimentalApi` (tdd SS4.5.2). */
   attachments?: MessageAttachment[];
   /** `toolCall`: `true` once the task was durably backgrounded; delivered via `item/updated`. */
   background?: boolean;
@@ -1507,15 +1507,15 @@ export interface MediaUploadResult {
   uploadId: string;
 }
 
-/** `userMessage` image attachment metadata (tdd SS4.5.2): metadata only — the durable bytes live in the log and are reachable on the raw altitude. */
+/** `userMessage` attachment metadata (tdd SS4.5.2): metadata only — the durable bytes live in the log and are reachable on the raw altitude. `"document"` entries go only to connections that negotiated `experimentalApi`. */
 export interface MessageAttachment {
   /** This attachment's name, `<itemId>/<n>` — the item's id plus this entry's 1-based position in its `attachments` array (tdd SS4.5.2, D-071, ADR 42850; #42850). Name only: no link form and no byte read by id (#42648).  Set by the server on every attachment entry it emits, and identical on live, paging, snapshot and rebuild paths (tdd SS4.5.2). Optional in the schema so older servers stay valid; clients compare and store the whole string and MUST NOT parse it (ADR 42850). */
   attachmentId?: string;
   /** Pixel height, when known. */
   height?: number;
-  /** The image media type (e.g. `"image/png"`). */
+  /** The attachment media type (e.g. `"image/png"`, or `"application/pdf"` on a `"document"` entry). */
   mediaType: string;
-  /** Attachment type, `"image"` in v1 (free string: attachment vocabulary grows additively with the runtime's intake surface). */
+  /** Attachment type: `"image"`, or `"document"` on a connection that negotiated `experimentalApi` (free string: attachment vocabulary grows additively with the runtime's intake surface). */
   type: string;
   /** Pixel width, when known. */
   width?: number;
@@ -3116,7 +3116,7 @@ export interface SkillCatalogEntry {
   displayName: string;
   /** The owning plugin's identifier; present when `source` is `plugin`. */
   pluginId?: string;
-  /** The shortcut token without the leading slash — bare (`fix-bug`) or plugin-qualified (`acme:deploy`) — the exact value a `skill` input part submits. Unique within one response. */
+  /** The shortcut token without the leading slash — bare (`fix-bug`) or plugin-qualified (`acme:deploy`) — the exact value a `skill` input part submits. Unique within one response, because the handler keeps the first row for a repeated token (#90856); that doesn't make it a row identity, since the catalog may hold another row under the same token (#154623). */
   selector: string;
   /** Where the skill comes from. */
   source: SkillSource;
@@ -3269,7 +3269,7 @@ export interface SnapshotState {
   goal: Goal | null;
   /** Every item, in first-opened order, each at its latest revision at the snapshot cursor. One schema per kind, shared with the notification item object — which is what makes snapshot+suffix a pure splice (tdd SS4.9.1). */
   items: Item[];
-  /** The retained Monitor admissions at this cursor (tdd SS4.9.1, FR-56492-7 as amended by #76729): every admission still awaiting delivery, plus per task the newest 200 non-blank stdout lines and the newest other admission, delivered or not, each with its drain and void stamps; a pending cut of the history ladder (tdd SS2.5.2, ADR 56492 D4) carries only the entries still awaiting delivery. A current host always sends it (empty when no monitor admitted anything); absent means an older host. */
+  /** The retained Monitor admissions at this cursor (tdd SS4.9.1, FR-56492-7 as amended by #76729): every admission still awaiting delivery, plus per task the newest 200 non-blank stdout lines and the newest other admission, delivered or not, each with its drain and void stamps; a pending cut of the history ladder (tdd SS2.5.2, ADR 56492 D4) carries the entries still awaiting delivery plus each task's newest terminal notice (#150107), so delivered lines may go missing for that attach but an end row never does. A current host sends it, empty when no monitor admitted anything, whenever its ledger observed since genesis; absent means an older host or a state restored from bytes without the #56496 completeness flag (`resumeFactsComplete`), whose partial ledger supports no inference. */
   monitorInbox?: MonitorInboxSnapshotEntry[];
   /** The settled canonical session name; `null` when the session was never named (#27598, tdd SS4.9.1 / SS2.14). Folds the same durable `session/nameChanged` record `Session.name` reports. */
   name?: string | null;
@@ -4388,6 +4388,8 @@ export interface WorkflowChild {
   status: string;
   /** The child's terminal, turn vocabulary (tdd SS4.5.8). */
   terminal?: TurnTerminal;
+  /** The attempt's counted-once token total: its recorded prompt total (the input tokens when none was recorded) plus its output tokens, from the same usage as `usage`; absent until that usage is recorded (#122019). */
+  totalTokens?: number;
   /** The child's observed usage, when recorded. */
   usage?: TokenUsage;
 }

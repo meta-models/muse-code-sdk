@@ -14,60 +14,13 @@ import {
   ProtocolError,
 } from "../src/index.js";
 import type { DuplexTransport } from "../src/index.js";
-import { mechanicsConnection } from "./helpers/fake-duplex.js";
-
-class AsyncChunks implements AsyncIterable<string> {
-  readonly #chunks: string[] = [];
-  readonly #waiters: Array<(value: IteratorResult<string>) => void> = [];
-  #ended = false;
-
-  push(chunk: string): void {
-    const waiter = this.#waiters.shift();
-    if (waiter === undefined) this.#chunks.push(chunk);
-    else waiter({ done: false, value: chunk });
-  }
-
-  end(): void {
-    this.#ended = true;
-    for (const waiter of this.#waiters.splice(0)) waiter({ done: true, value: undefined });
-  }
-
-  [Symbol.asyncIterator](): AsyncIterator<string> {
-    return {
-      next: async () => {
-        const chunk = this.#chunks.shift();
-        if (chunk !== undefined) return { done: false, value: chunk };
-        if (this.#ended) return { done: true, value: undefined };
-        return await new Promise<IteratorResult<string>>((resolve) => this.#waiters.push(resolve));
-      },
-    };
-  }
-}
-
-class FakeDuplex implements DuplexTransport {
-  readonly chunks = new AsyncChunks();
-  readonly writes: string[] = [];
-  readonly incoming = this.chunks;
-
-  async write(chunk: string): Promise<void> {
-    this.writes.push(chunk);
-  }
-
-  async close(): Promise<void> {
-    this.chunks.end();
-  }
-}
-
-function frame(value: Record<string, unknown>): string {
-  return `${JSON.stringify(value)}\n`;
-}
-
-async function waitForWrites(transport: FakeDuplex, count: number): Promise<void> {
-  for (let turn = 0; turn < 100 && transport.writes.length < count; turn += 1) {
-    await Promise.resolve();
-  }
-  assert.equal(transport.writes.length, count, `expected ${count} write(s)`);
-}
+import {
+  AsyncChunks,
+  FakeDuplex,
+  frame,
+  mechanicsConnection,
+  waitForWrites,
+} from "./helpers/fake-duplex.js";
 
 /**
  * A transport that retains NOTHING it is given: every written frame is parsed
@@ -80,10 +33,6 @@ class NullTransport implements DuplexTransport {
   readonly incoming = this.chunks;
   #writes = 0;
   #lastId: unknown;
-
-  get writeCount(): number {
-    return this.#writes;
-  }
 
   get lastId(): unknown {
     return this.#lastId;

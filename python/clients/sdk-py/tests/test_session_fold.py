@@ -34,6 +34,8 @@ from muse_code.fold import (
     UserInputSettledFold,
 )
 
+from helpers_turn_frames import foreground_completed, model_attempt_started, model_retry_scheduled, turn_completed
+
 SOURCE: dict[str, Any] = {
     "first": {"id": "e-1", "sequence": 1},
     "last": {"id": "e-1", "sequence": 1},
@@ -53,24 +55,6 @@ def turn_started(turn_id: str, command_id: str, view_cursor: str) -> dict[str, A
             "viewCursor": view_cursor,
         },
     }
-
-
-def turn_completed(
-    turn_id: str,
-    terminal: str,
-    view_cursor: str,
-    error: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    params: dict[str, Any] = {
-        "sessionId": SESSION,
-        "sourceRange": SOURCE,
-        "terminal": terminal,
-        "turnId": turn_id,
-        "viewCursor": view_cursor,
-    }
-    if error is not None:
-        params["error"] = error
-    return {"method": "turn/completed", "params": params}
 
 
 def turn_retracted(
@@ -110,50 +94,6 @@ def retry_scheduled(turn_id: str, view_cursor: str) -> dict[str, Any]:
             "nextAttempt": 2,
             "reason": "overloaded",
             "retryDelayMs": 500,
-            "sessionId": SESSION,
-            "sourceRange": SOURCE,
-            "turnId": turn_id,
-            "viewCursor": view_cursor,
-        },
-    }
-
-
-def model_attempt_started(turn_id: str, view_cursor: str) -> dict[str, Any]:
-    return {
-        "method": "turn/modelAttemptStarted",
-        "params": {
-            "sessionId": SESSION,
-            "sourceRange": SOURCE,
-            "turnId": turn_id,
-            "viewCursor": view_cursor,
-        },
-    }
-
-
-def model_retry_scheduled(turn_id: str, view_cursor: str) -> dict[str, Any]:
-    return {
-        "method": "turn/modelRetryScheduled",
-        "params": {
-            "attempt": 2,
-            "errorKind": "overloaded",
-            "httpStatus": 529,
-            "maxAttempts": 5,
-            "nextAttempt": 3,
-            "retryDelayMs": 4_000,
-            "sessionId": SESSION,
-            "sourceRange": SOURCE,
-            "system": "meta",
-            "turnId": turn_id,
-            "viewCursor": view_cursor,
-        },
-    }
-
-
-def foreground_completed(turn_id: str, view_cursor: str) -> dict[str, Any]:
-    return {
-        "method": "turn/foregroundCompleted",
-        "params": {
-            "blockingAgents": ["goal-reminder"],
             "sessionId": SESSION,
             "sourceRange": SOURCE,
             "turnId": turn_id,

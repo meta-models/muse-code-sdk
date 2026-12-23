@@ -486,7 +486,7 @@ const SEGMENTS: ReadonlyArray<Segment<Context>> = [
       const sessionId = requireSessionId(context);
       // A cursor for this session at an impossible sequence. No host can
       // ever have minted it.
-      const impossible = `v15:${sessionId}:999999`;
+      const impossible = `v18:${sessionId}:999999`;
       try {
         await within(
           "the refused session/resume reply",

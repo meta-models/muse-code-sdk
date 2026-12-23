@@ -61,7 +61,7 @@ function shownLine(line: string): string {
   }
 }
 
-/** The line that dev shows when a server's tap ends (FM-127160-5). */
+/** The line that dev shows when a server's tap ends. */
 const TAP_ENDED = "the server's tap ended: the server stopped, or dev read none of its bytes for 1 s. The next start of the server opens a new tap.";
 
 /**
@@ -72,10 +72,10 @@ const TAP_ENDED = "the server's tap ended: the server stopped, or dev read none 
 export function showTap(connection: Duplex, print: (text: string) => void): void {
   let shown = false;
   connection.on("error", () => undefined);
-  // FM-127160-5: a tap that ended sends nothing more, so dev says why it went quiet. A connection that showed no line,
+  // A tap that ended sends nothing more, so dev says why it went quiet. A connection that showed no line,
   // such as the probe of another dev, ends with no line.
   connection.on("close", () => shown && print(TAP_ENDED));
-  // FM-127160-5: one byte back for each part read shows the tap that the inspector reads. An old tap reads none of
+  // One byte back for each part read shows the tap that the inspector reads. An old tap reads none of
   // them, so a byte waits for the last one to go.
   connection.on("data", () => connection.writableLength === 0 && connection.write("\n"));
   // A tap that ended before its byte back goes gives that write EPIPE. readline passes the connection's error to its

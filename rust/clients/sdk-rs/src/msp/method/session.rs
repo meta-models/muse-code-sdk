@@ -287,6 +287,24 @@ pub struct Session {
     /// live pending-request source: absence asserts nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quiescent: Option<bool>,
+    /// Why discovery cannot offer this session for an ordinary resume.
+    /// **Experimental** (`Session.discoveryStatus`; a row with no derived facts
+    /// is served only to a connection that opted in, and unopted callers never
+    /// see the member). Present on `session/list` rows, and on the
+    /// `session/listChanged` row of a refusal that still holds derived facts,
+    /// for a session the index knows but whose log this build cannot read as a
+    /// resumable session: a damaged log, a complete boundary from a newer
+    /// build, a removed node roster, or an unreadable folder. The member is
+    /// purely additive: every stable member keeps the value an unopted
+    /// connection sees, while a row with no derived facts is `notLoaded` with
+    /// `turnCount` `0` and the best times the index holds. A client must not
+    /// offer it as an ordinary resume, and `session/resume` stays the authority
+    /// on what picking it does. A row with no derived facts gets no
+    /// `session/listChanged` frame, so a client sees it on its next
+    /// `session/list`. Absence means the row carries no refusal: discovery
+    /// raised none, or the session is loaded and served from its live state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discovery_status: Option<DiscoveryStatus>,
     /// The published head's ordinal (kt-dvw5): the head reference's own
     /// ordinal — the count of head slots in its sequence, including any
     /// reserved ones — as of the probe that served this row. A sizing
@@ -338,5 +356,28 @@ pub enum RunningElsewhereOrigin {
     /// A value from a newer host, kept verbatim so an older client decodes the
     /// rest of the message. Excluded from the generated schema while the enum
     /// stays declared open; never construct it with a known word.
+    Unknown(String),
+}
+
+/// Why discovery cannot offer a listed session for an ordinary resume.
+///
+/// **Open**: a new refusal is additive evolution, and a client MUST treat
+/// an unknown value as a session it cannot offer for an ordinary resume
+/// rather than rejecting the row or offering it anyway.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DiscoveryStatus {
+    /// The log is damaged and this build cannot replay it.
+    Corrupt,
+    /// The log carries a complete boundary from a newer build, so it
+    /// needs a newer Muse rather than recovery.
+    RequiresNewerVersion,
+    /// The log holds a node roster record from the removed MXP nodes.
+    HoldsNodeRosterRecord,
+    /// The session folder or log cannot be read.
+    Unreadable,
+    /// A value from a newer host, kept verbatim so an older client decodes
+    /// the rest of the message. Excluded from the generated schema while
+    /// the enum stays declared open; never construct it with a known word.
     Unknown(String),
 }

@@ -78,4 +78,29 @@ pub struct WorkflowMembers {
     /// existed restores the item without it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub host_api_version: Option<u32>,
+    /// `workflow`: who asked for the explicit work stop that cancelled the
+    /// run, `"model"` or `"user"`, from the run's committed work-stop marker.
+    /// Only on a `cancelled` `item/completed`; absent for any other ending,
+    /// and when the host folded no marker for the run (a continuation
+    /// restored after the launch starts without one).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped_by: Option<String>,
+    /// `workflow`: the ids of the children a recovery reused from the resume
+    /// journal, sorted and unique. A child is listed when the newest replay
+    /// decision for at least one of its recorded runtime tool calls reused a
+    /// journal result, the test the direct monitor already runs. The host
+    /// serves the list only when it isn't empty; absent means the host folded
+    /// no reusing decision for this run, or its fold state predates the member.
+    /// The stable `children` list doesn't move, so a client that didn't opt in
+    /// sees nothing new and an older client ignores it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_resume_journal_child_ids: Option<Vec<String>>,
+    /// `workflow`: the recorded script path, copied verbatim from the launch
+    /// record's `script_path`. Served on every emission once the host has the
+    /// launch record, `item/completed` included; absent when the launch
+    /// recorded none, and when the host does not know it (a continuation saved
+    /// before the member existed restores the item without it). The path names
+    /// a file on the host's filesystem and authorizes nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script_path: Option<String>,
 }

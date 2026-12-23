@@ -11,6 +11,8 @@
 
 import { createHash } from "node:crypto";
 
+import { ChildApprovalCompleteness } from "./child-approval-completeness.js";
+
 import type {
   ErrorKind,
   ErrorObject,
@@ -197,6 +199,7 @@ export type ProtocolErrorHandler = (error: ProtocolError) => void;
 interface PendingRequest {
   readonly resolve: (value: Record<string, unknown>, line: string) => void;
   readonly reject: (error: unknown) => void;
+  readonly validateResult: (value: Record<string, unknown>) => string | undefined;
   readonly routed?: ((reply: RoutedReply) => void) | undefined;
 }
 
@@ -379,6 +382,7 @@ export class Connection {
   readonly #mintCommandId: () => string;
   readonly #mintRequestId: () => RequestId;
   readonly #pending = new Map<string, PendingRequest>();
+  readonly #childApprovalCompleteness = new ChildApprovalCompleteness();
   readonly #commands = new Map<string, CommandMemory>();
 
   #nextRequestId = 1;
@@ -517,6 +521,7 @@ export class Connection {
       this.#pending.set(requestKey(id), {
         resolve: (result, line) => resolve({ result, line }),
         reject,
+        validateResult: this.#childApprovalCompleteness.validator(method, params),
         routed,
       });
       void this.#write(request, stillCurrent).then(
@@ -986,6 +991,11 @@ export class Connection {
       const result = frame["result"];
       if (!isObject(result)) {
         pending.reject(new ProtocolError("response result must be an object", line));
+        return;
+      }
+      const violation = pending.validateResult(result);
+      if (violation !== undefined) {
+        pending.reject(new ProtocolError(violation, line));
         return;
       }
       this.#routed(pending, { result }, line);

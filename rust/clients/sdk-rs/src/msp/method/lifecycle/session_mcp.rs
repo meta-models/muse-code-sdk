@@ -83,12 +83,13 @@ pub struct SessionConfig {
     /// an unopted connection keeps `experimentalRequired`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_fallback: Option<crate::msp::method::model_fallback::ModelFallbackPolicy>,
-    /// Experimental: whether developer prompts from plugins that contribute a
-    /// bundled skill to this session's cut may compose. It governs only those
-    /// plugins, so style guidance and every other prompt are untouched. `true`
-    /// composes them and `false` suppresses them; omitted takes the agent
-    /// profile's default, which suppresses on `ac_orch` and keeps today's
-    /// behavior elsewhere. A warm resume that flips the value reloads the
+    /// Experimental: client acceptance of the hosted plugin layer. `true`
+    /// accepts the agent profile's hosted plugin layer, so its plugins join
+    /// this session's plugin cut, prompts, skills, tools and packages together,
+    /// and `false` leaves the session on the profile's baseline. Omitted takes
+    /// the profile default, which declines on `ac_orch`; a profile without a
+    /// hosted layer composes the same either way. Configured settings still win
+    /// over both layers. A warm resume that flips the value reloads the
     /// session, an omitted member keeps the loaded value, and children the host
     /// spawns itself take the profile default. Nothing persists it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

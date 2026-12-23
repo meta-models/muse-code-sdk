@@ -10,7 +10,7 @@ use serde::Serialize;
 /// rung order is anchoredSnapshot → anchored pending cut → inline → snapshot →
 /// pending cut → elided snapshot → elided pending cut → none, a pending cut
 /// being the snapshot with its `monitorInbox` cut to the entries still awaiting
-/// delivery.
+/// delivery plus each task's newest terminal notice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum HistoryPreference {

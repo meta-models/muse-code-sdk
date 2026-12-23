@@ -77,10 +77,9 @@ pub struct SessionForkParams {
     pub exclude_items: Option<bool>,
     /// Client-supplied shell prefix allow-rules override: omitted inherits the
     /// source session's rules, present replaces with that set (an explicit
-    /// empty array clears). Explicit `null` is invalid params. Until the
-    /// served-handler slice, a host refuses any spelled `approvalRules` on
-    /// `session/start`/`fork`/`resume` with `-32602`; clients omit it.
-    /// **Experimental** (`session/fork.approvalRules`).
+    /// empty array clears). Explicit `null` is invalid params; a refused
+    /// override refuses the fork. **Experimental**
+    /// (`session/fork.approvalRules`).
     #[serde(
         default,
         deserialize_with = "deserialize_non_null_optional",

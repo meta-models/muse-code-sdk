@@ -61,6 +61,12 @@ pub struct AbnormalEnd {
     /// gate-off notice shows); absent when the log has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_activity_at: Option<String>,
+    /// The memory sentence the host read from the dead process's memory
+    /// witness, which clients append to the notice verbatim; absent when the
+    /// host's `agent_memory_witness` gate is off or no witness names that
+    /// process.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_report: Option<String>,
 }
 
 /// `cronQuarantine` on `session/resume`: this resume's own load opened the

@@ -63,6 +63,7 @@
 //! #         source: None,
 //! #         source_path: None,
 //! #         origin: None,
+//! #         name: None,
 //! #     }
 //! # }
 //! ```

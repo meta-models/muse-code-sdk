@@ -7,7 +7,7 @@
 // belongs to the server, which sends it to every open instance in both apps: patch.ts makes its patches.
 
 export type * from "./manifest.generated.ts";
-import type { Action, Caller, CallThread, CommandRun, SlashArguments, HookAnswers, HookEvent, HookInputs, DataProject, DataResource, DataToolCall, DataTurn, Machine, ModelComplete, ModelCompletion, ServiceCall, ServiceCallReason, Project, ProjectFilter, QuestionReply, SessionEvent, SessionFeedEnd, SessionMark, SessionRecord, SessionsSend, SessionsStart, SettingValue, StatusUpdate, Surface, ThreadNotFound, ThreadStarted, ToolCallFilter, Tree, TurnFilter, ElementUsed, ReplyToolResult, ReplyView, TreeRefused, ViewClosed, ViewOpen, ViewResized, WhenValue } from "./manifest.generated.ts";
+import type { Action, Caller, CallThread, CommandRun, SlashArguments, HookAnswers, HookEvent, HookInputs, DataProject, DataResource, DataToolCall, DataTurn, Machine, ModelComplete, ModelCompletion, PluginsCall, PluginsCallAnswer, ServiceCall, ServiceCallReason, Project, ProjectFilter, QuestionReply, SessionEvent, SessionFeedEnd, SessionMark, SessionRecord, SessionsSend, SessionsStart, SettingValue, StatusUpdate, Surface, ThreadNotFound, ThreadStarted, ToolCallFilter, Tree, TurnFilter, ElementUsed, ReplyToolResult, ReplyView, TreeRefused, ViewClosed, ViewOpen, ViewResized, WhenValue } from "./manifest.generated.ts";
 import { InvalidParams, ProtocolError, ServiceCallError } from "./errors.ts";
 import { EarlyPushes } from "./early-pushes.ts";
 import { applyPatch, diff, type PatchOp } from "./patch.ts";
@@ -728,6 +728,30 @@ export interface PluginHost {
     readonly toolCalls: DataSource<DataToolCall, ToolCallFilter>;
   };
   /**
+   * The plugins of the host of the session that the TUI shows, with the `plugins.read` capability and the proposal
+   * `plugins.read@1`. Only some builds of the TUI serve it: `supports("plugins.read@1")` says whether this one does.
+   * Each call waits for `ready` before it sends. If the app does not serve it, the call rejects with -32601 and sends
+   * nothing. A call that the app refuses rejects with a `ProtocolError` that holds the app's code, message and data.
+   */
+  readonly plugins: {
+    /**
+     * Sends the MSP plugin method `method`, such as `plugin/list`, with its `params` but without `sessionId` and
+     * `commandId`, which the TUI fills, to the host of that session. It resolves with the method's MSP result, as the
+     * host sent it. `PluginsCall` lists the methods that each capability allows and the refusals, such as
+     * `capabilityNotGranted` (-32601 with `data.capability`) for a write without `plugins.manage`, `hostRefused`
+     * (-31812) with the host's error in `data.error`, and -32603 when the person switches to another session before
+     * the host answers.
+     */
+    call(method: string, params?: PluginsCall["params"]): Promise<PluginsCallAnswer>;
+    /**
+     * Opens the TUI's own review of the plugin `id`, as a `plugin/list` row names it: its page in `/plugins`, where the
+     * person approves or rejects it. It needs the person's press in one of the plugin's views just before, else it
+     * rejects with `notPersonCaused` (-31802). It resolves once the page shows. The plugin hears nothing of what the
+     * person decides.
+     */
+    review(id: string): Promise<void>;
+  };
+  /**
    * The app that runs the plugin: `desktop` is Muse Code, `tui` is the Muse terminal app. Null until the app's
    * `initialize`, and when the app doesn't offer the `muse/plugin` extension.
    */
@@ -826,7 +850,6 @@ const HANDLER = { press: "onPress", input: "onInput", submit: "onSubmit", select
 /** The pushes of the open project folders and of the machines. */
 const PROJECTS_CHANGED = "muse/notifications/workspace/projects-changed";
 const MACHINES_CHANGED = "muse/notifications/machines/changed";
-// Spec 3589 Amendment tbh-clients#14671.
 /** The push that tells the plugin its own ID for the thread of a start with a `ref`. */
 const THREAD_STARTED = "muse/notifications/sessions/thread-started";
 /** The push that tells the plugin that the thread of its open wasn't found. */
@@ -846,15 +869,18 @@ const SERVICE_REASONS: readonly unknown[] = ["NOT_ALLOWED", "UNREACHABLE", "TIME
 const DATA_READ = "muse/data/read", DATA_SUBSCRIBE = "muse/data/subscribe", DATA_UNSUBSCRIBE = "muse/data/unsubscribe";
 const DATA_CHANGED = "muse/notifications/data/changed";
 const DATA_PROPOSAL = "data@1";
-/** The session list's requests and push (FR-127160-2), and the proposal that a TUI which serves them lists. */
+/** The session list's requests and push, and the proposal that a TUI which serves them lists. */
 const SESSIONS_LIST = "muse/sessions/list", SESSIONS_SUBSCRIBE = "muse/sessions/subscribe", SESSIONS_UNSUBSCRIBE = "muse/sessions/unsubscribe";
 const SESSIONS_CHANGED = "muse/notifications/sessions/changed", SESSIONS_EVENTS = "muse/notifications/sessions/events";
 /** The reasons for the end of a feed that the SDK knows: one key for each word of `SessionFeedEnd`, as the compiler checks. */
 const FEED_ENDS: Record<SessionFeedEnd, true> = { unknown: true, unreachable: true, refused: true };
 const SESSIONS_READ_PROPOSAL = "sessions.read@1";
-/** The session control's requests (FR-127160-3), and the proposal that a TUI which serves them lists. */
+/** The session control's requests, and the proposal that a TUI which serves them lists. */
 const SESSIONS_SEND = "muse/sessions/send", SESSIONS_ANSWER = "muse/sessions/answer", SESSIONS_START = "muse/sessions/start", SESSIONS_STOP = "muse/sessions/stop";
 const SESSIONS_CONTROL_PROPOSAL = "sessions.control@1";
+/** The relay to the host's plugins, and the proposal that a TUI which serves it lists. */
+const PLUGINS_CALL = "muse/plugins/call", PLUGINS_REVIEW = "muse/plugins/review";
+const PLUGINS_READ_PROPOSAL = "plugins.read@1";
 /** The plugin API's `dataUnavailable` error code. */
 const DATA_UNAVAILABLE = -31805;
 /** A completion's stop reasons. */
@@ -1157,11 +1183,17 @@ function hookTool(name: string, events: ReadonlyMap<string, HookRun>): { tool: T
   };
 }
 
-/** Whether `args` hold what `event`'s input needs: the session, the turn but at session-start, and the prompt, or the tool and its input. */
+/** Whether `args` hold what `event`'s input needs: the session, the turn but at session-start, and the words of the event, the prompt, or the tool and its input. */
 function hookInput(event: HookEvent, args: Record<string, unknown>): boolean {
   if (typeof args.session !== "string" || (event !== "session-start" && typeof args.turn !== "string")) return false;
+  const word = (value: unknown, words: readonly string[]) => typeof value === "string" && words.includes(value);
+  if (event === "session-start") return args.source === undefined || word(args.source, ["startup", "resume", "clear", "compact", "fork"]);
   if (event === "prompt-submit") return typeof args.prompt === "string";
   if (event === "tool-pre" || event === "tool-post") return typeof args.tool === "string" && isObject(args.input);
+  if (event === "pre-compact" || event === "post-compact") {
+    if (!word(args.source, ["automatic", "manual"]) || (args.trigger !== undefined && !word(args.trigger, ["soft", "hard"]))) return false;
+    return event === "post-compact" || args.instructions === undefined || typeof args.instructions === "string";
+  }
   return true;
 }
 
@@ -1376,7 +1408,7 @@ async function serve(definition: PluginDefinition, transport: Transport): Promis
       };
     },
   });
-  // The session list of `sessions.read@1` (FR-127160-2). Its calls wait for the app to listen, as the data layer's do.
+  // The session list of `sessions.read@1`. Its calls wait for the app to listen, as the data layer's do.
   // Without the extension the app serves no proposal, and a close keeps its own error.
   const unservedSessions = (proposal = SESSIONS_READ_PROPOSAL) => new ProtocolError(-32601, `The app doesn't serve ${proposal}.`);
   const sessionsReady = async (proposal = SESSIONS_READ_PROPOSAL) => {
@@ -1385,10 +1417,15 @@ async function serve(definition: PluginDefinition, transport: Transport): Promis
     });
     if (!host.supports(proposal)) throw unservedSessions(proposal);
   };
-  // The session control of `sessions.control@1` (FR-127160-3): a call waits as a list does, and a refusal of the app
+  // The session control of `sessions.control@1`: a call waits as a list does, and a refusal of the app
   // rejects with its code, message and data.
   const control = async (method: string, params: Message): Promise<Message> => {
     await sessionsReady(SESSIONS_CONTROL_PROPOSAL);
+    return request(method, params);
+  };
+  // The relay to the host's plugins of `plugins.read@1` waits and rejects as the session control does.
+  const relay = async (method: string, params: Message): Promise<Message> => {
+    await sessionsReady(PLUGINS_READ_PROPOSAL);
     return request(method, params);
   };
   const startSession = async (prompt: string, options: Omit<SessionsStart, "prompt" | "_meta"> = {}): Promise<string> => {
@@ -1402,7 +1439,7 @@ async function serve(definition: PluginDefinition, transport: Transport): Promis
   const sessionLists: Feeds = new Map();
   const sessionEvents: Feeds = new Map();
   // The pushes for a subscription that the SDK doesn't know yet, while a subscribe waits for its answer: that answer
-  // gives its own to its listener first, in order (FR-127160-2). The store takes an answer's own pushes with no walk
+  // gives its own to its listener first, in order. The store takes an answer's own pushes with no walk
   // over the others. All of them go when no answer waits. While answers overlap with no gap, the stray pushes of that
   // time stay, with no other limit: the app answers each subscribe, with a result or an error.
   let subscribing = 0;
@@ -1820,6 +1857,10 @@ async function serve(definition: PluginDefinition, transport: Transport): Promis
     model: { complete },
     services: { call: callService },
     data: { projects: dataSource("projects", isDataProject), turns: dataSource("turns", isDataTurn), toolCalls: dataSource("toolCalls", isDataToolCall) },
+    plugins: {
+      call: (method, params) => relay(PLUGINS_CALL, { method, params }),
+      review: async (id) => void (await relay(PLUGINS_REVIEW, { id })),
+    },
     settings: {
       get values() {
         return values;

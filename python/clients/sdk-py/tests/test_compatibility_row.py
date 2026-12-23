@@ -59,7 +59,7 @@ def _pyproject(package: str) -> dict[str, Any]:
 
 def _emitted_row() -> dict[str, Any]:
     result = subprocess.run(
-        [sys.executable, str(EXTRACTOR), "--repo-root", str(PROJECT_ROOT), "--emit", "compatibility"],
+        [sys.executable, str(EXTRACTOR), "--repo-root", str(PROJECT_ROOT), "--schema-dir", str(PROJECT_ROOT / "schema/msp"), "--emit", "compatibility"],
         capture_output=True,
         text=True,
         timeout=EXTRACT_WALL_SECONDS,
@@ -505,3 +505,12 @@ def test_the_published_wheels_record_rides_the_docs_build() -> None:
         "the compatibility page no longer renders the per-wheel rows; the "
         "first published wheel would ship without its row"
     )
+
+
+def test_compatibility_emit_refuses_without_a_schema_dir() -> None:
+    result = subprocess.run(
+        [sys.executable, str(EXTRACTOR), "--repo-root", str(PROJECT_ROOT), "--emit", "compatibility"],
+        capture_output=True, text=True, timeout=EXTRACT_WALL_SECONDS, check=False,
+    )
+    assert result.returncode == 1, result.stdout
+    assert "needs --schema-dir" in result.stderr

@@ -60,23 +60,34 @@ impl NotificationDispatch {
             });
         };
         let mut held = lock_session_permits(&self.session_permits);
-        let session_held = held.get(session_id).copied().unwrap_or(0);
         // A session at its share has an entry, so any second entry is
         // another session holding a permit.
-        if session_held >= NOTIFICATION_SESSION_SHARE && held.len() > 1 {
+        if held.len() > 1
+            && held
+                .get(session_id)
+                .is_some_and(|&count| count >= NOTIFICATION_SESSION_SHARE)
+        {
             return None;
         }
         let permit = Arc::clone(&self.notification_capacity)
             .try_acquire_owned()
             .ok()?;
-        match held.get_mut(session_id) {
-            Some(count) => *count += 1,
-            None => {
-                held.insert(session_id.to_owned(), 1);
+        let key = match held.get_key_value(session_id) {
+            Some((existing, _)) => {
+                let key = Arc::clone(existing);
+                if let Some(count) = held.get_mut(&key) {
+                    *count += 1;
+                }
+                key
             }
-        }
+            None => {
+                let key = Arc::<str>::from(session_id);
+                held.insert(Arc::clone(&key), 1);
+                key
+            }
+        };
         Some(SessionPermit {
-            session: Some((session_id.to_owned(), Arc::clone(&self.session_permits))),
+            session: Some((key, Arc::clone(&self.session_permits))),
             _permit: permit,
         })
     }

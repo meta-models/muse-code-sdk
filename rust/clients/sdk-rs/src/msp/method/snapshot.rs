@@ -101,9 +101,13 @@ pub struct SnapshotState {
     /// The retained Monitor admissions at this cursor: every admission still
     /// awaiting delivery, plus per task the newest 200 non-blank stdout lines
     /// and the newest other admission, delivered or not, each with its drain
-    /// and void stamps; a pending cut of the history ladder carries only the
-    /// entries still awaiting delivery. A current host always sends it (empty
-    /// when no monitor admitted anything); absent means an older host.
+    /// and void stamps; a pending cut of the history ladder carries the entries
+    /// still awaiting delivery plus each task's newest terminal notice, so
+    /// delivered lines may go missing for that attach but an end row never
+    /// does. A current host sends it, empty when no monitor admitted anything,
+    /// whenever its ledger observed since genesis; absent means an older host
+    /// or a state restored from bytes without the completeness flag
+    /// (`resumeFactsComplete`), whose partial ledger supports no inference.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monitor_inbox: Option<Vec<crate::msp::view::monitor_inbox::MonitorInboxSnapshotEntry>>,
 }
@@ -216,4 +220,9 @@ pub struct BranchState {
     /// The detected version-control system; absent when none was detected.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vcs: Option<Vcs>,
+    /// Experimental: the observation's recorded short commit, exactly as
+    /// `session/branchChanged` carries it; absent when the observation recorded
+    /// none, and on older hosts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
 }

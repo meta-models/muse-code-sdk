@@ -32,8 +32,10 @@ pub struct SkillListResult {
 #[non_exhaustive]
 pub struct SkillCatalogEntry {
     /// The shortcut token without the leading slash — bare (`fix-bug`) or
-    /// plugin-qualified (`acme:deploy`) — the exact value a `skill` input
-    /// part submits. Unique within one response.
+    /// plugin-qualified (`acme:deploy`) — the exact value a `skill` input part
+    /// submits. Unique within one response, because the handler keeps the first
+    /// row for a repeated token; that doesn't make it a row identity, since the
+    /// catalog may hold another row under the same token.
     pub selector: String,
     /// The skill display name the first-party palette shows.
     pub display_name: String,
@@ -59,6 +61,17 @@ pub struct SkillCatalogEntry {
     /// The owning plugin's identifier; present when `source` is `plugin`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plugin_id: Option<String>,
+    /// The catalog row's opaque identity, present on every row the host's own
+    /// catalog produced and absent on a Skill Provider row, which has no
+    /// catalog row. A client sends it back unchanged as `skill/setActivation`'s
+    /// `rowId` when no selector names the row alone. It carries no path, and a
+    /// wire client never parses or mints it; a same-build first-party client
+    /// that already holds the catalog through the skills crate may call that
+    /// crate's minting function for a row this list doesn't surface, such as
+    /// one that's off. **Experimental** (`SkillCatalogEntry.rowId`): a
+    /// connection that didn't opt into `experimentalApi` never sees it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_id: Option<String>,
 }
 
 /// A skill row's source scope: the projection of the skills crate's
@@ -159,6 +172,16 @@ pub struct SkillSetActivationParams {
     pub scope: SkillActivationScope,
     /// The activation to apply.
     pub activation: SkillActivationState,
+    /// The picked row's opaque identity, as `skill/list` served it, or as the
+    /// same-build drawer derived it with the shared skills function for a row
+    /// the list doesn't surface. The host narrows the rows `selector` matches
+    /// in the scope it actually resolves to the row this value names; a value
+    /// that names no matching row is `-32032 skillNotFound` and writes nothing,
+    /// and absent keeps the selector-only behavior, ambiguity refusal included.
+    /// **Experimental** (`SkillSetActivationParams.rowId`): a connection that
+    /// didn't opt into `experimentalApi` gets `experimentalRequired`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_id: Option<String>,
 }
 
 /// `skill/setActivation` result: the ack envelope plus the applied state.

@@ -146,16 +146,16 @@ const USERSHELL_COMMAND_ID = "018f6a24-9999-7bbb-8ccc-00000000feed";
 const USERSHELL_COMMAND_TEXT = "git status";
 /** `cursor-never-existed`: a cursor this host never issued. */
 const UNISSUED_RESUME_COMMAND_ID = "0198f0ab-8888-7000-8000-0000000000c4";
-const UNISSUED_CURSOR = "v15:0198f0aa-2222-7000-8000-0000000000bb:9";
+const UNISSUED_CURSOR = "v18:0198f0aa-2222-7000-8000-0000000000bb:9";
 /** `cursor-truncated`: a cursor older than the retained view. */
 const STALE_RESUME_COMMAND_ID = "0198f0ab-8888-7000-8000-0000000000c3";
-const STALE_CURSOR = "v15:0198f0aa-1111-7000-8000-0000000000aa:3";
+const STALE_CURSOR = "v18:0198f0aa-1111-7000-8000-0000000000aa:3";
 /** `goal-missing-goal-rejection`: a session with no goal, then goal/pause. */
 const SESSION_START_COMMAND_ID = "0198f0ab-9999-7000-8000-0000000000c1";
 const GOAL_PAUSE_COMMAND_ID = "018f6a22-400f-7000-8000-00000000d00f";
 /** `provider-failure-turn`: a subscribed view, a failing turn, a new turn. */
 const VIEW_SESSION_ID = "018f7294-0000-7000-8000-5f0e73500000";
-const VIEW_SUBSCRIBE_AFTER = "v15:018f7294-0000-7000-8000-5f0e73500000:4";
+const VIEW_SUBSCRIBE_AFTER = "v18:018f7294-0000-7000-8000-5f0e73500000:4";
 const FAILING_TURN_COMMAND_ID = "018f7294-0000-7000-8000-5f0e73500105";
 const FAILING_TURN_PROMPT = "summarize the failing tests";
 const NEW_TURN_COMMAND_ID = "018f7294-0000-7000-8000-5f0e73500114";
@@ -333,7 +333,7 @@ const SEGMENTS: ReadonlyArray<Segment<Context>> = [
       equals(refusal.code, -32040, "the refusal's JSON-RPC code");
       // The error says where to resync from: the oldest position still served.
       const earliest = stringAt(refusal.data, "earliestCursor", "the viewTruncated data");
-      equals(earliest, "v15:0198f0aa-1111-7000-8000-0000000000aa:200", "the earliest servable cursor");
+      equals(earliest, "v18:0198f0aa-1111-7000-8000-0000000000aa:200", "the earliest servable cursor");
       equals(classify(refusal), "resync", "the move for a truncated view");
     },
   },

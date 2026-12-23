@@ -12,6 +12,7 @@ use crate::msp::{
     SuccessResponse,
 };
 
+use super::child_approval_completeness::{ChildApprovalCompleteness, ReplyContract};
 use super::framing::NdjsonDecoder;
 use super::matching::{DisplayRequestId, RequestKey};
 use super::{
@@ -45,11 +46,23 @@ pub struct ConnectionDriver<T> {
     protocol_errors: broadcast::Sender<ProtocolError>,
     shutdown: watch::Receiver<bool>,
     closed: watch::Sender<bool>,
-    pending: HashMap<RequestKey, oneshot::Sender<RequestResult>>,
+    pending: HashMap<RequestKey, PendingRequest>,
+    child_approval_completeness: ChildApprovalCompleteness,
     decoder: NdjsonDecoder,
     /// Answers to server-initiated requests from the chunk being handled,
     /// written in arrival order before the next transport read.
     server_request_replies: VecDeque<String>,
+}
+
+struct PendingRequest {
+    response: oneshot::Sender<RequestResult>,
+    reply_contract: ReplyContract,
+}
+
+impl PendingRequest {
+    fn send(self, result: RequestResult) -> Result<(), RequestResult> {
+        self.response.send(result)
+    }
 }
 
 impl<T> ConnectionDriver<T>
@@ -74,6 +87,7 @@ where
             shutdown,
             closed,
             pending: HashMap::new(),
+            child_approval_completeness: ChildApprovalCompleteness::default(),
             decoder: NdjsonDecoder::default(),
             server_request_replies: VecDeque::new(),
         }
@@ -99,7 +113,13 @@ where
             match event {
                 DriverEvent::Outbound(Some(OutboundMessage::Request(request))) => {
                     let key = RequestKey::from(&request.id);
-                    self.pending.insert(key.clone(), request.response);
+                    self.pending.insert(
+                        key.clone(),
+                        PendingRequest {
+                            response: request.response,
+                            reply_contract: request.reply_contract,
+                        },
+                    );
                     match write_or_shutdown(&mut self.transport, &request.frame, &mut self.shutdown)
                         .await
                     {
@@ -309,6 +329,15 @@ where
         if has_result {
             match serde_json::from_value::<SuccessResponse>(value) {
                 Ok(success) => {
+                    if let Some(message) = self
+                        .child_approval_completeness
+                        .validate(response.reply_contract, &success.result)
+                    {
+                        let error = ProtocolError::new(message, Some(line));
+                        let _ = response.send(Err(error.clone().into()));
+                        self.report(error);
+                        return true;
+                    }
                     let _ = response.send(Ok(success.result));
                 }
                 Err(_) => {

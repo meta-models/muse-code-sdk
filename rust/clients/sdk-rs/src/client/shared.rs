@@ -306,7 +306,7 @@ impl NotificationRouter {
     fn register(&self, session: &Session, reopened: bool) -> Registration {
         let session_id = session.session_id().to_owned();
         let newer = session.downgrade();
-        let (should_drain, replaced, reopened) = {
+        let (should_drain, replaced, reopened, prior_closes) = {
             let mut state = lock(&self.state);
             if state.closed {
                 return Registration::AfterClose;
@@ -328,8 +328,15 @@ impl NotificationRouter {
                 .filter(|route| !Weak::ptr_eq(&route.session, &newer))
                 .and_then(|route| route.session.upgrade());
             let pending = state.take_pending(&session_id);
+            // A close queued before this open registered closed the load
+            // before it; the drain below applies it first.
+            let prior_closes = pending
+                .notifications
+                .iter()
+                .filter(|notification| notification.method == "session/closed")
+                .count();
             let should_drain = state.install_session_route(session_id.clone(), newer, pending);
-            (should_drain, replaced, reopened)
+            (should_drain, replaced, reopened, prior_closes)
         };
         // An event can reach the earlier `Session`, or replay on top of the
         // history this one was served, so its fold cannot claim to be current.
@@ -342,6 +349,11 @@ impl NotificationRouter {
             replaced.fail_event_source(TurnWaitError::EventSourceFailed {
                 message: "a newer Session for this session id took over its events".to_owned(),
             });
+        }
+        if prior_closes > 0
+            && let Some(inner) = session.downgrade().upgrade()
+        {
+            inner.expect_prior_load_closes(prior_closes);
         }
         if should_drain {
             self.drain(&session_id);

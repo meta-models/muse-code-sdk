@@ -132,6 +132,19 @@ pub struct WorkflowChild {
     /// `Started` or when none was recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
+    /// The attempt's counted-once token total: its recorded prompt total (the
+    /// input tokens when none was recorded) plus its output tokens, from the
+    /// same usage as `usage`; absent until that usage is recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_tokens: Option<u64>,
+    /// `true` when the host can prove this attempt was lost with a dead host:
+    /// the run had already settled, this attempt is still the latest admitted
+    /// one, nothing queued or running stands behind it, and it has no result or
+    /// lifecycle terminal. Served only on `session/resume` and `session/read`
+    /// history, because it is a fact about the log's head rather than one of
+    /// the attempt's own facts. Absent asserts nothing. Experimental.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lost_with_host: Option<bool>,
 }
 
 /// A V1 workflow run's script phases and logs, newest 512 in record order,

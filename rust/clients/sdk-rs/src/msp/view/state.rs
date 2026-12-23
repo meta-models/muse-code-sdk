@@ -217,6 +217,13 @@ pub struct SessionBranchChangedParams {
     /// detected.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vcs: Option<Vcs>,
+    /// Experimental: the observation's recorded short commit (12 hex) — a
+    /// detached HEAD's short commit when the reference is detached, else
+    /// the commit the observation recorded (a Sapling workspace has no
+    /// branch reference, so this is the fact a status bar shows for it).
+    /// Absent when the observation recorded none, and on older hosts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
 }
 
 /// Version-control system of a branch observation. Open.
