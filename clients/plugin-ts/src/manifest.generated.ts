@@ -949,14 +949,21 @@ export interface CommandMeta {
   "muse/command": CommandRun;
 }
 
-/** How a person ran a command, and what it runs on. It never holds what the person typed or what a thread says. */
+/**
+ * How a person ran a command, and what it runs on. It never holds what a thread says, and it holds what the person typed
+ * only in the `args` of a `/` command.
+ */
 export interface CommandRun {
   trigger: CommandTrigger;
   /** The command's thread, when it has one. */
   thread?: CommandThread;
   /** What the menu item is on: the file of a `files/context` item. */
   target?: CommandTarget;
-  /** The arguments of the toast action that ran the command. Menus and keys never send them. */
+  /**
+   * The arguments of the toast action that ran the command, or `{ text }` when the person ran it as a `/` command in the
+   * composer: `text` is what they typed after the command's name, as `SlashArguments.text` says, so a dropped or pasted
+   * file path comes in double quotes. Menus and keys never send them.
+   */
   args?: { [key: string]: unknown };
 }
 
@@ -1016,7 +1023,9 @@ export interface SlashCalls {
 export interface SlashArguments {
   /**
    * What the person typed after the command's name and the white space after it. It may be empty, and it may hold line
-   * breaks.
+   * breaks. In the terminal app (TUI), a file that the person drops onto the terminal, or the path of an existing file
+   * that they paste, comes as its path in double quotes, as the draft shows it: `"/home/me/my notes.txt"`. A path that
+   * holds a double quote comes bare, and an image or a video that the app attaches is not in the text.
    */
   text: string;
 }

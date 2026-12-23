@@ -1773,7 +1773,7 @@
       "description": "Session running totals of counted-once usage (tdd SS4.6.5).\n\nThe cache splits and server-computed `cost` join the counters. The counters\nstay accumulate-only; `cost` is the documented exception — it may move\neither way on price re-adoption and is labeled estimate. `Copy` was dropped\nfor the `cost` member.",
       "properties": {
         "cacheReadTokens": {
-          "description": "Cache-read tokens, session total (FR-41610-1): saturating sum of\nthe per-completion splits; an absent split contributes 0.\nAdditive-optional: absent on the wire reads as 0 and zero totals\nare omitted, so pre-feature bytes decode and re-encode identically.",
+          "description": "Cache-read tokens, session total (FR-41610-1): saturating sum of\nthe per-call splits (a completion's, or a failed call's that\nreported usage, #157119); an absent split contributes 0.\nAdditive-optional: absent on the wire reads as 0 and zero totals\nare omitted, so pre-feature bytes decode and re-encode identically.",
           "type": "integer"
         },
         "cacheWriteTokens": {
@@ -2988,6 +2988,10 @@
         "label": {
           "description": "`hookRun`: capped display label (tdd SS4.5.11).",
           "type": "string"
+        },
+        "localTrim": {
+          "description": "`compaction`: completed items only — `true` when the installed record\nis the runtime's local-trim rescue (its `local_trim` marker, #8292\nFR-027); absent otherwise, never `false` (#150472, FR-150472-1).",
+          "type": "boolean"
         },
         "message": {
           "description": "`workflow`: the reconciled terminal message, set on completion.",
@@ -7447,7 +7451,7 @@
       "type": "object"
     },
     "SessionTokenUsageParams": {
-      "description": "`session/tokenUsage` params (tdd SS4.6.5): one per model completion that\nreports usage. Carries the raw counters verbatim plus the server-derived\ncounted-once `promptTokens`/`totalTokens` (#8803: clients display and sum\nthese and never re-derive the provider's cache convention) and the\nsession `cumulative` block. Accumulate-only: `cumulative` never goes\nbackward.",
+      "description": "`session/tokenUsage` params (tdd SS4.6.5): one per model call that\nreports usage, a completion or a call that failed after the provider\nreported usage (#157119), which carries no `finishReason`. Carries the\nraw counters verbatim plus the server-derived counted-once\n`promptTokens`/`totalTokens` (#8803: clients display and sum\nthese and never re-derive the provider's cache convention) and the\nsession `cumulative` block. Accumulate-only: `cumulative` never goes\nbackward.",
       "properties": {
         "cumulative": {
           "$ref": "#/$defs/CumulativeTokenUsage",
@@ -7458,11 +7462,11 @@
           "type": "integer"
         },
         "finishReason": {
-          "description": "Provider finish reason when reported (open vocabulary, verbatim).",
+          "description": "Provider finish reason when reported (open vocabulary, verbatim);\nabsent on a failed call.",
           "type": "string"
         },
         "modelId": {
-          "description": "The effective model that produced this usage; `null` on pre-schema\nrecords — never back-filled, an unpriced leg (tdd SS4.6.5).",
+          "description": "The effective model that produced this usage (for a failed call, the\nrun's model binding, or `null` when the view holds none for the run);\n`null` on pre-schema records — never back-filled. Either `null` is an\nunpriced leg (tdd SS4.6.5).",
           "type": [
             "string",
             "null"
@@ -7489,11 +7493,11 @@
           "description": "The durable records this event folded from."
         },
         "totalTokens": {
-          "description": "`promptTokens + outputTokens` — the honest per-completion total.",
+          "description": "`promptTokens + outputTokens` — the honest per-call total.",
           "type": "integer"
         },
         "turnId": {
-          "description": "The turn whose model call completed.",
+          "description": "The turn whose model call reported this usage.",
           "type": "string"
         },
         "usage": {
@@ -10004,7 +10008,7 @@
       "x-msp-openness": "closed"
     },
     "UsageReadResult": {
-      "description": "`usage/read` result: `{usage?}` — omitted, never `null`, when the host\nhas observed nothing (ADR 32563 D2: truthful absence, no\n\"nothing observed\" error).",
+      "description": "`usage/read` result: `{usage?}` — omitted, never `null`, when the host\nhas observed nothing for the current account (ADR 32563 D2: truthful\nabsence, no \"nothing observed\" error; D3 as amended: an account change\ndrops the reading).",
       "properties": {
         "usage": {
           "$ref": "#/$defs/SubscriptionUsage",

@@ -285,6 +285,10 @@ pub struct Item {
     /// split. Absent when no summary call reported usage.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summarizer_usage: Option<TokenUsage>,
+    /// `compaction`: completed items only — `true` when the installed record is
+    /// the runtime's local-trim rescue; absent otherwise, never `false`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_trim: Option<bool>,
     /// `compaction`: noop/failure reason, verbatim (snake_case durable
     /// vocabulary, e.g. `"no_compactable_history"`). `hookRun`: terminal-only
     /// capped terminal reason.

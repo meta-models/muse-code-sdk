@@ -145,6 +145,40 @@ def _completion_tail(frame_id: str) -> bytes:
     )
 
 
+def _request_messages(body: str) -> list[tuple[str, str]]:
+    """One completion request's messages, as exact ``(role, text)`` pairs
+    read from its JSON rather than matched as substrings of the body.
+
+    Exact pairs are the point. A reminder child session quotes the
+    whole conversation inside one large user message, so a substring
+    can't tell that quote from the main session's own context carrying a
+    turn. Messages are all this reads. A fuller parser that also wants
+    the declared tools and the tool outputs should absorb this function
+    into its own walk rather than keep two walks over the same request.
+    """
+    try:
+        request = json.loads(body)
+    except ValueError:
+        return []
+    items = request.get("input") if isinstance(request, dict) else None
+    messages: list[tuple[str, str]] = []
+    for item in items if isinstance(items, list) else []:
+        if not (
+            isinstance(item, dict)
+            and item.get("type") == "message"
+            and isinstance(item.get("role"), str)
+        ):
+            continue
+        content = item.get("content")
+        if isinstance(content, str):
+            messages.append((str(item["role"]), content))
+        elif isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and isinstance(part.get("text"), str):
+                    messages.append((str(item["role"]), str(part["text"])))
+    return messages
+
+
 @dataclass(frozen=True)
 class FakeProviderOptions:
     """See the TS twin, verbatim semantics.
@@ -182,6 +216,7 @@ class ConfiguredProvider:
         self._lock = threading.Lock()
         self._catalog_gets = 0
         self._scripted_tool_calls = 0
+        self._requests: list[list[tuple[str, str]]] = []
         self._closing = threading.Event()
         provider = self
 
@@ -210,6 +245,7 @@ class ConfiguredProvider:
                 # Once-only, content-routed: see FakeProviderOptions and
                 # scripted_tool_calls for why both halves are load-bearing.
                 with provider._lock:
+                    provider._requests.append(_request_messages(body))
                     is_scripted = provider._scripted_tool_calls == 0 and all(
                         needle in body
                         for needle in provider._options.scripted_tool_call_when
@@ -286,6 +322,15 @@ class ConfiguredProvider:
         tool call too and parks it on an approval nobody answers."""
         with self._lock:
             return self._scripted_tool_calls
+
+    def requests(self) -> list[list[tuple[str, str]]]:
+        """Every completion request's messages, as exact ``(role, text)``
+        pairs in the order the host sent them. This is how a test shows
+        what the model actually received, rather than what a client was
+        shown; reminder children land here too, so a caller picks its own
+        request out by content."""
+        with self._lock:
+            return [list(request) for request in self._requests]
 
     def close(self) -> None:
         """Stop the listener and release every in-flight hold."""

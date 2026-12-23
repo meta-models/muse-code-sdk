@@ -902,7 +902,8 @@ export class MuseClient {
 
   /**
    * Read the host's last-observed subscription usage (`usage/read`) without a
-   * model call; `usage` is absent when the host has observed nothing.
+   * model call; `usage` is absent when the host has observed nothing for the
+   * current account.
    */
   async readUsage(): Promise<UsageReadResult> {
     const ack = await this.#connection.request("usage/read");

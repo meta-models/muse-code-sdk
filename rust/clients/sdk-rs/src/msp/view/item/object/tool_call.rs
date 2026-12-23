@@ -112,6 +112,14 @@ pub struct ToolCallMembers {
     /// folded or nothing displayable remains.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status_line: Option<String>,
+    /// `toolCall`: the operation the latest `Status` record's tool producer
+    /// facet names, verbatim; absent when that record carries no tool producer
+    /// or no operation. It tells a tagged status line (`"status_line"`) from an
+    /// ordinary latest status, which `statusLine` alone can't. Experimental:
+    /// the gate strips it from a connection that didn't opt into
+    /// `experimentalApi`, and the stable bundle doesn't carry it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status_operation: Option<String>,
     /// `toolCall`: the latest detail's phase row, verbatim; absent when the
     /// latest detail carries none.
     #[serde(skip_serializing_if = "Option::is_none")]

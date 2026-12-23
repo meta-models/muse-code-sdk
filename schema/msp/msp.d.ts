@@ -741,7 +741,7 @@ export interface CumulativeCost {
 
 /** Session running totals of counted-once usage (tdd SS4.6.5).  The cache splits and server-computed `cost` join the counters. The counters stay accumulate-only; `cost` is the documented exception — it may move either way on price re-adoption and is labeled estimate. `Copy` was dropped for the `cost` member. */
 export interface CumulativeTokenUsage {
-  /** Cache-read tokens, session total (FR-41610-1): saturating sum of the per-completion splits; an absent split contributes 0. Additive-optional: absent on the wire reads as 0 and zero totals are omitted, so pre-feature bytes decode and re-encode identically. */
+  /** Cache-read tokens, session total (FR-41610-1): saturating sum of the per-call splits (a completion's, or a failed call's that reported usage, #157119); an absent split contributes 0. Additive-optional: absent on the wire reads as 0 and zero totals are omitted, so pre-feature bytes decode and re-encode identically. */
   cacheReadTokens?: number;
   /** Cache-write tokens, session total (FR-41610-1). Additive-optional like the read split. */
   cacheWriteTokens?: number;
@@ -1234,6 +1234,8 @@ export interface Item {
   kind: ItemKind;
   /** `hookRun`: capped display label (tdd SS4.5.11). */
   label?: string;
+  /** `compaction`: completed items only — `true` when the installed record is the runtime's local-trim rescue (its `local_trim` marker, #8292 FR-027); absent otherwise, never `false` (#150472, FR-150472-1). */
+  localTrim?: boolean;
   /** `workflow`: the reconciled terminal message, set on completion. */
   message?: string;
   /** `agentMessage`: the phase the model declared; see [`MessagePhase`]. */
@@ -3027,15 +3029,15 @@ export interface SessionTodoListChangedParams {
   viewCursor: string;
 }
 
-/** `session/tokenUsage` params (tdd SS4.6.5): one per model completion that reports usage. Carries the raw counters verbatim plus the server-derived counted-once `promptTokens`/`totalTokens` (#8803: clients display and sum these and never re-derive the provider's cache convention) and the session `cumulative` block. Accumulate-only: `cumulative` never goes backward. */
+/** `session/tokenUsage` params (tdd SS4.6.5): one per model call that reports usage, a completion or a call that failed after the provider reported usage (#157119), which carries no `finishReason`. Carries the raw counters verbatim plus the server-derived counted-once `promptTokens`/`totalTokens` (#8803: clients display and sum these and never re-derive the provider's cache convention) and the session `cumulative` block. Accumulate-only: `cumulative` never goes backward. */
 export interface SessionTokenUsageParams {
   /** Session running totals at this cursor; the fold owns the accumulation. Subagent/workflow-child usage is never folded in — it rides the owning items (tdd SS4.6.5). */
   cumulative: CumulativeTokenUsage;
   /** Model-call wall time, when measured. */
   durationMs?: number;
-  /** Provider finish reason when reported (open vocabulary, verbatim). */
+  /** Provider finish reason when reported (open vocabulary, verbatim); absent on a failed call. */
   finishReason?: string;
-  /** The effective model that produced this usage; `null` on pre-schema records — never back-filled, an unpriced leg (tdd SS4.6.5). */
+  /** The effective model that produced this usage (for a failed call, the run's model binding, or `null` when the view holds none for the run); `null` on pre-schema records — never back-filled. Either `null` is an unpriced leg (tdd SS4.6.5). */
   modelId: string | null;
   /** Prompt tokens counted exactly once under the provider's cache convention (#8803). Server-derived; deterministic — the provider is in the log. */
   promptTokens: number;
@@ -3047,9 +3049,9 @@ export interface SessionTokenUsageParams {
   sessionId: string;
   /** The durable records this event folded from. */
   sourceRange: SourceRange;
-  /** `promptTokens + outputTokens` — the honest per-completion total. */
+  /** `promptTokens + outputTokens` — the honest per-call total. */
   totalTokens: number;
-  /** The turn whose model call completed. */
+  /** The turn whose model call reported this usage. */
   turnId: string;
   /** Raw counters verbatim from the durable record. */
   usage: TokenUsage;
@@ -4039,7 +4041,7 @@ export interface UnframedViewNotificationParams {
 /** The only scalar alternative to a known effort array. Kept as a closed singleton so arbitrary strings and uppercase spellings fail decoding. */
 export type UnknownModelReasoningEffortVariants = "unknown";
 
-/** `usage/read` result: `{usage?}` — omitted, never `null`, when the host has observed nothing (ADR 32563 D2: truthful absence, no "nothing observed" error). */
+/** `usage/read` result: `{usage?}` — omitted, never `null`, when the host has observed nothing for the current account (ADR 32563 D2: truthful absence, no "nothing observed" error; D3 as amended: an account change drops the reading). */
 export interface UsageReadResult {
   /** The last-observed subscription usage window, when one exists. */
   usage?: SubscriptionUsage;

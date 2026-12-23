@@ -1,4 +1,4 @@
-//! Turn submission: `send_user_turn`, `unqueue_turn`, and the shared
+//! Turn submission: `send_user_turn`, `unqueue_turn`, `interrupt_turn`, and the shared
 //! `turn/start` path that `resolve_reconnect` also resends through.
 
 use std::sync::Arc;
@@ -7,8 +7,9 @@ use super::{PendingCommandGuard, Session, SessionInner, SessionOpening};
 use crate::client::{FacadeError, FacadeResult, lock};
 use crate::errors::ProtocolError;
 use crate::msp::{
-    CommandStatus, IfBusy, LastTurn, ReasoningEffort, TurnInputPart, TurnStartDisposition,
-    TurnStartParams, TurnStartResult, TurnUnqueueParams, TurnUnqueueResult, TurnUserShell,
+    CommandStatus, IfBusy, LastTurn, ReasoningEffort, TurnInputPart, TurnInterruptParams,
+    TurnInterruptResult, TurnStartDisposition, TurnStartParams, TurnStartResult, TurnUnqueueParams,
+    TurnUnqueueResult, TurnUserShell,
 };
 use crate::turn::{Turn, TurnHandle};
 
@@ -32,8 +33,10 @@ pub struct SendUserTurnOptions {
     /// A shell command riding this turn, run at the next model-call boundary.
     /// It excludes text and skill input, so `input` may then be empty. The
     /// host serves it only on a connection granted the `userShell`
-    /// capability. [`MuseClient`](crate::client::MuseClient) requests no
-    /// capabilities yet, so a real host refuses such a turn with
+    /// capability: request it through
+    /// [`SpawnOptions::capabilities`](crate::spawn::SpawnOptions::capabilities)
+    /// or [`MuseClient::attach_with_capabilities`](crate::client::MuseClient::attach_with_capabilities).
+    /// Without the grant a real host refuses such a turn with
     /// `capabilityRequired` ([`MuseError::Msp`](crate::errors::MuseError::Msp)).
     pub user_shell: Option<TurnUserShell>,
 }
@@ -128,6 +131,59 @@ impl Session {
             .into());
         }
         require_accepted("turn/unqueue", &result.status)?;
+        Ok(result)
+    }
+
+    /// Stops a running turn on the priority lane (`turn/interrupt`), the
+    /// user's stop gesture; the session stays open for the next turn.
+    ///
+    /// The result is admission only: the [`Turn`] settles when the server's
+    /// `turn/completed` arrives, normally with terminal `cancelled`, though a
+    /// turn that was already finishing keeps its own terminal. An already-ended
+    /// turn is admitted with no effect. A turn that has not launched, or that
+    /// this session does not have, is refused with
+    /// [`MuseError::Msp`](crate::errors::MuseError::Msp) (`commandRejected`),
+    /// and a queued turn keeps its place: reclaim it with
+    /// [`Session::unqueue_turn`]. A transport that ends before the answer is
+    /// [`FacadeError::TransportEnded`]: whether the host took the interrupt is
+    /// then unknown. Pass `turn_id` exactly as the server minted it
+    /// ([`Turn::turn_id`]): it always goes out explicitly, so a resent stop
+    /// can't land on a later turn, and the echoed id is compared byte for byte.
+    pub async fn interrupt_turn(&self, turn_id: &str) -> FacadeResult<TurnInterruptResult> {
+        self.inner.ensure_available()?;
+        let command_id = self.inner.client.mint_command_id()?;
+        let params = TurnInterruptParams {
+            session_id: self.inner.session_id.clone(),
+            command_id: command_id.clone(),
+            turn_id: Some(turn_id.to_owned()),
+            retract: None,
+        };
+        let result = self
+            .inner
+            .client
+            .command::<_, TurnInterruptResult>("turn/interrupt", &params)
+            .await?;
+        if result.command_id != command_id {
+            return Err(ProtocolError::new(
+                format!(
+                    "turn/interrupt echoed command id {}, expected {command_id}",
+                    result.command_id
+                ),
+                None,
+            )
+            .into());
+        }
+        if result.turn_id != turn_id {
+            return Err(ProtocolError::new(
+                format!(
+                    "turn/interrupt echoed turn id {}, expected {turn_id}",
+                    result.turn_id
+                ),
+                None,
+            )
+            .into());
+        }
+        require_accepted("turn/interrupt", &result.status)?;
         Ok(result)
     }
 }

@@ -6,10 +6,11 @@ use serde::Serialize;
 
 mod catch_all;
 
-/// `session/tokenUsage` params: one per model completion that reports usage.
-/// Carries the raw counters verbatim plus the server-derived counted-once
-/// `promptTokens`/`totalTokens` and the session `cumulative` block.
-/// Accumulate-only: `cumulative` never goes backward.
+/// `session/tokenUsage` params: one per model call that reports usage, a
+/// completion or a call that failed after the provider reported usage, which
+/// carries no `finishReason`. Carries the raw counters verbatim plus the
+/// server-derived counted-once `promptTokens`/`totalTokens` and the session
+/// `cumulative` block. Accumulate-only: `cumulative` never goes backward.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
@@ -20,10 +21,12 @@ pub struct SessionTokenUsageParams {
     pub view_cursor: String,
     /// The durable records this event folded from.
     pub source_range: SourceRange,
-    /// The turn whose model call completed.
+    /// The turn whose model call reported this usage.
     pub turn_id: String,
-    /// The effective model that produced this usage; `null` on pre-schema
-    /// records — never back-filled, an unpriced leg.
+    /// The effective model that produced this usage (for a failed call, the
+    /// run's model binding, or `null` when the view holds none for the run);
+    /// `null` on pre-schema records — never back-filled. Either `null` is an
+    /// unpriced leg.
     pub model_id: Option<String>,
     /// The serving model ID reported by the HTTP provider on this response
     /// (for example Responses `response.model`, Anthropic `message.model`, or
@@ -39,9 +42,10 @@ pub struct SessionTokenUsageParams {
     /// Prompt tokens counted exactly once under the provider's cache
     /// convention. Server-derived; deterministic — the provider is in the log.
     pub prompt_tokens: u64,
-    /// `promptTokens + outputTokens` — the honest per-completion total.
+    /// `promptTokens + outputTokens` — the honest per-call total.
     pub total_tokens: u64,
-    /// Provider finish reason when reported (open vocabulary, verbatim).
+    /// Provider finish reason when reported (open vocabulary, verbatim);
+    /// absent on a failed call.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finish_reason: Option<String>,
     /// Model-call wall time, when measured.
@@ -118,10 +122,10 @@ pub struct CumulativeTokenUsage {
     pub output_tokens: u64,
     /// Counted-once totals, session total.
     pub total_tokens: u64,
-    /// Cache-read tokens, session total: saturating sum of the per-completion
-    /// splits; an absent split contributes 0. Additive-optional: absent on the
-    /// wire reads as 0 and zero totals are omitted, so pre-feature bytes decode
-    /// and re-encode identically.
+    /// Cache-read tokens, session total: saturating sum of the per-call splits;
+    /// an absent split contributes 0. Additive-optional: absent on the wire
+    /// reads as 0 and zero totals are omitted, so pre-feature bytes decode and
+    /// re-encode identically.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cache_read_tokens: u64,
     /// Cache-write tokens, session total. Additive-optional like the read

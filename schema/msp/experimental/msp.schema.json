@@ -3586,7 +3586,7 @@
       "description": "Session running totals of counted-once usage (tdd SS4.6.5).\n\nThe cache splits and server-computed `cost` join the counters. The counters\nstay accumulate-only; `cost` is the documented exception — it may move\neither way on price re-adoption and is labeled estimate. `Copy` was dropped\nfor the `cost` member.",
       "properties": {
         "cacheReadTokens": {
-          "description": "Cache-read tokens, session total (FR-41610-1): saturating sum of\nthe per-completion splits; an absent split contributes 0.\nAdditive-optional: absent on the wire reads as 0 and zero totals\nare omitted, so pre-feature bytes decode and re-encode identically.",
+          "description": "Cache-read tokens, session total (FR-41610-1): saturating sum of\nthe per-call splits (a completion's, or a failed call's that\nreported usage, #157119); an absent split contributes 0.\nAdditive-optional: absent on the wire reads as 0 and zero totals\nare omitted, so pre-feature bytes decode and re-encode identically.",
           "type": "integer"
         },
         "cacheWriteTokens": {
@@ -5150,6 +5150,12 @@
           "x-msp-descriptor": "InitializeResult.launchContext",
           "x-msp-stability": "experimental"
         },
+        "logFormatGeneration": {
+          "description": "The generation of durable session state this host writes and reads\n(#160118; SS1.4.1 has the canonical wording). **Experimental**\n(`InitializeResult.logFormatGeneration`; stripped for unopted\ncallers per SS1.5.1). Whatever the reason it's absent, absence\nasserts no generation, and a client MUST NOT guess one.\n\nThe comparison runs one way: a session's generation is a claim about\nwhat its writer could produce, not about what the session holds, so a\nhost below it may refuse, misread or lose state the writer could have\nproduced, and a tier that stores the session without reading it\nrefuses the bind without reading the log. At or past it, only that\ntoo-old check clears and resume still decides, since Muse has\ndropped readers on purpose and a newer build can still refuse an old\nkind at resume in its own words. The number rises when a build can\nwrite durable state that any earlier build reporting the current\nnumber may refuse, misread, or skip as lost; tolerant fields don't\nmove it, so two builds sharing a generation needn't have identical\nreaders.\n\nThe tier learns the number first from `muse --version --json`,\nbefore it announces the build. When both numbers are present, this\nmember cross-checks them; a match doesn't identify the binary, and a\ndisagreement is the useful signal. The number never decreases and\nlater builds keep reporting it through the probe, while this member\nis experimental and carries no compatibility guarantee of its own.\nIt isn't a capability, because a client can't request a different\ngeneration.",
+          "type": "integer",
+          "x-msp-descriptor": "InitializeResult.logFormatGeneration",
+          "x-msp-stability": "experimental"
+        },
         "maxLimits": {
           "$ref": "#/$defs/SessionLimits",
           "description": "The host's posture ceiling as a five-axis limits object (tdd SS1.10;\nADR 39851-ss1-10 D1; ADR 59770 D4): what a connection may choose.\n**Experimental, same-user socket only** (`InitializeResult.maxLimits`;\nstripped for unopted callers per SS1.5.1); absent means the host has\nno limits regime, so there is nothing to narrow and no read method\nto serve. Absent is never fabricated.",
@@ -5458,6 +5464,10 @@
           "description": "`hookRun`: capped display label (tdd SS4.5.11).",
           "type": "string"
         },
+        "localTrim": {
+          "description": "`compaction`: completed items only — `true` when the installed record\nis the runtime's local-trim rescue (its `local_trim` marker, #8292\nFR-027); absent otherwise, never `false` (#150472, FR-150472-1).",
+          "type": "boolean"
+        },
         "message": {
           "description": "`workflow`: the reconciled terminal message, set on completion.",
           "type": "string"
@@ -5685,6 +5695,12 @@
         "statusLine": {
           "description": "`toolCall`: the task's visible latest-status line — the latest\n`Status` message through the shared detail normalization; absent\nwhen no status folded or nothing displayable remains (tdd SS4.5.5,\n#45448).",
           "type": "string"
+        },
+        "statusOperation": {
+          "description": "`toolCall`: the operation the latest `Status` record's tool\nproducer facet names, verbatim; absent when that record carries no\ntool producer or no operation. It tells a tagged status line\n(`\"status_line\"`) from an ordinary latest status, which\n`statusLine` alone can't (#45146). Experimental: the gate strips it\nfrom a connection that didn't opt into `experimentalApi`, and the\nstable bundle doesn't carry it.",
+          "type": "string",
+          "x-msp-descriptor": "Item.statusOperation",
+          "x-msp-stability": "experimental"
         },
         "statusPhase": {
           "description": "`toolCall`: the latest detail's phase row, verbatim; absent when the\nlatest detail carries none (tdd SS4.5.5, #45448).",
@@ -14329,7 +14345,7 @@
           "type": "string"
         },
         "warnings": {
-          "description": "What the host did not apply of this fork's `config` (ADR 94800 D5).\n**Experimental** (`session/fork.warnings`). Absent when there is\nnothing to warn about, never an empty array.",
+          "description": "What the host did not apply of this fork's `config` or `approvalRules`\n(ADR 94800 D5).\n**Experimental** (`session/fork.warnings`). Absent when there is\nnothing to warn about, never an empty array.",
           "items": {
             "$ref": "#/$defs/SessionLoadWarning"
           },
@@ -14818,10 +14834,10 @@
       "type": "object"
     },
     "SessionLoadWarning": {
-      "description": "One `session/start` or `session/resume` result warning (ADR 94800 D5,\nspec 94800 FR-94800-6). **Experimental.** The command succeeded; the\nwarning names what the host did not apply.",
+      "description": "One `session/start`, `session/fork` or `session/resume` result warning\n(ADR 94800 D5, spec 94800 FR-94800-6). **Experimental.** The command succeeded; the\nwarning names what the host did not apply.",
       "properties": {
         "code": {
-          "description": "Machine code. `setting_ignored`: this host composes no\n`config.settingsOverrides`, so the named keys were ignored.\n`selection_unavailable`: the session's selection names items it\ncannot have; the session started without them (`items`).\n`mcp_automatic_yield_config_ignored` (experimental, ADR 122761 D1,\nowner D290): a session MCP server spells `automaticYieldAfterSec`\nwhere automatic yield is off, so the time is ignored; value-free, at\nmost one per load, only with `sessionMcpCallPolicy` granted.\n`approval_mode_ceiling` (experimental, ADR 94800 amendment #134184):\non a host that caps the approval mode at the permission profile's\napproval level, the start asked for a mode that level does not allow\n(above it, or different in kind), so the session runs at another mode\n(`requestedMode`, `mode`, `profileId`);\n`session/start` only, at most one.",
+          "description": "Machine code. `setting_ignored`: this host composes no\n`config.settingsOverrides`, so the named keys were ignored.\n`selection_unavailable`: the session's selection names items it\ncannot have; the session started without them (`items`).\n`mcp_automatic_yield_config_ignored` (experimental, ADR 122761 D1,\nowner D290): a session MCP server spells `automaticYieldAfterSec`\nwhere automatic yield is off, so the time is ignored; value-free, at\nmost one per load, only with `sessionMcpCallPolicy` granted.\n`approval_mode_ceiling` (experimental, ADR 94800 amendment #134184):\non a host that caps the approval mode at the permission profile's\napproval level, the start asked for a mode that level does not allow\n(above it, or different in kind), so the session runs at another mode\n(`requestedMode`, `mode`, `profileId`);\n`session/start` only, at most one.\n`approval_rules_not_applied` (experimental): the\nsession exists but its `approvalRules` were not applied, so it has only\nthe client rules its `permissionState` lists; value-free,\n`session/start` and `session/fork` only, at most one.",
           "type": "string"
         },
         "items": {
@@ -16828,7 +16844,7 @@
       "type": "object"
     },
     "SessionTokenUsageParams": {
-      "description": "`session/tokenUsage` params (tdd SS4.6.5): one per model completion that\nreports usage. Carries the raw counters verbatim plus the server-derived\ncounted-once `promptTokens`/`totalTokens` (#8803: clients display and sum\nthese and never re-derive the provider's cache convention) and the\nsession `cumulative` block. Accumulate-only: `cumulative` never goes\nbackward.",
+      "description": "`session/tokenUsage` params (tdd SS4.6.5): one per model call that\nreports usage, a completion or a call that failed after the provider\nreported usage (#157119), which carries no `finishReason`. Carries the\nraw counters verbatim plus the server-derived counted-once\n`promptTokens`/`totalTokens` (#8803: clients display and sum\nthese and never re-derive the provider's cache convention) and the\nsession `cumulative` block. Accumulate-only: `cumulative` never goes\nbackward.",
       "properties": {
         "cumulative": {
           "$ref": "#/$defs/CumulativeTokenUsage",
@@ -16839,11 +16855,11 @@
           "type": "integer"
         },
         "finishReason": {
-          "description": "Provider finish reason when reported (open vocabulary, verbatim).",
+          "description": "Provider finish reason when reported (open vocabulary, verbatim);\nabsent on a failed call.",
           "type": "string"
         },
         "modelId": {
-          "description": "The effective model that produced this usage; `null` on pre-schema\nrecords — never back-filled, an unpriced leg (tdd SS4.6.5).",
+          "description": "The effective model that produced this usage (for a failed call, the\nrun's model binding, or `null` when the view holds none for the run);\n`null` on pre-schema records — never back-filled. Either `null` is an\nunpriced leg (tdd SS4.6.5).",
           "type": [
             "string",
             "null"
@@ -16870,11 +16886,11 @@
           "description": "The durable records this event folded from."
         },
         "totalTokens": {
-          "description": "`promptTokens + outputTokens` — the honest per-completion total.",
+          "description": "`promptTokens + outputTokens` — the honest per-call total.",
           "type": "integer"
         },
         "turnId": {
-          "description": "The turn whose model call completed.",
+          "description": "The turn whose model call reported this usage.",
           "type": "string"
         },
         "usage": {
@@ -20540,7 +20556,7 @@
       "x-msp-openness": "closed"
     },
     "UsageReadResult": {
-      "description": "`usage/read` result: `{usage?}` — omitted, never `null`, when the host\nhas observed nothing (ADR 32563 D2: truthful absence, no\n\"nothing observed\" error).",
+      "description": "`usage/read` result: `{usage?}` — omitted, never `null`, when the host\nhas observed nothing for the current account (ADR 32563 D2: truthful\nabsence, no \"nothing observed\" error; D3 as amended: an account change\ndrops the reading).",
       "properties": {
         "usage": {
           "$ref": "#/$defs/SubscriptionUsage",

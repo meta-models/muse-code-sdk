@@ -161,9 +161,9 @@ pub struct SessionForkResult {
     /// `modelId` or the host recorded or kept it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id_refusal: Option<ModelIdRefusal>,
-    /// What the host did not apply of this fork's `config`. **Experimental**
-    /// (`session/fork.warnings`). Absent when there is nothing to warn about,
-    /// never an empty array.
+    /// What the host did not apply of this fork's `config` or `approvalRules`.
+    /// **Experimental** (`session/fork.warnings`). Absent when there is nothing
+    /// to warn about, never an empty array.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warnings: Option<Vec<SessionLoadWarning>>,
     /// The retained input images of the source this fork's `report` seed

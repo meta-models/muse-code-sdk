@@ -105,6 +105,14 @@ class Rig {
   /** Live mode: the copied `endpoint_transport` block replaces the fake. */
   private transport: Json | undefined;
 
+  /** Live mode only: where the `PostLLMCall` hook appends one payload per
+   *  model request. A real provider can't be recorded here and MSP doesn't
+   *  echo developer text, so the hook a user could install is the door that
+   *  still shows what the request carried. The post-call hook is the one
+   *  that sees it: the pre-call payload holds history alone, before the
+   *  runtime adds the run context the developer text rides in. */
+  private requestHook: string | undefined;
+
   static async create(t: TestContext, liveTransport?: Json): Promise<Rig> {
     const home = await mkdtemp(join(tmpdir(), "sdk-32029-"));
     const workspace = join(home, "workspace");
@@ -113,6 +121,14 @@ class Rig {
     t.after(() => provider.close());
     const rig = new Rig(home, workspace, provider);
     rig.transport = liveTransport;
+    if (liveTransport !== undefined) {
+      rig.requestHook = join(home, "post-llm-call.jsonl");
+      // The hook only records. It adds no context and blocks nothing, so the
+      // live turn is the one a user without the hook would get.
+      await writeFile(join(home, "record-request.cjs"),
+        'const fs = require("node:fs");\n' +
+        'fs.appendFileSync(process.argv[2], fs.readFileSync(0, "utf8").trim() + "\\n");\n');
+    }
     await rig.settings(undefined);
     await writeFile(join(home, ".config", "muse", "auth.json"),
       JSON.stringify({ schema_version: 1, providers: { meta: { api_key: "unused" } } }));
@@ -126,7 +142,22 @@ class Rig {
     const document: Json = { schema_version: 1,
       endpoint_transport: this.transport ?? { base_url: this.provider.baseUrl, auth: "bearer" } };
     if (developerPrompt !== undefined) document["run"] = { developer_prompt: developerPrompt };
+    if (this.requestHook !== undefined) {
+      // Every settings rewrite keeps the hook, or a later step would run
+      // unrecorded and the test would blame the runtime for its own setup.
+      document["hooks"] = { PostLLMCall: [{ matcher: "*", hooks: [{ type: "command", timeout: 10,
+        command: `"${process.execPath}" "${join(this.home, "record-request.cjs")}" "${this.requestHook}"` }] }] };
+    }
     await writeFile(this.settingsPath(), JSON.stringify(document));
+  }
+
+  /** Every model request the hook has recorded so far, in order. */
+  async recordedRequests(): Promise<Json[]> {
+    if (this.requestHook === undefined) return [];
+    let raw = "";
+    try { raw = await readFile(this.requestHook, "utf8"); }
+    catch (error) { if ((error as { code?: string }).code !== "ENOENT") throw error; }
+    return raw.split("\n").filter((line) => line !== "").map((line) => JSON.parse(line) as Json);
   }
 
   /** A fresh process and Connection: a reconnect the SDK cache cannot mask. */
@@ -176,7 +207,7 @@ class Client {
     return this.notifications.slice(sinceNotification)
       .filter((n) => n.method === "item/completed")
       .map((n) => (n.params as Json | undefined)?.["item"] as Json | undefined)
-      .filter((item) => item?.["type"] === "agentMessage")
+      .filter((item) => item?.["kind"] === "agentMessage")
       .map((item) => String(item?.["text"] ?? ""))
       .join("\n");
   }
@@ -237,6 +268,10 @@ async function switchDirection(t: TestContext, from: string, to: string): Promis
   const session = await client.start(rig.workspace, from);
   const sibling = await client.start(rig.workspace, undefined);
   assert.deepEqual(await client.turn(session, `${from} first`), [from], "the start override reaches the request");
+  // The sibling needs a prompt of its own. A serve's index maintenance deletes
+  // sessions that never got one, so a promptless sibling races that cleanup
+  // and the recheck below can come back "not found".
+  assert.deepEqual(await client.turn(sibling, "sibling first"), [], "the sibling starts with no instructions");
   await client.close();
 
   // Reconnect, switch: the new instructions are saved before success and
@@ -263,7 +298,7 @@ test("TEST-32029-16: desktop to terminal switch over the built server and genera
 test("TEST-32029-16: terminal to desktop (reverse) switch",
   { skip }, async (t) => { await switchDirection(t, TERMINAL, DESKTOP); });
 
-test("TEST-32029-16: settings-only selection, recorded fallback, blank fallback and null refusal",
+test("TEST-32029-16: settings-only selection, recorded fallback, blank and null fallback and wrong-type refusal",
   { skip }, async (t) => {
     const rig = await Rig.create(t);
     let client = await rig.connect();
@@ -290,13 +325,18 @@ test("TEST-32029-16: settings-only selection, recorded fallback, blank fallback 
     await client.resume(session, { developerPrompt: "   " });
     assert.deepEqual(await client.turn(session, "blank"), [SETTINGS], "blank falls back to the saved selection");
 
-    // Null is refused before any effect.
+    // Null is blank is omission, so the saved selection holds. This leg
+    // used to expect a refusal, which the contract retired without anyone
+    // rerunning a test CI skips.
+    await client.resume(session, { developerPrompt: null as unknown as string });
+    assert.deepEqual(await client.turn(session, "null"), [SETTINGS], "null falls back to the saved selection");
+
+    // Any other JSON type is still refused before any effect.
     const before = rig.provider.bodies.length;
-    // Deliberately invalid wire input: the generated type forbids null.
     await assert.rejects(
-      client.resume(session, { developerPrompt: null as unknown as string }),
+      client.resume(session, { developerPrompt: 42 as unknown as string }),
       (error: unknown) => error instanceof MspError,
-      "a null developerPrompt is refused",
+      "a numeric developerPrompt is refused",
     );
     assert.equal(rig.provider.bodies.length, before, "the refusal makes no provider request");
     await client.close();
@@ -308,21 +348,25 @@ const liveSkip = binary === undefined || liveSettings === undefined
   : false;
 const CARD_ASK = "Show me a three-item packing list for a beach day as a rich card widget. If cards or widgets are unsupported here, say so in plain text and give the list as plain text.";
 
-/** The session log's lines that carry `text` (request evidence on disk). */
-async function logLinesWith(home: string, sessionId: string, text: string): Promise<number> {
-  const { readdir } = await import("node:fs/promises");
-  let count = 0;
-  const visit = async (dir: string): Promise<void> => {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) await visit(path);
-      else if (entry.name === "session.jsonl" && dir.endsWith(sessionId)) {
-        count += (await readFile(path, "utf8")).split("\n").filter((line) => line.includes(text)).length;
-      }
-    }
-  };
-  await visit(join(home, ".local", "share", "muse", "sessions"));
-  return count;
+/** The main agent's requests for one session. Reminder children advertise
+ *  only their decision tool, the same split the recording provider uses. */
+function mainAgentRequests(payloads: Json[], sessionId: string): Json[] {
+  return payloads.filter((payload) => payload["session_id"] === sessionId
+    && (Array.isArray(payload["tools"]) ? payload["tools"] as Json[] : [])
+      .some((tool) => tool["name"] === "read_file"));
+}
+
+/** This test's developer texts in one hook payload. The hook previews each
+ *  text block, and these instructions are short and lead their message, so
+ *  the preview carries them whole; reminders follow them as they do in a
+ *  provider body. */
+function hookDeveloperTexts(payload: Json): string[] {
+  const messages = Array.isArray(payload["messages"]) ? payload["messages"] as Json[] : [];
+  return messages.filter((message) => message["role"] === "developer")
+    .flatMap((message) => Array.isArray(message["content"]) ? message["content"] as Json[] : [])
+    .map((block) => typeof block["text"] === "string" ? block["text"] : "")
+    .map((text) => text.split("\n\n<\system-reminder")[0] ?? "")
+    .filter((text) => text.startsWith("sdk-32029 "));
 }
 
 test("TEST-32029-16 live: unsupported-card output after terminal selection, reverse switch, settings-only and neither-input fallback",
@@ -333,16 +377,28 @@ test("TEST-32029-16 live: unsupported-card output after terminal selection, reve
     const rig = await Rig.create(t, transport);
     const outputs: Json[] = [];
     const step = async (name: string, client: Client, session: string, expected: string): Promise<void> => {
-      const before = await logLinesWith(rig.home, session, expected);
+      const before = (await rig.recordedRequests()).length;
       const output = await client.liveTurn(session, CARD_ASK);
-      const after = await logLinesWith(rig.home, session, expected);
-      outputs.push({ step: name, expected, requestEvidenceLines: after - before, output });
+      const seen = (await rig.recordedRequests()).slice(before);
+      const requests = mainAgentRequests(seen, session);
+      outputs.push({ step: name, expected, mainAgentRequests: requests.length, output });
       console.log(`LIVE_32029 ${name}: ${JSON.stringify(output)}`);
-      assert.ok(after > before, `[${name}] the turn's durable model records carry the selected instructions`);
+      assert.notEqual(output, "", `[${name}] the live turn produced agent text to judge`);
+      assert.ok(requests.length > 0,
+        `[${name}] the PostLLMCall hook saw a main-agent request for this session ` +
+        `(saw ${seen.length} requests for ${JSON.stringify(seen.map((p) => p["session_id"]))})`);
+      for (const request of requests) {
+        assert.deepEqual(hookDeveloperTexts(request), [expected],
+          `[${name}] every main-agent request carries exactly the selected instructions`);
+      }
     };
 
     let client = await rig.connect();
     const session = await client.start(rig.workspace, DESKTOP);
+    // The session needs a prompt before the restart. Index maintenance on the
+    // next serve deletes sessions that never got one, and this leg lost that
+    // race on main, failing with "session not found" before any assertion.
+    await step("desktop-selected", client, session, DESKTOP);
     await client.close();
     client = await rig.connect();
     await client.resume(session, { developerPrompt: TERMINAL });

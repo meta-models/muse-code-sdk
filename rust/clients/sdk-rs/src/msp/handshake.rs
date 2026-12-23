@@ -255,4 +255,31 @@ pub struct InitializeResult {
     /// otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skill_provider: Option<crate::msp::method::skill_provider::SkillProviderCapability>,
+    /// The generation of durable session state this host writes and reads.
+    /// **Experimental**. Whatever the reason it's absent, absence asserts no
+    /// generation, and a client MUST NOT guess one.
+    ///
+    /// The comparison runs one way: a session's generation is a claim about
+    /// what its writer could produce, not about what the session holds, so a
+    /// host below it may refuse, misread or lose state the writer could have
+    /// produced, and a tier that stores the session without reading it
+    /// refuses the bind without reading the log. At or past it, only that
+    /// too-old check clears and resume still decides, since Muse has
+    /// dropped readers on purpose and a newer build can still refuse an old
+    /// kind at resume in its own words. The number rises when a build can
+    /// write durable state that any earlier build reporting the current
+    /// number may refuse, misread, or skip as lost; tolerant fields don't
+    /// move it, so two builds sharing a generation needn't have identical
+    /// readers.
+    ///
+    /// The tier learns the number first from `muse --version --json`,
+    /// before it announces the build. When both numbers are present, this
+    /// member cross-checks them; a match doesn't identify the binary, and a
+    /// disagreement is the useful signal. The number never decreases and
+    /// later builds keep reporting it through the probe, while this member
+    /// is experimental and carries no compatibility guarantee of its own.
+    /// It isn't a capability, because a client can't request a different
+    /// generation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub log_format_generation: Option<u32>,
 }

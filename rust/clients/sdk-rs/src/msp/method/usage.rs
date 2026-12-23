@@ -50,7 +50,7 @@ pub struct SubscriptionUsage {
 }
 
 /// `usage/read` result: `{usage?}` — omitted, never `null`, when the host has
-/// observed nothing.
+/// observed nothing for the current account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]

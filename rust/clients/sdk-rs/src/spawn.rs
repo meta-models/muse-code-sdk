@@ -10,6 +10,8 @@ use std::time::Duration;
 pub use exit::{CloseAttribution, ExitClassification, ExitKind, RetryGuidance, classify_exit};
 use thiserror::Error;
 
+use crate::msp::ClientCapabilities;
+
 mod child;
 mod exit;
 
@@ -231,6 +233,10 @@ pub struct SpawnOptions {
     /// so such a host connects with a fingerprint warning; an additive
     /// mismatch is never refused.
     pub refuse_declared_breaking_schema: bool,
+    /// The capability posture `MuseClient::spawn` sends at `initialize`,
+    /// verbatim. `None` sends no `capabilities` member, which the host reads
+    /// as all defaults. [`spawn_muse`] alone ignores it.
+    pub capabilities: Option<ClientCapabilities>,
 }
 
 impl Default for SpawnOptions {
@@ -242,6 +248,7 @@ impl Default for SpawnOptions {
             env: None,
             shutdown_timeout: DEFAULT_SHUTDOWN_TIMEOUT,
             refuse_declared_breaking_schema: false,
+            capabilities: None,
         }
     }
 }

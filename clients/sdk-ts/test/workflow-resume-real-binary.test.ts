@@ -1,7 +1,6 @@
 // Spec 6619 TEST-31386-4/9: public SDK, production serve, and real V8 children.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { watch } from "node:fs";
 import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,10 +8,11 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { promisify } from "node:util";
 import { MuseClient } from "../src/index.js";
-import type { Session } from "../src/index.js";
+import type { DeepReadonly, Session } from "../src/index.js";
+import type { Item } from "@muse-code/msp";
 import { hermeticEnv } from "../qa/recorder.js";
 import { readTapPids, readWireLog, tappedSpawnOptions } from "../qa/tap.js";
-import { Changes, array, at, object, workflowProvider } from "./helpers/workflow-resume-provider.js";
+import { array, at, object, workflowProvider } from "./helpers/workflow-resume-provider.js";
 import type { Json } from "./helpers/workflow-resume-provider.js";
 
 const binary = process.env["TBH_SDK_WORKFLOW_RESUME_E2E_BIN"];
@@ -20,6 +20,13 @@ const skip = binary === undefined
   ? "NOT RUN: set TBH_SDK_WORKFLOW_RESUME_E2E_BIN to a production V8 muse binary; a skip is not acceptance"
   : process.platform === "win32" ? "This POSIX process-loss journey requires SIGKILL" : false;
 
+// Named residual (#160152): this walk stays only for proof about durable
+// records themselves — the root and its capacity, the orderly end, the held
+// child's causal admission chain and the absences around it, the scheduled
+// turn's origin and model context, and whole-tree identity. No MSP frame
+// carries causation, record identity, the root, or tree membership, and the
+// archive door (#158319) is Rust-only on a kernel head that isn't on main.
+// Delete this when a typed archive view with membership reaches TypeScript.
 async function sessionRecords(root: string): Promise<Json[]> {
   const records: Json[] = [];
   const visit = async (directory: string): Promise<void> => {
@@ -58,13 +65,27 @@ function rootEvidence(records: Json[], sessionId: string): Json {
   assert.ok(Number(root["execution_capacity"]) > 0);
   return { initializationId: roots[0]!["id"], rootId: root["root_agent_id"], capacity: root["execution_capacity"] };
 }
-function assertNoLauncherRefusal(records: Json[], phase: string): void {
-  for (const record of records) {
-    const result = array(event(record)["results"]).find((r) => at(r, "tool_call_id") === phase);
-    const text = at(result, "text");
-    assert.ok(typeof text !== "string" || !text.includes("workflow_launch_unavailable"),
-      `${phase}: a new workflow must launch after activation; observed ${String(text)}`);
-  }
+function assertNoLauncherRefusal(item: DeepReadonly<Item> | undefined, phase: string): void {
+  assert.ok(item?.kind !== "toolCall" || item.callId !== phase
+    || !JSON.stringify(item).includes("workflow_launch_unavailable"),
+    `${phase}: a new workflow must launch after activation; observed ${JSON.stringify(item)}`);
+}
+function assertWorkflowNotFailed(item: DeepReadonly<Item> | undefined, phase: string): void {
+  assert.ok(item?.kind !== "workflow" || item.workflowRunId !== workflowId(phase)
+    || item.status === "inProgress" || item.status === "completed",
+    `${phase}: the workflow ended ${item?.status}; observed ${JSON.stringify(item)}`);
+}
+function isCompleted(workflow: DeepReadonly<Item> | undefined): boolean {
+  // The server's terminal mapping alone isn't enough: a few non-terminal
+  // projection rows also read `completed`. Both children settling with
+  // result references is what makes this a finished run, and the provider's
+  // reconciled envelope plus the post-exit read close the rest.
+  return workflow?.status === "completed" && workflow.children?.length === 2
+    && workflow.children.every((child) => child.terminal === "completed" && child.resultRef);
+}
+function completedWorkflow(items: readonly DeepReadonly<Item>[], phase: string): DeepReadonly<Item> | undefined {
+  const workflow = items.find((item) => item.kind === "workflow" && item.workflowRunId === workflowId(phase));
+  return isCompleted(workflow) ? workflow : undefined;
 }
 function childIdentity(records: Json[], phase: string, childId?: string): Json | undefined {
   return records.map(event).find((e) => e["kind"] === "workflow_child_lifecycle"
@@ -82,6 +103,10 @@ function inFlightProof(records: Json[], sessionId: string, phase: string): Json 
   const launchIndex = records.findIndex((r) => at(r, "stream", "id") === sessionId
     && event(r)["kind"] === "workflow_run_launched" && event(r)["workflow_run_id"] === workflowId(phase));
   assert.ok(launchIndex >= 0, "the interrupted workflow has its own committed launch");
+  // The absences below mean nothing if these names go stale.
+  for (const kind of ["workflow_child_result_submitted", "workflow_launch_reconciled"]) {
+    assert.ok(records.some((r) => event(r)["kind"] === kind), `the earlier finished workflow retains ${kind}`);
+  }
   const launch = event(records[launchIndex]!);
   const child = childIdentity(records, phase);
   assert.ok(child, "the interrupted workflow admitted a child with durable identity");
@@ -137,23 +162,32 @@ function inFlightProof(records: Json[], sessionId: string, phase: string): Json 
     admissionRecordId: admitted["id"], controlAttemptRecordId: attempt["id"],
     startAttestationRecordId: attestation["id"], root: rootEvidence(records, sessionId) };
 }
-function assertCompletedView(session: Session, records: Json[], phase: string): void {
-  const workflow = session.fold.items.list().find((item) => item.kind === "workflow" && item.workflowRunId === workflowId(phase));
-  assert.ok(workflow, "the public SDK fold receives the newly launched workflow");
-  assert.equal(workflow.status, "completed");
+function assertCompletedView(items: readonly DeepReadonly<Item>[], records: Json[], phase: string): void {
+  // MSP can drop pre-compaction child history without marking any gap
+  // (#160865), so a missing marker proves nothing on its own. This read
+  // counts children only because the records walked before it show no
+  // compaction at all in this short session, and a collapsed or damaged
+  // range still refuses by name instead of undercounting a prefix.
+  assert.ok(!records.some((r) => String(event(r)["kind"] ?? "").includes("compaction")),
+    "no compaction happened, so the fresh read isn't a post-checkpoint prefix");
+  assert.ok(!items.some((item) => item.kind === "earlierHistory" || item.kind === "damagedRange"),
+    "the fresh read carries no collapsed or damaged range");
+  const workflow = completedWorkflow(items, phase);
+  assert.ok(workflow, "a fresh host reads the completed workflow back after the first host exited");
   assert.ok(typeof workflow.message === "string" && workflow.message.length > 0);
-  assert.equal(workflow.children?.length, 2, "the real V8 program finishes both sequential children");
   const results: string[] = [];
   for (const child of workflow.children ?? []) {
-    assert.equal(child.terminal, "completed");
-    assert.ok(child.resultRef && child.resultRef.length > 0, "SDK child has a persisted result reference");
+    assert.equal(child.attempt, 1);
     const identity = childIdentity(records, phase, child.childId);
     assert.ok(identity, "the SDK child joins its durable session/run identity");
     assert.equal(childStarts(records, identity).length, 1, "the actual child started exactly once");
-    const result = records.map(event).find((e) => e["kind"] === "workflow_child_result_submitted" && e["child_id"] === child.childId);
-    assert.ok(result, "the child retained its result");
-    const text = at(result, "payload", "text");
-    assert.equal(typeof text, "string"); results.push(String(text));
+    const subagent = items.find((item) => item.kind === "subagent" && item.subagentId === child.childId);
+    assert.ok(subagent, "the fresh read carries the child beside its workflow");
+    assert.equal(subagent.workflowRunId, workflowId(phase));
+    assert.equal(subagent.childSessionId, at(identity, "session_stream", "id"));
+    assert.ok(subagent.truncated !== true, "the result text wasn't cut on the wire");
+    assert.equal(typeof subagent.result?.text, "string", "the child retained its result");
+    results.push(String(subagent.result?.text));
   }
   assert.deepEqual(results.sort(), [`SDK64_RESULT:${phase}:1`, `SDK64_RESULT:${phase}:2`]);
 }
@@ -189,8 +223,6 @@ async function fixture(t: TestContext) {
   const sessions = join(home, "data", "muse", "sessions");
   await mkdir(sessions, { recursive: true }); await mkdir(workspace);
   const provider = await workflowProvider();
-  const changes = new Changes();
-  const watcher = watch(sessions, { recursive: true }, () => changes.notify());
   const hosts: OwnedHost[] = [];
   const receipts: unknown[] = [];
   t.after(async () => {
@@ -200,7 +232,7 @@ async function fixture(t: TestContext) {
         finally { host.closed = true; }
       }
     } finally {
-      watcher.close(); await provider.close();
+      await provider.close();
       await writeFile(join(root, "provider.json"), JSON.stringify({ requests: provider.requests, errors: provider.errors }, null, 2));
       await writeFile(join(root, "receipts.json"), JSON.stringify({ binary, platform: process.platform, receipts }, null, 2));
       for (const [index, host] of hosts.entries()) await writeFile(join(root, `host-${index}.stderr`), host.stderr.join(""));
@@ -234,13 +266,46 @@ async function fixture(t: TestContext) {
       clientInfo: { name: "sdk64_workflow_resume", version: "1" }, shutdownTimeoutMs: 30_000 });
     const host = { client, tap, stderr, closed: false }; hosts.push(host); return host;
   };
-  const finish = async (host: OwnedHost, session: Session, phase?: string): Promise<Json | undefined> => {
+  const finish = async (host: OwnedHost, session: Session, phase?: string, readBack: string[] = phase === undefined ? [] : [phase]): Promise<{ root: Json | undefined; records: Json[] }> => {
     await host.client.close(); const exit = await host.client.exit; host.closed = true;
     assert.deepEqual(exit, { kind: "cleanShutdown" }, "healthy EOF must drain without escalation");
     const records = await sessionRecords(sessions);
     const ends = records.filter((r) => at(r, "stream", "id") === session.sessionId && r["payload_type"] === "session.end");
     assert.equal(at(ends.at(-1), "payload", "record", "exit_reason"), "clean", "the host retained an orderly end");
-    if (phase !== undefined) assertCompletedView(session, records, phase);
+    if (readBack.length > 0) {
+      // A new process alone doesn't prove storage, because it can answer
+      // from the saved materialized view even when a reply never reached
+      // the log (#160487 review, #160868). Deleting every saved view first
+      // is what makes this read stand on the stored records, and the count
+      // keeps the delete from passing on a renamed directory.
+      // `session/read` never loads
+      // or subscribes, which keeps the scheduler out of the proof. The walk
+      // above ran first on purpose: starting a serve can delete sessions
+      // that never got a prompt, so a walk taken after this reader opened
+      // could miss exactly the evidence a whole-tree claim needs. Callers
+      // that need the tree at this point take `records` from here.
+      // Seed hosts pass an empty list. A reader before the resume would
+      // settle the session index first, and the resume under test would no
+      // longer meet the state the first host left, so the last host reads
+      // every phase back instead.
+      let savedViews = 0;
+      for (const entry of await readdir(sessions, { withFileTypes: true })) {
+        if (entry.isDirectory() && entry.name.startsWith(".msp-view-")) {
+          await rm(join(sessions, entry.name), { recursive: true }); savedViews += 1;
+        }
+      }
+      assert.ok(savedViews > 0, "the exited host left a saved view to delete");
+      const reader = await open();
+      try {
+        const read = await reader.client.request("session/read", { sessionId: session.sessionId, excludeItems: false });
+        assert.ok(read.history.items, `${phase}: this short session must read back inline, not ${read.history.mode}; a larger history needs view/page rather than a partial read`);
+        for (const phase of readBack) assertCompletedView(read.history.items, records, phase);
+      } finally {
+        await reader.client.close();
+        assert.deepEqual(await reader.client.exit, { kind: "cleanShutdown" });
+        reader.closed = true;
+      }
+    }
     const hasRoot = records.some((r) => at(r, "stream", "id") === session.sessionId && at(r, "payload", "kind") === "agent_tree_initialized");
     const rootProof = phase === undefined && !hasRoot ? undefined : rootEvidence(records, session.sessionId);
     const receipt = { phase, sessionId: session.sessionId, exit, root: rootProof,
@@ -248,29 +313,39 @@ async function fixture(t: TestContext) {
       ...(phase === undefined ? {} : { workflowRunId: workflowId(phase), children: provider.childSteps(phase) }) };
     receipts.push(receipt); console.log("SDK64_SDK_ACCEPTANCE", JSON.stringify(receipt));
     assert.deepEqual(provider.errors, []);
-    return rootProof;
+    return { root: rootProof, records };
   };
-  const waitForWorkflow = async (phase: string): Promise<void> => {
-    await changes.waitFor(`${phase}: durable workflow completion`, async () => {
-      const records = await sessionRecords(sessions); assertNoLauncherRefusal(records, phase);
-      const terminal = records.map(event).find((e) => e["kind"] === "workflow_launch_reconciled" && e["workflow_run_id"] === workflowId(phase));
-      if (terminal === undefined) return undefined;
-      const rows = array(at(terminal, "product_projection", "list_rows"));
-      assert.equal(at(rows[0], "status"), "completed", JSON.stringify(terminal));
-      return terminal;
-    });
+  const waitForWorkflow = async (session: Session, phase: string): Promise<void> => {
+    // The SDK's own event stream orders this causally: the fold holds
+    // anything that landed before the stream opened, and each later folded
+    // event arrives once. Reading the fold and opening the stream in the
+    // same tick leaves no gap between them. The signal is a failure-only
+    // cap; events, never elapsed time, advance the test.
+    const items = session.fold.items.list();
+    for (const item of items) { assertNoLauncherRefusal(item, phase); assertWorkflowNotFailed(item, phase); }
+    if (completedWorkflow(items, phase) === undefined) {
+      let done = false;
+      // Each event carries the item it changed, so the wait never rescans
+      // the fold. The whole wait stays linear in what the host sent.
+      for await (const event of session.events({ signal: AbortSignal.timeout(60_000) })) {
+        assertNoLauncherRefusal(event.item, phase); assertWorkflowNotFailed(event.item, phase);
+        if (event.item?.kind === "workflow" && event.item.workflowRunId === workflowId(phase)
+          && isCompleted(event.item)) { done = true; break; }
+      }
+      assert.ok(done, `${phase}: the workflow didn't complete within the failure-only cap`);
+    }
     await provider.waitForCompletionDelivery(phase);
     assert.deepEqual(provider.childSteps(phase), [1, 2]);
   };
   const complete = async (session: Session, phase: string): Promise<void> => {
     const turn = await session.sendUserTurn({ input: [{ type: "text", text: `SDK64_WORKFLOW:${phase}` }] });
-    await waitForWorkflow(phase);
+    await waitForWorkflow(session, phase);
     const outcome = await turn.completed;
     assert.equal(outcome.kind, "completed", "the public SDK turn reaches its terminal");
     if (outcome.kind === "completed") assert.equal(outcome.params.terminal, "completed");
     assert.deepEqual(provider.childSteps(phase), [1, 2]);
   };
-  return { root, sessions, workspace, provider, changes, receipts, open, finish, complete, waitForWorkflow };
+  return { root, sessions, workspace, provider, receipts, open, finish, complete, waitForWorkflow };
 }
 
 async function firstScheduledWorkflow(t: TestContext, previousWorkflow: boolean): Promise<void> {
@@ -278,17 +353,17 @@ async function firstScheduledWorkflow(t: TestContext, previousWorkflow: boolean)
   const first = await f.open();
   const seed = await first.client.startSession({ approvalMode: "allowAll", workspaceRoot: f.workspace });
   let before: Json | undefined;
+  let old: Json[];
   if (previousWorkflow) {
     await f.complete(seed, "background-seed");
-    before = await f.finish(first, seed, "background-seed");
+    ({ root: before, records: old } = await f.finish(first, seed, "background-seed", []));
   } else {
     const turn = await seed.sendUserTurn({ input: [{ type: "text", text: "Only ordinary chat before restart." }] });
     assert.equal((await turn.completed).kind, "completed");
-    before = await f.finish(first, seed);
-    assert.ok(!(await sessionRecords(f.sessions)).some((r) => event(r)["kind"] === "workflow_run_launched"));
+    ({ root: before, records: old } = await f.finish(first, seed));
+    assert.ok(!old.some((r) => event(r)["kind"] === "workflow_run_launched"));
   }
   assert.ok(first.closed, "the old OS process must finish before the offline store is seeded");
-  const old = await sessionRecords(f.sessions);
   const oldIds = new Set(old.map((r) => r["id"]));
   const phase = previousWorkflow ? "background-after-workflow" : "background-after-chat";
   const scheduled = await seedScheduledTurn(f.sessions, seed.sessionId, phase);
@@ -297,7 +372,7 @@ async function firstScheduledWorkflow(t: TestContext, previousWorkflow: boolean)
   const second = await f.open();
   const resumed = await second.client.resumeSession({ sessionId: seed.sessionId });
   assert.equal(resumed.sessionId, seed.sessionId);
-  await f.waitForWorkflow(phase);
+  await f.waitForWorkflow(resumed, phase);
   const records = await sessionRecords(f.sessions);
   const freshParent = records.filter((r) => at(r, "stream", "id") === seed.sessionId && !oldIds.has(r["id"]));
   assert.ok(!freshParent.some((r) => at(r, "payload", "record", "payload_type") === "top_level_turn.run_origin"),
@@ -328,7 +403,7 @@ async function firstScheduledWorkflow(t: TestContext, previousWorkflow: boolean)
   const outcome = await resumed.turn(String(runId)).completed;
   assert.equal(outcome.kind, "completed");
   if (outcome.kind === "completed") assert.equal(outcome.params.terminal, "completed");
-  const after = await f.finish(second, resumed, phase);
+  const { root: after } = await f.finish(second, resumed, phase, previousWorkflow ? ["background-seed", phase] : [phase]);
   assert.ok(after, "the first Workflow retains exactly one valid root");
   if (before !== undefined) assert.deepEqual(after, before, "cold resume retains existing root identity and capacity");
   const wire = await readWireLog(second.tap);
@@ -359,12 +434,12 @@ test("healthy_workflows_survive_cold_resume", { skip, timeout: 300_000 }, async 
   const first = await f.open();
   const seed = await first.client.startSession({ approvalMode: "allowAll", workspaceRoot: f.workspace });
   await f.complete(seed, "healthy-first");
-  const before = await f.finish(first, seed, "healthy-first");
+  const { root: before } = await f.finish(first, seed, "healthy-first", []);
   const second = await f.open();
   const resumed = await second.client.resumeSession({ sessionId: seed.sessionId });
   assert.equal(resumed.sessionId, seed.sessionId);
   await f.complete(resumed, "healthy-cold");
-  assert.deepEqual(await f.finish(second, resumed, "healthy-cold"), before, "cold resume reuses the frozen root and capacity");
+  assert.deepEqual((await f.finish(second, resumed, "healthy-cold", ["healthy-first", "healthy-cold"])).root, before, "cold resume reuses the frozen root and capacity");
 });
 
 test("new_workflow_completes_after_resumed_host_dies_during_its_first_child", { skip, timeout: 300_000 }, async (t) => {
@@ -372,7 +447,7 @@ test("new_workflow_completes_after_resumed_host_dies_during_its_first_child", { 
   const first = await f.open();
   const seed = await first.client.startSession({ approvalMode: "allowAll", workspaceRoot: f.workspace });
   await f.complete(seed, "crash-seed");
-  const before = await f.finish(first, seed, "crash-seed");
+  const { root: before } = await f.finish(first, seed, "crash-seed", []);
   const second = await f.open();
   const resumed = await second.client.resumeSession({ sessionId: seed.sessionId });
   assert.equal(resumed.sessionId, seed.sessionId);
@@ -398,8 +473,9 @@ test("new_workflow_completes_after_resumed_host_dies_during_its_first_child", { 
   const recovered = await third.client.resumeSession({ sessionId: seed.sessionId });
   assert.equal(recovered.sessionId, seed.sessionId);
   await f.complete(recovered, "after-process-loss");
-  assert.deepEqual(await f.finish(third, recovered, "after-process-loss"), before);
-  const records = await sessionRecords(f.sessions);
+  const finished = await f.finish(third, recovered, "after-process-loss", ["crash-seed", "after-process-loss"]);
+  assert.deepEqual(finished.root, before);
+  const records = finished.records;
   const oldChild = childIdentity(records, phase);
   assert.ok(oldChild);
   assert.deepEqual(childStarts(records, oldChild).map((r) => r["id"]), [cut["childStartedRecordId"]],

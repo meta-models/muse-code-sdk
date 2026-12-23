@@ -1356,6 +1356,7 @@ class Item(_ItemBase, total=False):
     inputPhase: SubagentInputPhase
     jobId: str
     label: str
+    localTrim: bool
     message: str
     messagePhase: MessagePhase
     modelVisibleContent: list[ModelVisibleContent]
@@ -2716,7 +2717,7 @@ class _SessionTokenUsageParamsBase(TypedDict):
 
 
 class SessionTokenUsageParams(_SessionTokenUsageParamsBase, total=False):
-    """`session/tokenUsage` params: one per model completion that reports usage. Carries the raw counters verbatim plus the server-derived counted-once `promptTokens`/`totalTokens` and the session `cumulative` block. Accumulate-only: `cumulative` never goes backward."""
+    """`session/tokenUsage` params: one per model call that reports usage, a completion or a call that failed after the provider reported usage, which carries no `finishReason`. Carries the raw counters verbatim plus the server-derived counted-once `promptTokens`/`totalTokens` and the session `cumulative` block. Accumulate-only: `cumulative` never goes backward."""
 
     durationMs: int
     finishReason: str
@@ -3485,7 +3486,7 @@ class UnframedViewNotificationParams(TypedDict):
 
 
 class UsageReadResult(TypedDict, total=False):
-    """`usage/read` result: `{usage?}` — omitted, never `null`, when the host has observed nothing."""
+    """`usage/read` result: `{usage?}` — omitted, never `null`, when the host has observed nothing for the current account."""
 
     usage: SubscriptionUsage
 

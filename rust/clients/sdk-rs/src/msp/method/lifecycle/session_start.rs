@@ -232,8 +232,9 @@ pub struct SessionStartResult {
     pub admitted_session_mcp_servers: Option<Vec<String>>,
 }
 
-/// One `session/start` or `session/resume` result warning. **Experimental.**
-/// The command succeeded; the warning names what the host did not apply.
+/// One `session/start`, `session/fork` or `session/resume` result warning.
+/// **Experimental.** The command succeeded; the warning names what the host did
+/// not apply.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
@@ -250,6 +251,10 @@ pub struct SessionLoadWarning {
     /// start asked for a mode that level does not allow (above it, or different
     /// in kind), so the session runs at another mode (`requestedMode`, `mode`,
     /// `profileId`); `session/start` only, at most one.
+    /// `approval_rules_not_applied` (experimental): the session exists but its
+    /// `approvalRules` were not applied, so it has only the client rules its
+    /// `permissionState` lists; value-free, `session/start` and `session/fork`
+    /// only, at most one.
     pub code: String,
     /// Human-readable text.
     pub message: String,

@@ -19,7 +19,9 @@ use crate::errors::ProtocolError;
 use crate::fingerprint::FingerprintWarning;
 use crate::handshake::{Handshake, HandshakeError};
 use crate::host_death::{SessionDurabilityProfile, durability_profile};
-use crate::msp::{ClientInfo, InitializeParams, InitializeResult, SessionDurability};
+use crate::msp::{
+    ClientCapabilities, ClientInfo, InitializeParams, InitializeResult, SessionDurability,
+};
 use crate::spawn::{ExitClassification, MuseChild, SpawnOptions, spawn_muse};
 
 use host::HostExit;
@@ -59,9 +61,11 @@ impl MuseClient {
     ///
     /// With [`SpawnOptions::refuse_declared_breaking_schema`] on, a host whose
     /// schema is a declared breaking change is closed and refused with
-    /// [`FacadeError::SchemaCompatibility`].
-    pub async fn spawn(options: SpawnOptions) -> FacadeResult<MuseClientConnection> {
+    /// [`FacadeError::SchemaCompatibility`]. [`SpawnOptions::capabilities`] is
+    /// the posture `initialize` sends.
+    pub async fn spawn(mut options: SpawnOptions) -> FacadeResult<MuseClientConnection> {
         let refuse_declared_breaking_schema = options.refuse_declared_breaking_schema;
+        let capabilities = options.capabilities.take();
         let mut host = spawn_muse(options)?;
         let stdin = host
             .take_stdin()
@@ -73,6 +77,7 @@ impl MuseClient {
             StdioTransport::new(stdin, stdout),
             Some(host),
             refuse_declared_breaking_schema,
+            capabilities,
         )
         .await
     }
@@ -81,18 +86,33 @@ impl MuseClient {
     ///
     /// A schema mismatch here is always a warning; to refuse a declared
     /// breaking change on your own transport, drive
-    /// [`Handshake::refuse_declared_breaking_schema`] directly.
+    /// [`Handshake::refuse_declared_breaking_schema`] directly. It sends no
+    /// capability posture; [`MuseClient::attach_with_capabilities`] sends one.
     pub async fn attach<T>(transport: T) -> FacadeResult<MuseClientConnection>
     where
         T: DuplexTransport + 'static,
     {
-        Self::attach_transport(transport, None, false).await
+        Self::attach_transport(transport, None, false, None).await
+    }
+
+    /// [`MuseClient::attach`] that sends `capabilities` at `initialize`,
+    /// verbatim: for a caller that owns the host process itself and still
+    /// needs a posture, such as experimental methods or no user-input dialogs.
+    pub async fn attach_with_capabilities<T>(
+        transport: T,
+        capabilities: ClientCapabilities,
+    ) -> FacadeResult<MuseClientConnection>
+    where
+        T: DuplexTransport + 'static,
+    {
+        Self::attach_transport(transport, None, false, Some(capabilities)).await
     }
 
     async fn attach_transport<T>(
         transport: T,
         mut host: Option<MuseChild>,
         refuse_declared_breaking_schema: bool,
+        capabilities: Option<ClientCapabilities>,
     ) -> FacadeResult<MuseClientConnection>
     where
         T: DuplexTransport + 'static,
@@ -113,7 +133,7 @@ impl MuseClient {
         tokio::spawn(driver.run());
         let initialized = match Handshake::new(connection)
             .refuse_declared_breaking_schema(refuse_declared_breaking_schema)
-            .initialize(initialize_params())
+            .initialize(initialize_params(capabilities))
             .await
         {
             Ok(initialized) => initialized,
@@ -353,14 +373,14 @@ fn protocol_error(message: impl Into<String>) -> FacadeError {
     FacadeError::Protocol(ProtocolError::new(message, None))
 }
 
-fn initialize_params() -> InitializeParams {
+fn initialize_params(capabilities: Option<ClientCapabilities>) -> InitializeParams {
     InitializeParams {
         client_info: ClientInfo {
             name: "muse_code_sdk".to_owned(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
             title: Some("Muse Code Rust SDK".to_owned()),
         },
-        capabilities: None,
+        capabilities,
     }
 }
 
