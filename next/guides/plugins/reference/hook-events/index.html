@@ -470,7 +470,7 @@ that output is applied.</p>
 <td><code dir="auto">hookSpecificOutput.decision</code></td>
 <td>object <code dir="auto">{"behavior": "allow" or "deny", "message": "..."}</code></td>
 <td><code dir="auto">PermissionRequest</code></td>
-<td><code dir="auto">allow</code> approves the pending call, except a call reserved to a person or the configured reviewer, which continues to that reviewer; <code dir="auto">deny</code> rejects it with <code dir="auto">message</code> as the reason (default <code dir="auto">PermissionRequest hook denied approval</code>). No other keys are allowed in the object.</td>
+<td><code dir="auto">allow</code> approves the pending call only when no AI reviewer is admitted for it and the session isn’t under Auto-review authority, as in Ask me. If either is present, an <code dir="auto">allow</code> abstains, so the call continues to the AI reviewer or to whatever route it would have taken with no hook. An <code dir="auto">allow</code> also never answers a call reserved to a person, or one held for the configured reviewer, such as by an administrator’s managed tool <code dir="auto">ask</code> rule. <code dir="auto">deny</code> rejects the waiting call whoever would have reviewed it, with <code dir="auto">message</code> as the reason (default <code dir="auto">PermissionRequest hook denied approval</code>). This event doesn’t fire for calls that need no approval, such as ordinary calls in Unrestricted; use <code dir="auto">PreToolUse</code> to block those. No other keys are allowed in the object.</td>
 </tr>
 <tr>
 <td><code dir="auto">decision</code> (top level)</td>
