@@ -119,7 +119,7 @@ backward.</p>
 <td><code dir="auto">string</code> | <code dir="auto">null</code></td>
 <td></td>
 <td>required</td>
-<td>The effective model that produced this usage (for a failed call, the run’s model binding); <code dir="auto">null</code> on pre-schema records — never back-filled, an unpriced leg.</td>
+<td>The effective model that produced this usage (for a failed call, the run’s model binding, or <code dir="auto">null</code> when the view holds none for the run); <code dir="auto">null</code> on pre-schema records — never back-filled. Either <code dir="auto">null</code> is an unpriced leg.</td>
 </tr>
 <tr>
 <td><code dir="auto">promptTokens</code></td>

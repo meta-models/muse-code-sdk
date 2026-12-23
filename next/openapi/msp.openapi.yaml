@@ -7596,7 +7596,7 @@ components:
           description: "Provider finish reason when reported (open vocabulary, verbatim);\nabsent on a failed call."
           type: string
         modelId:
-          description: "The effective model that produced this usage (for a failed call, the\nrun's model binding); `null` on pre-schema records — never\nback-filled, an unpriced leg."
+          description: "The effective model that produced this usage (for a failed call, the\nrun's model binding, or `null` when the view holds none for the run);\n`null` on pre-schema records — never back-filled. Either `null` is an\nunpriced leg."
           type:
             - string
             - "null"
