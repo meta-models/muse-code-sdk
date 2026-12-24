@@ -105,7 +105,7 @@ line, an error, a test assert), and the key must never reach a log — the <code
 <td><code dir="auto">string</code></td>
 <td>Experimental</td>
 <td>optional</td>
-<td>Which provider’s slot the <code dir="auto">apiKey</code> is for. Absent means <code dir="auto">meta</code>, the only provider before this member. The set is the host’s, so the client sends any id and the host refuses one it doesn’t admit, naming it. The <code dir="auto">deviceCode</code> type is meta only and refuses any other provider. A client sends it only to a host that advertises the <code dir="auto">account/loginStart.provider</code> descriptor: an older host would drop it and store the key in the meta slot.</td>
+<td>Which provider’s slot the <code dir="auto">apiKey</code> is for. Absent means <code dir="auto">meta</code>, the only provider before this member. A provider id is 1 to 32 of <code dir="auto">a-z</code>, <code dir="auto">0-9</code>, <code dir="auto">_</code> and <code dir="auto">-</code> ([<code dir="auto">is_provider_id</code>]); any other value is invalid params with a fixed message that never repeats it. The set of ids is the host’s: it refuses a well-formed id it doesn’t admit, naming it. The <code dir="auto">deviceCode</code> type is meta only and refuses any other provider. A host older than this member ignores it and stores the key in the meta slot, so a client sends it only to a host built with it.</td>
 </tr>
 <tr>
 <td><code dir="auto">type</code></td>
