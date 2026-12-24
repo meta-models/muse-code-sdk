@@ -92,7 +92,7 @@
 <td><code dir="auto">string</code></td>
 <td></td>
 <td>optional</td>
-<td>Why an <code dir="auto">abort</code> was not a cancel, when the host knows: <code dir="auto">lockEpochEnded | brokerUnavailable</code>, an open vocabulary. Clients render an unknown value like an absent one.</td>
+<td>Why an <code dir="auto">abort</code> was not a cancel, when the host knows: <code dir="auto">lockEpochEnded | brokerUnavailable | judgeRefused</code>, an open vocabulary. Clients render an unknown value like an absent one.</td>
 </tr>
 <tr>
 <td><code dir="auto">amendment</code></td>
@@ -156,6 +156,13 @@
 <td></td>
 <td>required</td>
 <td>Who or what made the decision: <code dir="auto">user</code>, <code dir="auto">policy</code> or <code dir="auto">llmJudge</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">reviewerReason</code></td>
+<td><code dir="auto">string</code></td>
+<td></td>
+<td>optional</td>
+<td>The judge’s refusal reason as one bounded display line, by the rule <code dir="auto">ApprovalRequestParams.reviewerReason</code> uses (ADR 8609 D3). Present only beside <code dir="auto">abortReason: "judgeRefused"</code> and only when the judge’s rationale is not blank.</td>
 </tr>
 <tr>
 <td><code dir="auto">sessionId</code></td>

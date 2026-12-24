@@ -2512,7 +2512,7 @@ components:
       description: "`approval/resolved` params: the first durable terminal decision."
       properties:
         abortReason:
-          description: "Why an `abort` was not a cancel, when the host knows: `lockEpochEnded |\nbrokerUnavailable`, an open vocabulary. Clients render an\nunknown value like an absent one."
+          description: "Why an `abort` was not a cancel, when the host knows: `lockEpochEnded |\nbrokerUnavailable | judgeRefused`, an open vocabulary.\nClients render an unknown value like an absent one."
           type: string
         amendment:
           "$ref": "#/components/schemas/ApprovalAmendment"
@@ -2538,6 +2538,9 @@ components:
         resolvedBy:
           "$ref": "#/components/schemas/ApprovalResolvedBy"
           description: "Who or what made the decision: `user`, `policy` or `llmJudge`."
+        reviewerReason:
+          description: "The judge's refusal reason as one bounded display line, by the rule\n`ApprovalRequestParams.reviewerReason` uses (ADR 8609 D3). Present\nonly beside `abortReason: \"judgeRefused\"` and only when the judge's\nrationale is not blank."
+          type: string
         sessionId:
           description: "The owning session."
           type: string
