@@ -95,6 +95,13 @@
 <td>The leave command’s id, matching the <code dir="auto">session/leave</code> request.</td>
 </tr>
 <tr>
+<td><code dir="auto">logLoss</code></td>
+<td><code dir="auto">string</code></td>
+<td>Experimental</td>
+<td>optional</td>
+<td>How the session’s log was lost, when the leave failed because the log was deleted (<code dir="auto">deleted</code>) or replaced by another file (<code dir="auto">replaced</code>) outside Muse after the host wrote to it: the session can never be saved, so a client names the loss and offers no resume. Absent on every other terminal, a log only moved away included, and for a connection without <code dir="auto">experimentalApi</code>. An unknown value (a newer host) reads as a lost log of unknown kind.</td>
+</tr>
+<tr>
 <td><code dir="auto">outcome</code></td>
 <td><a href="../../types/sessionleaveoutcome/">SessionLeaveOutcome</a></td>
 <td></td>
