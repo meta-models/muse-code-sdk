@@ -4234,7 +4234,7 @@ components:
           description: "`userMessage`: presentation form; absent when the client\nsent none."
           type: string
         durationMs:
-          description: "`userShell`/`subagent`: observed wall-clock duration. `workflow`: the\nrun's wall time from launch to reconciliation, set only on the\nsettling `item/completed` — never a sum of child durations.\n`toolCall`: the Backgrounded row's duration (ADR 50041 D11) — the\nopen→update record delta in whole ms, served on the\n`backgroundStatus` re-emission and frozen there; absent otherwise."
+          description: "`userShell`/`subagent`: observed wall-clock duration. `workflow`: the\nrun's wall time from launch to reconciliation, set only on the\nsettling `item/completed` — never a sum of child durations.\n`toolCall`: the Backgrounded row's duration (ADR 50041 D11) — the\nopen→update record delta in whole ms, served on the\n`backgroundStatus` re-emission and frozen there.\n`backgroundTerminalCompletion`: only a Workflow owner task's, served\nunder `workflowTerminalCompletion` — the run's launch to its queued\nterminal in whole ms, absent on a backwards clock. Absent otherwise."
           type: integer
         earlierHistory:
           "$ref": "#/components/schemas/EarlierHistory"
