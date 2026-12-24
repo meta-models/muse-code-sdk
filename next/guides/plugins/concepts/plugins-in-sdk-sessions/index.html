@@ -88,8 +88,11 @@ a session from code, start with the <a href="../../../quickstart/">quickstart</a
 <div class="sl-heading-wrapper level-h2"><h2 id="the-host-reads-the-same-plugin-store-as-the-cli">The host reads the same plugin store as the CLI</h2><a class="sl-anchor-link" href="#the-host-reads-the-same-plugin-store-as-the-cli"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “The host reads the same plugin store as the CLI”</span></a></div>
 <p><code dir="auto">muse serve</code> and <code dir="auto">muse plugins</code> read one plugin store under your user data
 directory. A plugin you installed with <code dir="auto">muse plugins install</code> is available to
-the sessions that host serves, and a capability you approved with
-<code dir="auto">muse plugins approve</code> is active in new sessions. There is no separate
+the sessions that host serves, subject to the provider default, and a
+capability you approved with <code dir="auto">muse plugins approve</code> is active in new
+sessions whose provider keeps plugins. A session whose model provider is
+not Meta starts without plugin features unless settings turn a plugin back
+on; <a href="../../">Plugins</a> states that default. There is no separate
 registration step for served sessions, and there is no way to install,
 approve, enable or remove a plugin over the wire.</p>
 <p>The host reads the store when it starts, so the order is: install, approve,
@@ -237,7 +240,7 @@ the host may coalesce bursts, and it is not ordered relative to view events.
 Do not fold it into state. Treat it as a trigger to call <code dir="auto">skill/list</code> again.
 It is only delivered to a connection subscribed to that session’s view.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="plugin-mcp-tools-are-ordinary-tool-calls">Plugin MCP tools are ordinary tool calls</h2><a class="sl-anchor-link" href="#plugin-mcp-tools-are-ordinary-tool-calls"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Plugin MCP tools are ordinary tool calls”</span></a></div>
-<p>Once a plugin MCP server is approved, it starts with each new session and its
+<p>Once a plugin MCP server is approved, it starts with each new session whose provider keeps plugins, and its
 tools are registered before the first model request. On the view stream they
 look like any other tool call: an <a href="../../../../generated/msp/types/item/"><code dir="auto">Item</code></a>
 with <a href="../../../../generated/msp/types/itemkind/"><code dir="auto">kind</code></a> <code dir="auto">toolCall</code>, opened by
@@ -338,6 +341,11 @@ prefer it over the snippets above.</p>
 <td>Plugin MCP tools never appear.</td>
 <td>The server still needs review, or the host started before the approval.</td>
 <td>Run <code dir="auto">muse plugins approve &lt;plugin-id&gt;</code>, restart <code dir="auto">muse serve</code>, and start a new session.</td>
+</tr>
+<tr>
+<td>No plugin skills or tools on a non-Meta provider.</td>
+<td>Plugins are off by default for that provider.</td>
+<td>Set <code dir="auto">"plugins": {"activation": {"&lt;plugin-id&gt;": "on"}}</code> in settings and restart <code dir="auto">muse serve</code>.</td>
 </tr>
 <tr>
 <td><code dir="auto">turn/start</code> fails with invalid params.</td>

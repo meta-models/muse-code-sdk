@@ -81,9 +81,11 @@ fields read the <a href="../../reference/manifest/">Manifest</a> reference.</p>
 <p>An MCP (Model Context Protocol) server gives the model tools that run outside
 Muse Code. Declaring one
 in a plugin means the person who installs the plugin gets the server without
-editing <code dir="auto">settings.json</code>, and gets it in every session on that machine,
-including sessions served to SDK clients.</p>
-<p>Once approved, the server starts with each new session and its tools are
+editing <code dir="auto">settings.json</code>, and gets it in sessions on that machine whose
+provider keeps plugins, including sessions served to SDK clients. A session
+whose model provider is not Meta starts without plugin features unless
+settings turn a plugin back on.</p>
+<p>Once approved, the server starts with each such new session and its tools are
 registered before the first model request. The model sees them as ordinary
 tools and calls them under the usual approval rules. The standalone form, a
 server declared under <code dir="auto">mcpServers</code> in <code dir="auto">settings.json</code> or in a project
@@ -168,7 +170,7 @@ check.</p>
 <code dir="auto">review_needed</code> after install, <code dir="auto">trusted_enabled</code> once you approve the
 current definition, and <code dir="auto">modified</code> when the package changed after your
 decision. Only a <code dir="auto">trusted_enabled</code> server starts, and it starts with the
-next new session. <a href="../trust-review-and-scopes/">Trust, review and scopes</a>
+next new session whose provider keeps plugins. <a href="../trust-review-and-scopes/">Trust, review and scopes</a>
 describes all six statuses and what moves a capability between them.</p>
 <p>Approve one server or the whole plugin:</p>
 <div class="expressive-code"><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="sh"><code><div class="ec-line"><div class="code"><span style="--0:#82AAFF;--1:#3B61B0">muse</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">plugins</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">approve</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">forecast-tools:mcp_server:forecast</span></div></div><div class="ec-line"><div class="code"><span style="--0:#82AAFF;--1:#3B61B0">muse</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">plugins</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">approve</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">forecast-tools</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="muse plugins approve forecast-tools:mcp_server:forecastmuse plugins approve forecast-tools"><div></div></button></div></figure></div>

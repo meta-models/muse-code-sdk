@@ -117,12 +117,24 @@ prompt. Hooks, MCP servers, reminders and agent definitions stay inactive
 until you approve them with <code dir="auto">muse plugins approve</code>, and they load in a new
 session. An approval binds to the exact definition you reviewed, so any
 change to the package returns those capabilities to <code dir="auto">modified</code>.</li>
-<li><strong>Management is local, effects reach every session.</strong> Installing, approving
+<li><strong>Management is local, and sessions read the same store.</strong> Installing, approving
 and removing plugins happens on one machine, in your own user store, with
 <code dir="auto">muse plugins</code> on the command line or by typing <code dir="auto">/plugins</code> in a session,
-which opens a panel whose tabs cover the same actions without any verbs. Every session that machine runs
-reads that store, including sessions served to SDK clients by <code dir="auto">muse serve</code>.</li>
+which opens a panel whose tabs cover the same actions without any verbs. Sessions that machine runs
+read that store, including sessions served to SDK clients by <code dir="auto">muse serve</code>,
+subject to the provider default below.</li>
 </ul>
+<p>One default sits under all of that: a session whose model provider is not
+Meta starts without plugin features. Direct Anthropic, OpenAI, Google and
+OpenRouter sessions, local models and Echo get none of a plugin’s skills,
+commands, hooks, MCP servers or reminders by default, installed plugins
+included, while a model reached through the Meta route keeps its plugins.
+Approved agent definitions from installed plugins are a current exception in
+a local <code dir="auto">muse exec</code> or direct terminal session, where they still appear;
+served sessions apply the default to them too. Your settings can turn a
+plugin back on, by name or by a rule:</p>
+<div class="expressive-code"><link rel="stylesheet" href="../../_astro/ec.w36nc.css"><script type="module" src="../../_astro/ec.0vx5m.js"></script><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="json"><code><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">{</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"plugins"</span><span style="--0:#D6DEEB;--1:#403F53">: {</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#096E72">"activation"</span><span style="--0:#D6DEEB;--1:#403F53">: { </span><span style="--0:#7FDBCA;--1:#096E72">"weather"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">on</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53"> }</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="{  &quot;plugins&quot;: {    &quot;activation&quot;: { &quot;weather&quot;: &quot;on&quot; }  }}"><div></div></button></div></figure></div>
+<p>User and project skills are not plugins and stay either way.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="what-a-plugin-can-contribute">What a plugin can contribute</h2><a class="sl-anchor-link" href="#what-a-plugin-can-contribute"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “What a plugin can contribute”</span></a></div>
 <p>The Extend overview <a href="../extend/#extension-types">defines each kind</a>.
 This table adds when each one starts working inside a plugin.</p>

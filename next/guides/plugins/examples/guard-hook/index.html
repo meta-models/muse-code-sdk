@@ -197,7 +197,8 @@ wrong.</p>
 do with it. Variables, aliases, script files and unusual spellings all
 bypass a string match.</li>
 <li>The check runs only for tool calls in a session on this machine, and only
-after you approve the hook and start a new session.</li>
+after you approve the hook and start a new session whose provider keeps
+plugins; a non-Meta provider needs the plugin turned back on in settings.</li>
 <li>The hook runs with your user privileges. It does not restrict what an
 allowed command can do.</li>
 <li>A failed or timed-out hook does not block. Keep the script simple so that

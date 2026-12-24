@@ -306,8 +306,8 @@ Do not run it on a plugin whose scripts you have not read.</p></div></aside>
 </tr>
 <tr>
 <td>The hook shows <code dir="auto">trusted_enabled</code> but never runs</td>
-<td>Hooks are wired at session start.</td>
-<td>Start a new session.</td>
+<td>Hooks are wired at session start, and a non-Meta provider starts without plugin features.</td>
+<td>Start a new session; on a non-Meta provider, turn the plugin back on in settings first.</td>
 </tr>
 <tr>
 <td>The hook went back to <code dir="auto">modified</code> after <code dir="auto">muse plugins update</code></td>

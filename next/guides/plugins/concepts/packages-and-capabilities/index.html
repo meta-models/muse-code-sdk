@@ -219,7 +219,9 @@ into two tiers, described in
 <a href="../trust-review-and-scopes/">Trust, review and scopes</a>: skills and
 commands work as soon as the plugin is installed and enabled, while hooks,
 MCP servers and reminders stay inactive until you approve them with
-<code dir="auto">muse plugins approve</code> and then load in a new session.</p>
+<code dir="auto">muse plugins approve</code> and then load in a new session. Both are subject to
+the provider default: a non-Meta provider starts without plugin features
+unless settings turn a plugin back on (see <a href="../../">Plugins</a>).</p>
 <table>
 <thead>
 <tr>
@@ -308,7 +310,7 @@ contract.</p>
 or <code dir="auto">{"id", "transport": "http", "url"}</code> for an HTTP server; <code dir="auto">transport</code>
 defaults to <code dir="auto">stdio</code>. Plugin MCP server entries have no <code dir="auto">env</code>, <code dir="auto">headers</code> or
 credentials, so a server that needs a token belongs in <code dir="auto">settings.json</code>
-instead. After approval the server starts with each new session and its
+instead. After approval the server starts with each new session whose provider keeps plugins, and its
 tools appear as <code dir="auto">mcp__plugin_&lt;pluginId&gt;_&lt;serverId&gt;__&lt;tool&gt;</code>. The
 <a href="../mcp-servers/">MCP servers</a> page has the details.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="reminders">Reminders</h3><a class="sl-anchor-link" href="#reminders"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Reminders”</span></a></div>

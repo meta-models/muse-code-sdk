@@ -260,7 +260,10 @@ if it is a directory you have not opened before) and try both capabilities:</p>
 <p><code dir="auto">/forecast-brief</code> expands the template and sends it. <code dir="auto">/forecast</code> invokes the
 skill directly; the model also has it in its catalog and can read it on its
 own when a question about weather comes up. Skills and commands are live as
-soon as the plugin is installed and enabled. If a session was already open
+soon as the plugin is installed and enabled, on a Meta provider. Other
+providers start without plugin features unless settings turn the plugin back
+on, for example <code dir="auto">"plugins": {"activation": {"weather": "on"}}</code> (see
+<a href="../">Plugins</a>). If a session was already open
 when you installed, it picks the plugin up on your next prompt. Both also
 work without the terminal UI: <code dir="auto">muse exec "/forecast-brief Lisbon tomorrow"</code>
 runs one turn and prints the reply.</p>
@@ -434,6 +437,11 @@ behind, and a later reinstall finds it again. A reinstalled plugin starts at
 <td><code dir="auto">unsafe-path</code>: plugin capability path must stay inside plugin root</td>
 <td>A <code dir="auto">path</code> uses <code dir="auto">..</code> or is absolute.</td>
 <td>Move the file into the plugin directory.</td>
+</tr>
+<tr>
+<td>No skill or command on a non-Meta provider</td>
+<td>Plugins are off by default for that provider.</td>
+<td>Set <code dir="auto">"plugins": {"activation": {"weather": "on"}}</code> in settings and start a new session.</td>
 </tr>
 <tr>
 <td><code dir="auto">invalid-plugin-id</code>: plugin id is invalid</td>
