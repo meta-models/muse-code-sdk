@@ -186,6 +186,13 @@
 <td>The launch permission-profile pick: a profile id the host catalog already admits. Select, never create. Omitted restores retained authority only, with no override. The host restores first, then applies the pick in the same pre-marker step; over a declared lost record the restore is the never-wider reset, committed before the pick, and where the reset cannot commit the pick is committed alone as that reset. A pick that fails admission refuses the resume <code dir="auto">commandRejected</code> (-32030; <code dir="auto">permission_profile_unknown</code> / <code dir="auto">permission_profile_unavailable</code>) before any durable byte. Explicit <code dir="auto">null</code> is invalid params (the same closed null-tolerant set as at start).</td>
 </tr>
 <tr>
+<td><code dir="auto">providerId</code></td>
+<td><code dir="auto">string</code></td>
+<td>Experimental</td>
+<td>optional</td>
+<td>The provider of a strict <code dir="auto">modelId</code>+<code dir="auto">providerId</code> pair, spelled as <code dir="auto">session/start</code> spells the pair. Valid only beside <code dir="auto">modelId</code> and only on a connection granted <code dir="auto">pluginCut</code>: a provider without a model, explicit <code dir="auto">null</code>, or a blank provider or model is invalid params (-32602), and a spelled provider on an ungranted connection is <code dir="auto">-32010</code> <code dir="auto">capabilityRequired</code> before any load. Beside it, <code dir="auto">modelId</code> does not keep the bare meaning above: the pair is validated before the session is loaded, unloaded or recorded; a session another resume loaded first refuses <code dir="auto">runtime_busy</code> before any subscription, and an ordinary warm subscription is held with no live frames until the switch settles and rolled back on a refusal. A refusal is the whole answer, never <code dir="auto">modelIdRefusal</code> and never a kept model. An accepted cold pair is recorded at the open and the session is cut for the settled pair; warm, it live-switches and re-cuts nothing; an accepted pair always reports <code dir="auto">pluginCut</code>. An <code dir="auto">explicitProviderId</code> beside it must name the same provider, or the params are invalid. There is no <code dir="auto">profileId</code> and no effort on resume. <strong>Experimental</strong> (<code dir="auto">session/resume.providerId</code>).</td>
+</tr>
+<tr>
 <td><code dir="auto">recoveryMode</code></td>
 <td><a href="../../types/recoverymode/">RecoveryMode</a></td>
 <td></td>
