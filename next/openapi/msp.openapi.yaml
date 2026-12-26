@@ -4173,7 +4173,7 @@ components:
           "$ref": "#/components/schemas/BackgroundTerminalCompletion"
           description: "`backgroundTerminalCompletion`: the five facts the Finished\ncell renders (ADR 50041 D4)."
         bashTitle:
-          description: "`toolCall`: the call's Bash Title — its `description` argument\nthrough the shared Bash Title normalizer, for a managed Bash call,\nserved only while the host's `bash_titles` gate is on. The host adds\nit when it serves the item and never stores it; absent for any other\ncall. Old clients ignore it."
+          description: "`toolCall`: the call's Bash Title — its `description` argument\nthrough the shared Bash Title normalizer, for a managed Bash call.\nThe host adds\nit when it serves the item and never stores it; absent for any other\ncall. Old clients ignore it."
           type: string
         blocking:
           description: "`reminderChild`: `true` when this child is a blocking reminder (it holds\nthe turn open until it settles); absent otherwise, never `false` (ADR\n41191 D4). The status word stays off the wire; clients name the\nreminder from `reminderAgentId`."
