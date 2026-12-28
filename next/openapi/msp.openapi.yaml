@@ -9063,7 +9063,7 @@ components:
         - turnId
       type: object
     TurnModelAttemptStartedParams:
-      description: "`turn/modelAttemptStarted` params: a turn's model provider task recorded\nits opening status — one model attempt is starting (before the provider\ndials), retries and later model steps included. Clients raise their\nthinking state here, the point a switch-off TUI flips on model-task\nactivity. Non-terminal: it never resolves a turn-wait. `sourceRange`\ncites the session stream's mirror of the task-lifecycle record."
+      description: "`turn/modelAttemptStarted` params: a turn's model provider task recorded\nits opening status — one model attempt is starting (before the provider\ndials), retries and later model steps included. Clients raise their\nthinking state here, the point the legacy TUI flipped on model-task\nactivity. Non-terminal: it never resolves a turn-wait. `sourceRange`\ncites the session stream's mirror of the task-lifecycle record."
       properties:
         sessionId:
           description: "The owning session."
