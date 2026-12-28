@@ -49,11 +49,35 @@ npm run build   # tsc --build
 npm test        # builds, then runs the node:test suites
 ```
 
-The suite passes in a standalone checkout except for the arms in
-`clients/sdk-ts/test/muse-serve-child.test.ts` and
-`clients/sdk-ts/test/spawn-handshake.test.ts`, which spawn a real `muse` host
-binary that is not part of this repository. Those fail by design without one —
-anything else is a genuine failure, so please report it.
+**A standalone checkout's `npm test` is not green, by design.** Build and
+typecheck are standalone; the full test run is not. Several suites exercise the
+producing repository, the host crate, the publishing pipeline or the
+documentation source tree, none of which this mirror carries. On the current
+mirror `npm test` reports 44 failures in `clients/sdk-ts` and 3 in
+`clients/sdk-cookbook` (measured with Node 26; the `clients/sdk-quickstart`
+workspace passes).
+
+- `clients/sdk-ts`:
+  - `muse-serve-child.test.ts`, `spawn-handshake.test.ts` and the fixture arm
+    of `facade-unqueue-retirement.test.ts` spawn the Rust `muse serve` host,
+    which is built from `crates/`;
+  - `npm-publication.test.ts` reads the host version from `crates/cli/Cargo.toml`;
+  - `addon-generator.test.ts` runs `scripts/generate-sdk-experimental-addon.mjs`
+    and `addon-vendor-provenance.test.ts` runs the add-on tarball scripts; those
+    scripts are not part of this mirror;
+  - `fingerprint-vectors.test.ts` reads `schema/msp/fingerprint-vectors.json`;
+  - `sdk-source-closure.test.ts` checks the producing repository's Python and
+    Rust closure paths, which this mirror carries under `python/` and `rust/`
+    instead;
+  - `publish-script.test.ts` has one arm for an upstream publish that exports no
+    `HOST_VERSION_CARRIER`; the mirror's script falls back to `host_version` in
+    `publish-anchor.json`, so that upstream case cannot arise here; and
+  - `workspace-pins.test.ts` and the `clients/sdk-cookbook` runner read the
+    `developer-docs/` source tree, and one arm also reads a `.gitignore` this
+    mirror does not carry.
+
+Run `npm test` and compare the failures with that list: a failure outside it is
+a genuine one, so please report it.
 
 To typecheck the committed protocol declarations on their own:
 
