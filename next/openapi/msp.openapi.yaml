@@ -6355,7 +6355,7 @@ components:
           description: "The durable log's byte length at read time (kt-dvw5): the size hint\npaired with `itemCount`, so the Console can size its first page\nwithout folding the log. **Additive-optional**, present only on\nmetadata reads (`session/read` with `excludeItems`); full reads omit\nit. Absent when the log's length is not known (unknown), never\nfabricated. A live log grows after the read; the value is a snapshot."
           type: integer
         modelId:
-          description: "The winning metadata fold's model; `null` when that record omits it,\nor, on a `session/resume` reply, when the load runs no model."
+          description: "The winning metadata fold's model; `null` when that record omits it.\nOn a `session/resume` reply, the model the loaded runtime runs; `null`\nwhen that runtime runs no model and the recorded provider is one the\nhost can't run, as after a dropped pick on a host with no default."
           type:
             - string
             - "null"
@@ -6375,7 +6375,7 @@ components:
           "$ref": "#/components/schemas/ProbeDegradedReason"
           description: "Why the workspace status probe produced no fresh reading — the index's last derived value, like `branch`, so the TUI\ncan show WHY status is unavailable instead of a generic unavailable.\n**Additive-optional**, omitted when the latest probed observation\ncarries no reason or none exists. **Open enum**: a client treats an\nunknown-but-present reason and renders it, never rejecting the row."
         providerId:
-          description: "The winning metadata fold's provider; `null` when that record omits it."
+          description: "The winning metadata fold's provider; `null` when that record omits it.\nOn a `session/resume` reply, the provider the loaded runtime runs;\n`null` when that runtime runs no model and the recorded provider is one\nthe host can't run."
           type:
             - string
             - "null"
