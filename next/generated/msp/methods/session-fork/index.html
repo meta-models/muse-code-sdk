@@ -116,6 +116,13 @@
 <td>Copy history through a completed turn, inclusive. Omitted means “all completed turns”.</td>
 </tr>
 <tr>
+<td><code dir="auto">dormant</code></td>
+<td><code dir="auto">boolean</code></td>
+<td>Experimental</td>
+<td>optional</td>
+<td>Publish the fork without loading it. <code dir="auto">true</code> materializes the child and answers it from disk as <code dir="auto">notLoaded</code>: this connection isn’t subscribed, no <code dir="auto">session/started</code> fires, and no root activation is recorded, so the child’s first open still classifies as <code dir="auto">fork</code> for <code dir="auto">SessionStart</code> (ADR 10116). A retry that spells <code dir="auto">true</code> reads the published child the same way, while a retry that omits it opens the child as an ordinary fork retry does. Because there’s no creating load, <code dir="auto">modelId</code> and <code dir="auto">config</code> beside <code dir="auto">true</code> are invalid params, and a load refusal the child would have met (a denied inherited model, for example) waits for its first open. Omitted or <code dir="auto">false</code> is the ordinary activating fork. Explicit <code dir="auto">null</code> is invalid params. <strong>Experimental</strong> (<code dir="auto">session/fork.dormant</code>).</td>
+</tr>
+<tr>
 <td><code dir="auto">excludeItems</code></td>
 <td><code dir="auto">boolean</code></td>
 <td></td>
