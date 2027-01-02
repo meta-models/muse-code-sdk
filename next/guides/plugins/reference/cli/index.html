@@ -587,8 +587,8 @@ definition element instead has <code dir="auto">kind: "agent_definition"</code>,
 <p>Kinds: <code dir="auto">hook</code>, <code dir="auto">reminder</code>, <code dir="auto">mcp_server</code>, <code dir="auto">agent_definition</code> and
 <code dir="auto">invocation_preapproval</code>. A Claude Code <code dir="auto">allowed-tools</code> declaration that
 Muse Code can represent exactly is published as a reviewable
-<code dir="auto">invocation_preapproval</code> capability; approving it lets matching tool calls on
-that command’s or skill’s own turns skip the approval prompt. A declaration
+<code dir="auto">invocation_preapproval</code> capability; approving it lets matching shell commands and exact MCP tools on
+that command’s or skill’s own turns skip the approval prompt; <code dir="auto">Read</code>, <code dir="auto">Write</code> and <code dir="auto">Edit</code> have no effect today, and review says so. A declaration
 that cannot be represented exactly stays inventoried as unsupported.</p>
 <p>Notable errors:</p>
 <table>
