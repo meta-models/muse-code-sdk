@@ -6369,7 +6369,7 @@ components:
           description: "The containing session's id when `kind` is `\"subagent\"` — the id of the TOP-LEVEL session whose home holds this\nchild, which is **not necessarily the session that spawned it**:\nnative-child homes are physical siblings under the outer session's\n`subagent/` directory, so a subagent spawned by another subagent\nresolves to the outer session, not to its spawner. A client building\na tree from this field gets one level, not a chain.\nFlat rather than nested: there is exactly one fact to\ncarry, unlike `forkedFrom`'s structured `ForkProvenance`.\n**Additive-optional**; a root carries none."
           type: string
         path:
-          description: "Absolute path of the session's durable log; non-nullable. Under the\nephemeral session profile it is the **empty string**, meaning \"no\ndurable log exists\" — the one value a client must not\nhand to a filesystem call."
+          description: "Absolute path of the durable log when served; non-nullable. Empty\nmeans no path is served: the ephemeral session has no log, or\ndiscovery refused an unloaded log and this client did not opt in to\n`discoveryStatus`. Do not pass an empty path to the filesystem."
           type: string
         probeDegradedReason:
           "$ref": "#/components/schemas/ProbeDegradedReason"
