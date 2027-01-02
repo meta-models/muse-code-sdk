@@ -4201,7 +4201,7 @@ components:
             "$ref": "#/components/schemas/WorkflowChild"
           type: array
         commandId:
-          description: "`userMessage`/`userShell`: the submitting command — multi-client UIs\nde-duplicate their local echo on it."
+          description: "`userMessage`/`userShell`: the submitting command — multi-client UIs\nde-duplicate their local echo on it. A manual `compaction` refused\nbefore its candidate (`turnId: null`): the `/compact` it answers."
           type: string
         commandText:
           description: "`userShell`: the command text as submitted."
