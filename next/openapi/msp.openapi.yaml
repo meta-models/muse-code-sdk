@@ -4481,7 +4481,7 @@ components:
           description: "`true` when the server's per-surface text budget saturated a streamed surface\n(`agentMessage.text`, `reasoning.summary[*]`, `toolCall.visibleOutput`,\n`userShell.visibleOutput`), cut a `subagent` surface (`objective`, `fallbackText`,\n`result.summary`, `result.text`), or cut a `monitorFeed` surface (`text`, `fallbackText`,\n`monitorDescription`) (ADR 50058-monitor-feed-wire D3), or cut a `systemNotice` surface. On a\n`subagent` item the flag is item-level and never cleared: once any of those four is cut,\nevery later update keeps it, even when `result.text` arrives whole (ADR 35691 D9). The\ndurable full text remains in the log."
           type: boolean
         turnId:
-          description: "The owning turn. `null` for the kinds outside a turn: `userShell` always, `hookRun` for session-boundary runs, `monitorFeed`\nalways (ADR 50058-monitor-feed-wire D1), `sideChat` always,\n`damagedRange` always (ADR 60914 D2), `earlierHistory` always (ADR\n71910 D3), `systemNotice` when produced outside a turn."
+          description: "The owning turn. `null` for the kinds outside a turn: `userShell` always, `hookRun` for session-boundary runs, `monitorFeed`\nalways (ADR 50058-monitor-feed-wire D1), `sideChat` always,\n`damagedRange` always (ADR 60914 D2), `earlierHistory` always (ADR\n71910 D3), `systemNotice` when produced outside a turn, and\n`compaction` for a manual compaction settled before any candidate."
           type:
             - string
             - "null"
