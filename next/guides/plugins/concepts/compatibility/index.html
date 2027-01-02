@@ -202,6 +202,10 @@ everything else.</p>
 <td>Skipped with a warning; do any setup it would have done by hand.</td>
 </tr>
 <tr>
+<td>Hook file <code dir="auto">modules</code></td>
+<td>In-process modules never run. Each one is listed as unsupported, and the rest of the package still loads. A package with nothing else to import is rejected.</td>
+</tr>
+<tr>
 <td><code dir="auto">dependencies</code>, <code dir="auto">requiredPlugins</code></td>
 <td>Listed as unsupported; the plugin still installs. <code dir="auto">validate</code> and <code dir="auto">install</code> add one warning per listed plugin that says whether it is installed. Muse Code never downloads them; install missing ones yourself or from their marketplace.</td>
 </tr>
@@ -298,6 +302,10 @@ than the Claude Code one.</p>
 <tr>
 <td>Hooks</td>
 <td>Imported from the <code dir="auto">hooks</code> key (inline, path or path array) or, when there is no <code dir="auto">hooks</code> key, from <code dir="auto">hooks/hooks.json</code>. Same group and handler shape as Claude Code but without <code dir="auto">if</code>. Four events are rejected with <code dir="auto">unsupported-hook-event</code>: <code dir="auto">Notification</code>, <code dir="auto">PostToolUseFailure</code>, <code dir="auto">StopFailure</code> and <code dir="auto">PostToolBatch</code>.</td>
+</tr>
+<tr>
+<td>Hook file <code dir="auto">modules</code></td>
+<td>In-process modules never run. Each one is listed as unsupported, and the rest of the package still loads. A package with nothing else to import is rejected.</td>
 </tr>
 <tr>
 <td>MCP servers</td>
