@@ -96,7 +96,7 @@ writes nothing.</p>
 <td><code dir="auto">string</code></td>
 <td></td>
 <td>optional</td>
-<td>Resume cursor. When present, the server replays <code dir="auto">(after, head]</code> as ordinary view notifications before any live event — one gapless cursor sequence. Omitted means “from now”: no historical replay.</td>
+<td>Resume cursor. When present, the server replays <code dir="auto">(after, head]</code> as ordinary view notifications before any live event. The fold’s sequence is contiguous, although per-connection stripping can leave an experimental-kind item’s cursor out of this connection’s replay; cursors never renumber around it. Omitted means “from now”: no historical replay.</td>
 </tr>
 <tr>
 <td><code dir="auto">sessionId</code></td>

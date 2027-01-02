@@ -9963,12 +9963,12 @@ components:
       description: "`view/page` result."
       properties:
         events:
-          description: "The page's events, always ascending by `viewCursor` in both\ndirections. Durable-sourced only; pages are contiguous and can never\nskip a cursor."
+          description: "The page's events, always ascending by `viewCursor` in both\ndirections. Durable-sourced only. Paging skips an event carrying an\nexperimental-kind item for a connection that didn't opt in before\nit counts the limit or frame budget, so a page with\nmore following it always carries an event. Cursors keep their real\nfold positions, which means a withheld event leaves a visible jump."
           items:
             "$ref": "#/components/schemas/UnframedViewNotification"
           type: array
         nextCursor:
-          description: "The anchor for the next page in the same direction: forward, the last\nevent's cursor; backward, the first's. `null` at the end of the view\nin that direction — never omitted."
+          description: "The anchor for the next page in the same direction: forward, the\nlast served cursor; backward, the first. The next page skips any\nexperimental-kind events this connection may not receive before it\ncounts its own limit. `null` when no served event remains in that\ndirection — never omitted."
           type:
             - string
             - "null"
@@ -10003,7 +10003,7 @@ components:
       description: "`view/subscribe` params: attach this connection's live view\nsubscription for a session at an explicit cursor — the fine-grained\ncounterpart of the auto-subscribe, and the gap-free re-attachment\npath after `view/unsubscribe`. It never loads a session, takes no lease,\nwrites nothing."
       properties:
         after:
-          description: "Resume cursor. When present, the server replays `(after, head]` as\nordinary view notifications before any live event — one gapless\ncursor sequence. Omitted means \"from now\": no historical replay."
+          description: "Resume cursor. When present, the server replays `(after, head]` as\nordinary view notifications before any live event. The fold's\nsequence is contiguous, although per-connection stripping can leave\nan experimental-kind item's cursor out of this connection's replay; cursors never renumber around it. Omitted means \"from\nnow\": no historical replay."
           type: string
         sessionId:
           description: "The session to follow."

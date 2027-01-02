@@ -81,8 +81,9 @@ the host), because the repair differs:</p>
 to page through. Composition, not a runtime fault.</li>
 <li><code dir="auto">pageFailed</code>: a <code dir="auto">view/page</code> round trip failed, or answered with a
 frame this session may not fold. <code dir="auto">cause</code> carries it.</li>
-<li><code dir="auto">pageStalled</code>: the walk made no progress — a page that neither carried
-events nor ended the view, or a <code dir="auto">nextCursor</code> that did not advance. The
+<li><code dir="auto">pageStalled</code>: the walk made no progress — a <code dir="auto">nextCursor</code> that did
+not advance, or no cursor at all. An empty page whose cursor moved isn’t
+one, because per-connection stripping can withhold a whole page. The
 wire is an external boundary and this is the only bound on the walk; an
 attempt cap would silently truncate a legitimate long fill.</li>
 </ul>
