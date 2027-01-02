@@ -228,6 +228,12 @@ for file problems.</p>
 <td>A <code dir="auto">tools</code>, <code dir="auto">agents</code>, <code dir="auto">outputStyles</code>, <code dir="auto">settings</code>, <code dir="auto">apps</code> or <code dir="auto">developerPrompts</code> family is declared (top level or under <code dir="auto">capabilities</code>). Each entry becomes an unsupported declaration such as <code dir="auto">tool:lookup</code> in the compatibility inventory and never runs. Also: a hook’s <code dir="auto">platforms</code> names something other than <code dir="auto">linux</code>, <code dir="auto">macos</code> or <code dir="auto">windows</code>; that one hook is inert (always a warning).</td>
 <td>Remove the family, or provide the behaviour another way (custom tools through an MCP server). For <code dir="auto">platforms</code>, correct or remove the name.</td>
 </tr>
+<tr>
+<td><code dir="auto">cannot-install</code></td>
+<td>warning</td>
+<td>The package is valid, but <code dir="auto">muse plugins install</code> will refuse it, either because nothing supported is left in it or because it declares a retained unsupported MCP boundary. The message carries install’s own reason. The report stays valid and the exit code stays 0, because validity and installability are different answers.</td>
+<td>Add a supported skill, command, hook, reminder, agent or MCP server, or fix or remove the MCP entry the message names.</td>
+</tr>
 </tbody>
 </table>
 <div class="sl-heading-wrapper level-h2"><h2 id="foreign-format-diagnostics">Foreign format diagnostics</h2><a class="sl-anchor-link" href="#foreign-format-diagnostics"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Foreign format diagnostics”</span></a></div>
@@ -416,12 +422,12 @@ never write it.</p>
 <tr>
 <td><code dir="auto">partial</code></td>
 <td>At least one supported and at least one unsupported declaration. Unsupported ones are visible in <code dir="auto">muse plugins inspect</code> but never run.</td>
-<td>allowed, unless an unsupported declaration is a rejected foreign MCP server</td>
+<td>allowed, unless an unsupported declaration is a rejected foreign MCP server, in which case <code dir="auto">validate</code> says so first with a <code dir="auto">cannot-install</code> warning</td>
 </tr>
 <tr>
 <td><code dir="auto">unsupported</code></td>
-<td>No supported declaration.</td>
-<td>refused with “plugin compatibility is unsupported: no supported behavior capabilities”</td>
+<td>No supported declaration. <code dir="auto">validate</code> says so first, with a <code dir="auto">cannot-install</code> warning.</td>
+<td>refused with “plugin compatibility is unsupported: no supported behavior capabilities”; the refusal carries no validation report</td>
 </tr>
 </tbody>
 </table>
@@ -451,10 +457,37 @@ never write it.</p>
 <p><code dir="auto">muse plugins validate</code> never executes plugin code, starts an MCP server,
 runs a hook, touches the network or changes your plugin store. The same
 validator runs again on the copied package during <code dir="auto">muse plugins install</code>
-and <code dir="auto">muse plugins update</code>, so a package that validates cleanly here can
-still be refused at install for reasons the validator cannot see:
-symlink entries, more than 4,096 entries, nesting deeper than 16 levels,
-or an <code dir="auto">unsupported</code> compatibility summary.</p>
+and <code dir="auto">muse plugins update</code>, but a valid report still isn’t a promise that
+install will accept the folder. Validation bounds the capability folders
+it walks, while install copies the whole package first, so a stray folder
+that validation never read can still refuse the copy.</p>
+<p>The copy refuses:</p>
+<ul>
+<li>More than 20,000 entries, or directories nested deeper than 16 levels
+below the package root. Files, directories and links all count as
+entries, and <code dir="auto">.git</code>, <code dir="auto">.hg</code> and <code dir="auto">.svn</code> folders aren’t copied. Install
+says “plugin package exceeds 20000 entries” or “plugin package exceeds
+directory depth 16”, and it adds “after resolving in-root symlinks”
+when links put the copied tree past either limit.</li>
+<li>An entry that isn’t a file, directory or link, such as a socket or a
+pipe (“plugin packages may contain only files and directories”). A
+directory or file the copy can’t read refuses too, and so does a name
+that isn’t UTF-8 or contains a backslash, because the package digest
+can’t represent it.</li>
+<li>A package that changes while install is copying it.</li>
+</ul>
+<p>Install also checks things that validating one folder can’t settle. A hook
+<code dir="auto">compatibilityName</code> can collide with a hook in an installed plugin, the
+id can already be installed from a different source, and an update’s
+manifest can now declare a different id. For a
+catalog entry, the digest can no longer match — a link that catalog
+integrity doesn’t allow counts here — or the manifest id can differ from
+the entry. The store itself can also fail the write, for example when the
+disk is full or a cached copy is damaged, and that’s an install failure
+rather than a verdict on your folder.</p>
+<p>An <code dir="auto">unsupported</code> summary and a retained unsupported MCP boundary
+aren’t among these any more, since <code dir="auto">validate</code> names them with
+<code dir="auto">cannot-install</code>.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="next-steps">Next steps</h2><a class="sl-anchor-link" href="#next-steps"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Next steps”</span></a></div>
 <ul>
 <li><a href="../manifest/">Manifest</a>: the field rules behind each code.</li>

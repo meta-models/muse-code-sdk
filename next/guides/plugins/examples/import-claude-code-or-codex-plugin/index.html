@@ -468,7 +468,7 @@ rows are specific to the Codex format:</p>
 <td>Add <code dir="auto">"skills": "&lt;dir&gt;"</code> pointing at a directory with a <code dir="auto">SKILL.md</code>, or an MCP server.</td>
 </tr>
 <tr>
-<td><code dir="auto">validate</code> prints <code dir="auto">diagnostic=unsupported-capability severity=warning path=… message=Codex MCP server `api` rejected: non-empty-env</code> and reports <code dir="auto">valid</code>, but <code dir="auto">install</code> prints <code dir="auto">plugin declares a retained unsupported MCP boundary</code> and exits 1</td>
+<td><code dir="auto">validate</code> prints <code dir="auto">diagnostic=unsupported-capability severity=warning path=… message=Codex MCP server `api` rejected: non-empty-env</code>, adds a <code dir="auto">cannot-install</code> warning and reports <code dir="auto">valid</code>, and <code dir="auto">install</code> prints <code dir="auto">plugin declares a retained unsupported MCP boundary</code> and exits 1</td>
 <td>An MCP server in the package carries <code dir="auto">env</code>. The same happens for a Claude Code <code dir="auto">.mcp.json</code> server with <code dir="auto">env</code>, a non-stdio transport or an unknown placeholder.</td>
 <td>Move the server to <code dir="auto">settings.json</code>, where credentials are supported, or remove it from the package.</td>
 </tr>
